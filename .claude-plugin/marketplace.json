@@ -47,13 +47,13 @@
       }
     },
     {
-      "name": "code-index-search",
+      "name": "code-index",
       "source": {
         "source": "github",
         "repo": "wamra/code-index",
         "ref": "plugin"
       },
-      "description": "Semantic code index for a repo: search and show tools and a /code command, plus a code-search skill. Binaries for macOS, Linux and Windows are bundled.",
+      "description": "Code index for Claude Code: eleven tools (search, show, callers, callees, impact, map, path and more), a /code command, a skill and a navigator agent, with automatic indexing. Binaries for macOS, Linux and Windows are bundled.",
       "category": "development",
       "tags": [
         "code-search",
