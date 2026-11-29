@@ -71,7 +71,7 @@
         "repo": "wamra/specs-index",
         "ref": "plugin"
       },
-      "description": "Index of your BRD, FDS and Gherkin specs: search, trace requirements to designs and scenarios, find coverage gaps. Commands, a skill and MCP tools; binaries for macOS, Linux and Windows are bundled.",
+      "description": "Index of your BRD, FDS and Gherkin specs: search, trace requirements to designs and scenarios, find coverage gaps. Eight MCP tools and seven skills; binaries for macOS, Linux and Windows are bundled.",
       "category": "development",
       "tags": [
         "requirements",
