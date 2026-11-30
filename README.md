@@ -34,9 +34,9 @@ Restart Claude Code after installing (plugins and their LSP servers load at sess
 plugins/<name>/                   # one directory per plugin
 ```
 
-## Security and contributing
+## Third-party components
 
-See [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+`powershell-lsp` downloads PowerShell Editor Services (MIT, Microsoft) from its official releases at install time; this repository does not redistribute it.
 
 ## License
 

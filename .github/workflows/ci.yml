@@ -38,13 +38,13 @@ jobs:
           git config --global --add url."https://x-access-token:${PLUGINS_READ_TOKEN}@github.com/".insteadOf "https://github.com/"
       - name: Private plugins are not tested without the token
         if: env.PLUGINS_READ_TOKEN == ''
-        run: echo "::warning::PLUGINS_READ_TOKEN is not set, so session-index and code-index-search are not installed or tested."
+        run: echo "::warning::PLUGINS_READ_TOKEN is not set, so session-index and code-index are not installed or tested."
       - run: claude plugin validate .
       - run: claude plugin marketplace add "$PWD"
       - run: |
           # specs-index is added here (and to the binary check below) once its repository is published.
           plugins="powershell-lsp bash-lsp"
-          [ -n "$PLUGINS_READ_TOKEN" ] && plugins="$plugins session-index code-index-search"
+          [ -n "$PLUGINS_READ_TOKEN" ] && plugins="$plugins session-index code-index"
           for p in $plugins; do
             claude plugin install "$p@wammy-plugins"
           done
@@ -60,11 +60,11 @@ jobs:
         if: env.PLUGINS_READ_TOKEN != ''
         run: |
           cache="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}/cache/wammy-plugins"
-          for d in session-index code-index-search; do
+          for d in session-index code-index; do
             test -d "$cache/$d" || { echo "missing $d"; exit 1; }
           done
           si=$(find "$cache/session-index" -maxdepth 3 -path '*/bin/session-index' | head -1)
-          ci=$(find "$cache/code-index-search" -maxdepth 3 -path '*/bin/code-index' | head -1)
+          ci=$(find "$cache/code-index" -maxdepth 3 -path '*/bin/code-index' | head -1)
           test -n "$si" && test -n "$ci"
           sh "$si" version
           sh "$ci" version
