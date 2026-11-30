@@ -34,7 +34,7 @@
         "repo": "wamra/session-index",
         "ref": "plugin"
       },
-      "description": "Lossless, searchable archive of your Claude Code sessions with usage and cost reports: hooks keep it current; skills, the session-searcher agent, search and show tools and /sessions query it. Binaries for macOS, Linux and Windows are bundled.",
+      "description": "Lossless, searchable archive of your Claude Code sessions with usage and cost reports: hooks keep it current; skills, the session-searcher agent, five tools (search, show, commands, files, open_items) and /sessions query it, with hints that point Claude at the archive. Binaries for macOS, Linux and Windows are bundled.",
       "category": "development",
       "tags": [
         "sessions",
