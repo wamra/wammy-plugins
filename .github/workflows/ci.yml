@@ -43,7 +43,7 @@ jobs:
       - run: claude plugin marketplace add "$PWD"
       - run: |
           # specs-index is added here (and to the binary check below) once its repository is published.
-          plugins="powershell-lsp bash-lsp"
+          plugins="powershell-lsp bash-lsp mermaid-view"
           [ -n "$PLUGINS_READ_TOKEN" ] && plugins="$plugins session-index code-index"
           for p in $plugins; do
             claude plugin install "$p@wammy-plugins"
@@ -56,6 +56,32 @@ jobs:
           test -n "$wb" || { echo "missing bash-lsp launcher"; exit 1; }
           test -x "$wb" && echo "launcher is executable"
           sh "$wb" version
+      - name: The mermaid-view encoders are there and write the same link
+        run: |
+          cache="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}/cache/wammy-plugins"
+          js=$(find "$cache/mermaid-view" -maxdepth 6 -name mmlink.mjs | head -1)
+          py=$(find "$cache/mermaid-view" -maxdepth 6 -name mmlink.py | head -1)
+          test -n "$js" && test -n "$py" || { echo "missing mermaid-view encoder"; exit 1; }
+          python=$(command -v python3 || command -v python)
+          # A short diagram is stored uncompressed, so both encoders must print the identical link.
+          a=$(printf 'graph TD; A-->B' | node "$js" --theme dark)
+          b=$(printf 'graph TD; A-->B' | "$python" "$py" --theme dark)
+          echo "$a"
+          test "$a" = "https://mermaid-view.pages.dev/#d=b1.Z3JhcGggVEQ7IEEtLT5C&theme=dark"
+          test "$a" = "$b"
+          # A long diagram is compressed; each encoder's link must decode back to the input.
+          src=$(for i in $(seq 1 60); do echo "  N$i --> N$((i + 1))"; done)
+          printf 'flowchart TD\n%s\n' "$src" > long.mmd
+          for cmd in "node $js" "$python $py"; do
+            link=$($cmd long.mmd)
+            case "$link" in https://mermaid-view.pages.dev/#d=z1.*) ;; *) echo "unexpected link: $link"; exit 1 ;; esac
+            node -e '
+              const zlib = require("node:zlib"), fs = require("node:fs");
+              const body = process.argv[1].split("#d=z1.")[1].split("&")[0];
+              const text = zlib.inflateRawSync(Buffer.from(body, "base64url")).toString("utf8");
+              if (text !== fs.readFileSync("long.mmd", "utf8").trim()) { console.error("round trip differs"); process.exit(1); }
+            ' "$link"
+          done
       - name: Bundled binaries are there, executable, and run
         if: env.PLUGINS_READ_TOKEN != ''
         run: |

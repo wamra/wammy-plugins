@@ -104,6 +104,22 @@
       "author": {
         "name": "wamra"
       }
+    },
+    {
+      "name": "mermaid-view",
+      "version": "0.1.0",
+      "source": "./plugins/mermaid-view",
+      "description": "Turn a Mermaid diagram into a link that opens it rendered in the Mermaid View page: zoom, pan, ELK layout, themes, SVG/PNG export, no size limits. The diagram travels inside the link and is never uploaded. One skill and a dependency-free encoder (Node or Python).",
+      "category": "productivity",
+      "tags": [
+        "mermaid",
+        "diagram",
+        "link",
+        "viewer"
+      ],
+      "author": {
+        "name": "wamra"
+      }
     }
   ]
 }

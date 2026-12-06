@@ -1,6 +1,6 @@
 # wammy-plugins
 
-Five Claude Code plugins by [wamra](https://github.com/wamra) in two groups, three indexes and two language servers, that work as one toolkit: Claude looks things up instead of re-reading them.
+Six Claude Code plugins by [wamra](https://github.com/wamra). Three indexes and two language servers work as one toolkit: Claude looks things up instead of re-reading them. A sixth plugin makes diagrams readable.
 
 - **Find it, don't re-read it.** Indexes answer "where is X" without a grep-and-read loop.
 - **Know what breaks before you change it.** Callers, callees and impact come from a call graph.
@@ -70,6 +70,14 @@ Exact definitions and references for your scripts.
 | [`bash-lsp`](https://github.com/wamra/bash-lsp) | 1.0.0 | Bash language server: definition, references, call hierarchy, diagnostics, and a rename that refuses when it cannot prove safety. |
 | [`powershell-lsp`](plugins/powershell-lsp) | 1.0.0 | PowerShell language server (Microsoft PowerShell Editor Services): cross-file definition, references, hover, rename. |
 
+## Diagrams
+
+Read a diagram at any size.
+
+| Plugin | Version | What you get |
+|---|---|---|
+| [`mermaid-view`](plugins/mermaid-view) | 0.1.0 | A `[view]` link for any Mermaid diagram: it opens rendered in a static page with zoom, pan, ELK layout, themes and SVG/PNG export. The diagram travels inside the link and is never uploaded. |
+
 ## One workflow
 
 1. **specs-index** finds the requirement and shows which designs and scenarios cover it.
@@ -88,6 +96,7 @@ claude plugin install code-index@wammy-plugins
 claude plugin install specs-index@wammy-plugins
 claude plugin install bash-lsp@wammy-plugins
 claude plugin install powershell-lsp@wammy-plugins
+claude plugin install mermaid-view@wammy-plugins
 ```
 
 Restart Claude Code after installing; plugins and their language servers load at session start. Install any subset.
@@ -95,7 +104,8 @@ Restart Claude Code after installing; plugins and their language servers load at
 - The three indexes and `bash-lsp` bundle their binaries for macOS, Linux and Windows.
 - `code-index` requires Claude Code v2.1.287 or later.
 - `powershell-lsp` needs PowerShell 7+ (`pwsh`) and Claude Code 2.1.50+, and downloads PowerShell Editor Services on first run.
-- `powershell-lsp` is hosted in this repository. The others install from the `plugin` branch of their own repositories.
+- `mermaid-view` needs `node` 18+ or Python 3.8+ on PATH; it has no other dependencies.
+- `powershell-lsp` and `mermaid-view` are hosted in this repository. The others install from the `plugin` branch of their own repositories.
 
 ## Local first
 
@@ -123,6 +133,8 @@ Only what has been measured. Each row is one setup on one machine, not a promise
 | bash-lsp | Accuracy | 28 of 28. bash-language-server: 11 of 28 | The original 28-case comparison | [6] |
 | bash-lsp | Startup | Initialise 4 ms, 14 MB. bash-language-server: 211 ms, 63 MB | Same comparison, one machine | [6] |
 | powershell-lsp | - | No measurements yet | - | - |
+
+`mermaid-view` has no measurements: it writes links and does not search or analyse.
 
 Not yet measured: tokens, cost and tool calls saved in live sessions, for any plugin. No latency figures are published for code-index or session-index.
 

@@ -1,0 +1,10 @@
+{
+  "name": "mermaid-view",
+  "description": "Turn a Mermaid diagram into a link that opens it rendered, zoomable and exportable in the Mermaid View page. One skill and a dependency-free encoder script (Node or Python); the diagram travels inside the link and is never uploaded.",
+  "version": "0.1.0",
+  "author": {
+    "name": "wamra"
+  },
+  "license": "MIT",
+  "keywords": ["mermaid", "diagram", "link", "viewer"]
+}
