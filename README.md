@@ -7,6 +7,50 @@ Five Claude Code plugins by [wamra](https://github.com/wamra) in two groups, thr
 - **Never lose a decision.** Every session is archived losslessly and stays searchable.
 - **Trace requirements to code.** From requirement to design, scenario and the code tagged as implementing it.
 
+## How they fit together
+
+```mermaid
+%%{init: {"theme": "dark", "themeVariables": {"background": "#0a0e17", "primaryColor": "#1f2937", "primaryTextColor": "#e2e8f0", "primaryBorderColor": "#334155", "lineColor": "#94a3b8"}}}%%
+flowchart LR
+    SESSIONS["💬 Your Claude Code sessions"]
+    OLL["🦙 Local Ollama, optional<br/>embeddings for search by meaning<br/>cloud models refused"]
+
+    subgraph memory["🧠 Memory"]
+        SESS["🗂️ session-index<br/>lossless, searchable archive<br/>usage and cost reports"]
+    end
+
+    subgraph requirements["📋 Requirements to code"]
+        SPEC["📋 specs-index<br/>requirement → design → scenario<br/>coverage gaps"]
+        AUD["🔎 link-auditor agent<br/>requirements with no code<br/>code with no requirement"]
+        CODE["🧭 code-index<br/>search · callers · impact<br/>call graph with confidence labels"]
+    end
+
+    subgraph servers["🛠️ Language servers"]
+        BASH["🐚 bash-lsp"]
+        PS["💠 powershell-lsp"]
+    end
+
+    SESSIONS -->|"archived losslessly"| SESS
+    SPEC -->|"requirement IDs"| AUD
+    CODE -->|"Implements and Verifies tags"| AUD
+    BASH -->|"definitions, references, call graph"| CODE
+    PS -->|"definitions, references"| CODE
+    OLL -.->|"embeddings"| SESS
+    OLL -.->|"embeddings"| SPEC
+    OLL -.->|"embeddings"| CODE
+
+    classDef idx fill:#1e3a5f,color:#e2e8f0,stroke:#60a5fa;
+    classDef lsp fill:#14532d,color:#e2e8f0,stroke:#22c55e;
+    classDef agent fill:#4c1d95,color:#e2e8f0,stroke:#a78bfa;
+    classDef ext fill:#374151,color:#e2e8f0,stroke:#9ca3af,stroke-dasharray: 4 3;
+    class SESS,SPEC,CODE idx;
+    class BASH,PS lsp;
+    class AUD agent;
+    class OLL,SESSIONS ext;
+```
+
+session-index stands alone: it archives the sessions in which you use the other four. The `link-auditor` agent ships with specs-index and reads code-index when it is installed.
+
 ## Indexes
 
 Look things up instead of re-reading them.
