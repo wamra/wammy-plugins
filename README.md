@@ -1,38 +1,88 @@
 # wammy-plugins
 
-Claude Code plugin marketplace by [wamra](https://github.com/wamra).
+Five Claude Code plugins by [wamra](https://github.com/wamra) in two groups, three indexes and two language servers, that work as one toolkit: Claude looks things up instead of re-reading them.
+
+- **Find it, don't re-read it.** Indexes answer "where is X" without a grep-and-read loop.
+- **Know what breaks before you change it.** Callers, callees and impact come from a call graph.
+- **Never lose a decision.** Every session is archived losslessly and stays searchable.
+- **Trace requirements to code.** From requirement to design, scenario and the code tagged as implementing it.
+
+## Indexes
+
+Look things up instead of re-reading them.
+
+| Plugin | Version | What you get |
+|---|---|---|
+| [`session-index`](https://github.com/wamra/session-index) | 1.0.1 | A lossless, searchable archive of your Claude Code sessions, with usage and cost reports. |
+| [`code-index`](https://github.com/wamra/code-index) | 3.1.1 | Code search, callers, callees, impact of a change, call paths and a one-screen architecture map. |
+| [`specs-index`](https://github.com/wamra/specs-index) | 1.2.1 | Requirement, design and Gherkin search; trace a requirement to its designs and scenarios; list coverage gaps. |
+
+## Language servers
+
+Exact definitions and references for your scripts.
+
+| Plugin | Version | What you get |
+|---|---|---|
+| [`bash-lsp`](https://github.com/wamra/bash-lsp) | 1.0.0 | Bash language server: definition, references, call hierarchy, diagnostics, and a rename that refuses when it cannot prove safety. |
+| [`powershell-lsp`](plugins/powershell-lsp) | 1.0.0 | PowerShell language server (Microsoft PowerShell Editor Services): cross-file definition, references, hover, rename. |
+
+## One workflow
+
+1. **specs-index** finds the requirement and shows which designs and scenarios cover it.
+2. **code-index** finds the code and lists what a change would break. Every call edge is labelled `exact`, `inferred` or `unknown`.
+3. **bash-lsp** and **powershell-lsp** give exact definitions and references in shell code. code-index builds its call graph from the language servers it finds, and bash-lsp can export its call graph to it.
+4. **session-index** remembers why it was decided: search past sessions, earlier commands and the sessions that changed a file.
+
+The pieces connect. The specs-index `link-auditor` agent reports requirements with no code and code with no requirement, and uses the code-index tools when they are installed.
 
 ## Install
 
 ```bash
 claude plugin marketplace add wamra/wammy-plugins
-claude plugin install powershell-lsp@wammy-plugins
-claude plugin install bash-lsp@wammy-plugins
 claude plugin install session-index@wammy-plugins
 claude plugin install code-index@wammy-plugins
 claude plugin install specs-index@wammy-plugins
+claude plugin install bash-lsp@wammy-plugins
+claude plugin install powershell-lsp@wammy-plugins
 ```
 
-`powershell-lsp` is hosted in this repository. The other plugins install from the `plugin` branch of their own public repositories.
+Restart Claude Code after installing; plugins and their language servers load at session start. Install any subset.
 
-Restart Claude Code after installing (plugins and their LSP servers load at session start).
+- The three indexes and `bash-lsp` bundle their binaries for macOS, Linux and Windows.
+- `code-index` requires Claude Code v2.1.287 or later.
+- `powershell-lsp` needs PowerShell 7+ (`pwsh`) and Claude Code 2.1.50+, and downloads PowerShell Editor Services on first run.
+- `powershell-lsp` is hosted in this repository. The others install from the `plugin` branch of their own repositories.
 
-## Plugins
+## Local first
 
-| Plugin | What it does | Availability |
-|---|---|---|
-| [`powershell-lsp`](plugins/powershell-lsp) | PowerShell language server (Microsoft PSES): cross-file go-to-definition, find-references, hover, rename for `.ps1`/`.psm1`/`.psd1`. Downloads PSES on first run. macOS / Linux / Windows. | Installable now |
-| [`bash-lsp`](https://github.com/wamra/bash-lsp) | Bash language server: definition, references, rename that refuses when it cannot prove safety, call hierarchy, hover, completion and diagnostics for `.sh`/`.bash`/`.bats`/`.ksh`. Reads scripts and never runs them. Binaries bundled. | Installable now |
-| [`session-index`](https://github.com/wamra/session-index) | Hooks that keep a lossless, searchable archive of your Claude Code sessions, a search skill, `search` and `show` tools and a `/sessions` command. Binaries bundled. | Installable now |
-| [`code-index`](https://github.com/wamra/code-index) | A code index for Claude Code: search, callers, impact and map tools, a `/code` command, a skill and an agent. Binaries bundled. | Installable now |
-| [`specs-index`](https://github.com/wamra/specs-index) | Index of your BRD, FDS and Gherkin specs: search, requirement traceability, coverage gaps. Binaries bundled. | Installable now |
+The three indexes work without a model. Search by meaning is optional and uses a local Ollama. Ollama cloud models, which a local Ollama forwards to a hosted service, are refused. Text reaches a hosted provider only if you configure one explicitly.
 
-## Layout
+## Measured
 
-```
-.claude-plugin/marketplace.json   # marketplace manifest
-plugins/<name>/                   # one directory per plugin
-```
+Only what has been measured. Each row is one setup on one machine, not a promise for your code.
+
+**Indexes**
+
+| Plugin | Measure | Result | Conditions | Source |
+|---|---|---|---|---|
+| specs-index | Search accuracy | Recall@5 1, MRR@10 0.946541, exact-ID accuracy@1 1. Without embeddings: recall@5 0.716981 | Fixture corpus: 11 documents, 88 entities, 53 labelled queries; hybrid search with a local embedding model | [1] [2] |
+| specs-index | Search latency | p50 58.761 ms, p95 118.727 ms, query embedding included. Without embeddings: p50 0.217 ms, p95 0.397 ms | Same corpus, in-process, 20 repeats, Apple Silicon desktop | [1] [2] |
+| specs-index | Requirement detection (precision / recall / F1, %) | Well-formed documents: 100 / 100 / 100. Untidy held-back set: rules alone 25.0 / 10.0 / 14.3; with the local model pass 82.4 / 93.3 / 87.5 | Synthetic corpora: 90 and 321 well-formed requirements, 30 untidy | [3] |
+| code-index | Output size | About 13× fewer bytes than grep plus file reads. grep still wins vague, concept-style questions | 31 questions on code-index's own source tree; fixed scripted strategies, no live model | [4] |
+| session-index | Search accuracy | R@1 0.559, R@5 0.783, MRR 0.660 | 558 labelled queries over 150 candidate sessions; vector-only with a local embedding model; single run, one archive | [5] |
+
+**Language servers**
+
+| Plugin | Measure | Result | Conditions | Source |
+|---|---|---|---|---|
+| bash-lsp | Accuracy | 127 of 138 gating cases, 17 of 17 design cases. bash-language-server 5.6.0, default settings: 94 of 138 (14 n/a), 7 of 17 (3 n/a) | 155-case suite written by the bash-lsp author before any result was seen; bash-lsp 0.4.0; macOS only | [6] |
+| bash-lsp | Accuracy | 28 of 28. bash-language-server: 11 of 28 | The original 28-case comparison | [6] |
+| bash-lsp | Startup | Initialise 4 ms, 14 MB. bash-language-server: 211 ms, 63 MB | Same comparison, one machine | [6] |
+| powershell-lsp | - | No measurements yet | - | - |
+
+Not yet measured: tokens, cost and tool calls saved in live sessions, for any plugin. No latency figures are published for code-index or session-index.
+
+Sources: [1] `specs-index/bench/results/B.json` · [2] `specs-index/bench/results/baseline-auto.json` · [3] `specs-index/bench/README.md` · [4] `code-index/README.md`, method in `code-index/bench/README.md` · [5] embedding model benchmark of 2026-11-26; the report is not published in the repository. · [6] `bash-lsp/docs/benchmark.md`
 
 ## Third-party components
 
