@@ -30,8 +30,8 @@
     {
       "name": "session-index",
       "source": {
-        "source": "github",
-        "repo": "wamra/session-index",
+        "source": "url",
+        "url": "https://github.com/wamra/session-index.git",
         "ref": "plugin"
       },
       "description": "Lossless, searchable archive of your Claude Code sessions with usage and cost reports: hooks keep it current; skills, the session-searcher agent, five tools (search, show, commands, files, open_items) and /sessions query it, with hints that point Claude at the archive. Binaries for macOS, Linux and Windows are bundled.",
@@ -49,8 +49,8 @@
     {
       "name": "code-index",
       "source": {
-        "source": "github",
-        "repo": "wamra/code-index",
+        "source": "url",
+        "url": "https://github.com/wamra/code-index.git",
         "ref": "plugin"
       },
       "description": "Code index for Claude Code: eleven tools (search, show, callers, callees, impact, map, path and more), a /code command, a skill and a navigator agent, with automatic indexing. Binaries for macOS, Linux and Windows are bundled.",
@@ -67,8 +67,8 @@
     {
       "name": "specs-index",
       "source": {
-        "source": "github",
-        "repo": "wamra/specs-index",
+        "source": "url",
+        "url": "https://github.com/wamra/specs-index.git",
         "ref": "plugin"
       },
       "description": "Index of your BRD, FDS and Gherkin specs: search, trace requirements to designs and scenarios, find coverage gaps. Eight MCP tools and seven skills; binaries for macOS, Linux and Windows are bundled.",
@@ -87,8 +87,8 @@
     {
       "name": "bash-lsp",
       "source": {
-        "source": "github",
-        "repo": "wamra/bash-lsp",
+        "source": "url",
+        "url": "https://github.com/wamra/bash-lsp.git",
         "ref": "plugin"
       },
       "description": "Bash language server for Claude Code: go to definition, references, rename with refusals when safety is unproven, call hierarchy, hover, completion and diagnostics for .sh/.bash/.bats/.ksh. Reads scripts and never runs them. Binaries for macOS, Linux and Windows are bundled.",
