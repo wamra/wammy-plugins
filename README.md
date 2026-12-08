@@ -107,6 +107,34 @@ Restart Claude Code after installing; plugins and their language servers load at
 - `mermaid-view` needs `node` 18+ or Python 3.8+ on PATH; it has no other dependencies.
 - `powershell-lsp` and `mermaid-view` are hosted in this repository. The others install from the `plugin` branch of their own repositories.
 
+### Update
+
+```bash
+claude plugin marketplace update wammy-plugins
+claude plugin update session-index@wammy-plugins    # one command per installed plugin
+```
+
+Restart Claude Code to apply the new versions.
+
+### Not seeing updates?
+
+This repository's history was rewritten in late November 2026. If you added the marketplace before then and never see updates, run the commands above first. In a simulation with Claude Code 2.1.339, `marketplace update` replaced a local copy whose history no longer matched, and kept the installed plugins and their options.
+
+Two plugins from before the rewrite have new names, which an update does not follow: `code-index-search` is now `code-index`, and `session-index-search` is part of `session-index`. Uninstall the old one (`claude plugin uninstall code-index-search@wammy-plugins`) and install the new one.
+
+If that does not help, remove the marketplace and add it again. **Removing it also uninstalls all of its plugins and deletes their saved options, secrets and data**, so write down what you have first:
+
+```bash
+claude plugin list                                           # the plugins to reinstall
+claude plugin configure session-index@wammy-plugins --json   # your options; repeat for code-index
+
+claude plugin marketplace remove wammy-plugins
+claude plugin marketplace add wamra/wammy-plugins
+claude plugin install session-index@wammy-plugins            # one per plugin you had, by its current name
+```
+
+Restart Claude Code. Options do not come back by themselves: set them again with `/plugin configure session-index@wammy-plugins` (the same for `code-index`). The session archive, the `.index/` folders in your projects and the settings files under `~/.config/` are not part of the plugins and stay.
+
 ## Local first
 
 The three indexes work without a model. Search by meaning is optional and uses a local Ollama. Ollama cloud models, which a local Ollama forwards to a hosted service, are refused. Text reaches a hosted provider only if you configure one explicitly.
