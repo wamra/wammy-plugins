@@ -10,10 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  # Installs every plugin from this marketplace the way a user does and checks that the bundled
-  # binaries arrived and run. powershell-lsp is local and always tested. The other plugins come
-  # from separate repositories that are not public yet; they are tested only when the secret
-  # PLUGINS_READ_TOKEN (a read-only token that can clone them) is set, and skipped otherwise.
+  # Installs every plugin from this marketplace the way a user does, with no credentials, and checks
+  # that its files and bundled binaries arrived and run. powershell-lsp and mermaid-view are in this
+  # repository; the others are cloned over HTTPS from the plugin branch of their own repositories.
   install:
     strategy:
       fail-fast: false
@@ -23,32 +22,38 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      PLUGINS_READ_TOKEN: ${{ secrets.PLUGINS_READ_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
       - run: npm install -g @anthropic-ai/claude-code
-      - name: Let git read the private plugin repositories
-        if: env.PLUGINS_READ_TOKEN != ''
-        run: |
-          git config --global url."https://x-access-token:${PLUGINS_READ_TOKEN}@github.com/".insteadOf "git@github.com:"
-          git config --global --add url."https://x-access-token:${PLUGINS_READ_TOKEN}@github.com/".insteadOf "https://github.com/"
-      - name: Private plugins are not tested without the token
-        if: env.PLUGINS_READ_TOKEN == ''
-        run: echo "::warning::PLUGINS_READ_TOKEN is not set, so session-index and code-index are not installed or tested."
       - run: claude plugin validate .
       - run: claude plugin marketplace add "$PWD"
-      - run: |
-          # specs-index is added here (and to the binary check below) once its repository is published.
-          plugins="powershell-lsp bash-lsp mermaid-view"
-          [ -n "$PLUGINS_READ_TOKEN" ] && plugins="$plugins session-index code-index"
+      - name: Install every plugin in the marketplace
+        run: |
+          plugins=$(node -p 'require("./.claude-plugin/marketplace.json").plugins.map(p => p.name).join(" ")')
+          test -n "$plugins"
           for p in $plugins; do
             claude plugin install "$p@wammy-plugins"
           done
           claude plugin list
+      - name: The powershell-lsp scripts are there and parse
+        run: |
+          cache="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}/cache/wammy-plugins"
+          start=$(find "$cache/powershell-lsp" -maxdepth 3 -path '*/scripts/start-pses.ps1' | head -1)
+          test -n "$start" || { echo "missing powershell-lsp scripts"; exit 1; }
+          cd "$(dirname "$start")"
+          pwsh -NoProfile -Command '
+            $ErrorActionPreference = "Stop"
+            foreach ($name in "start-pses.ps1", "ensure-pses.ps1", "pses-common.ps1") {
+              $errors = $null
+              $file = (Resolve-Path $name).ProviderPath
+              [void][System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$errors)
+              if ($errors) { $errors; exit 1 }
+              "parsed $name"
+            }
+          '
       - name: The bash-lsp binary is there, executable, and runs
         run: |
           cache="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}/cache/wammy-plugins"
@@ -82,17 +87,13 @@ jobs:
               if (text !== fs.readFileSync("long.mmd", "utf8").trim()) { console.error("round trip differs"); process.exit(1); }
             ' "$link"
           done
-      - name: Bundled binaries are there, executable, and run
-        if: env.PLUGINS_READ_TOKEN != ''
+      - name: The index binaries are there, executable, and run
         run: |
           cache="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}/cache/wammy-plugins"
-          for d in session-index code-index; do
-            test -d "$cache/$d" || { echo "missing $d"; exit 1; }
+          for name in session-index code-index specs-index; do
+            bin=$(find "$cache/$name" -maxdepth 3 -path "*/bin/$name" | head -1)
+            test -n "$bin" || { echo "missing $name launcher"; exit 1; }
+            # the executable bit must survive the install copy
+            test -x "$bin" || { echo "$name launcher is not executable"; exit 1; }
+            sh "$bin" version
           done
-          si=$(find "$cache/session-index" -maxdepth 3 -path '*/bin/session-index' | head -1)
-          ci=$(find "$cache/code-index" -maxdepth 3 -path '*/bin/code-index' | head -1)
-          test -n "$si" && test -n "$ci"
-          sh "$si" version
-          sh "$ci" version
-          # the executable bit must survive the install copy
-          test -x "$si" && echo "launcher is executable"
