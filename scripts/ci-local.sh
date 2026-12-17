@@ -72,6 +72,11 @@ for name in session-index code-index specs-index; do
   test -x "$bin" || { echo "$name launcher is not executable"; exit 1; }
   sh "$bin" version
 done
+echo "== index-status plugin tests"
+st=$(find "$cache/index-status" -maxdepth 4 -name index-status.mjs | head -1)
+test -n "$st" || { echo "missing index-status script"; exit 1; }
+test -f "$(dirname "$st")/../assets/page.html" && test -f "$(dirname "$st")/../assets/d3.min.js"
+node --test "$(dirname "$st")/index-status.test.mjs"
 SH
 
 tree_tar() { git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do [ -e "$f" ] && printf '%s\0' "$f"; done | COPYFILE_DISABLE=1 tar --null -T - -cf -; }

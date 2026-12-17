@@ -120,6 +120,21 @@
       "author": {
         "name": "wamra"
       }
+    },
+    {
+      "name": "index-status",
+      "version": "0.1.0",
+      "source": "./plugins/index-status",
+      "description": "One status view of the session-index, code-index and specs-index plugins: a console summary and a self-contained HTML dashboard with stage ledgers, daily series, a repository table and subsystem maps. Reads each plugin's status --json only; never indexes or calls a model.",
+      "category": "development",
+      "tags": [
+        "status",
+        "dashboard",
+        "index"
+      ],
+      "author": {
+        "name": "wamra"
+      }
     }
   ]
 }

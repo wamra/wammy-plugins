@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Index status</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e6ebea);--mut:light-dark(#5d636b,#94a3a6);--faint:light-dark(#8a9097,#6d7c7f);
+--rule:light-dark(#e2e4e7,#223034);--rule2:light-dark(#c9cdd2,#33454a);--panel:light-dark(#f5f6f7,#121c1f);
+--teal:light-dark(#0b5d63,#4fb0ab);--teal2:light-dark(#d5e9ea,#173a3c);--red:light-dark(#c8371e,#ff6d50);--red2:light-dark(#fbe3dd,#3a1a14);
+--term:#0f1517;--termink:#d6dfdd}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;font-feature-settings:"tnum" 1,"cv11" 1}
+.band{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1320px;margin:0 auto}
+h1,h2,h3{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;margin:0;line-height:1.08}
+h1{font-size:clamp(28px,3.6vw,46px);max-width:24ch;letter-spacing:-.01em}
+h2{font-size:clamp(21px,2vw,26px)}
+h3{font-size:18px}
+p{margin:0}
+a{color:var(--teal)}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.88em}
+.mut{color:var(--mut)}.sm{font-size:13px}.num{font-variant-numeric:tabular-nums}
+.red{color:var(--red)}.teal{color:var(--teal)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+
+/* masthead */
+header{border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--bg);z-index:5}
+.mast{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap;padding-block:12px 0}
+.brand{font-family:"Libre Caslon Text",Georgia,serif;font-size:21px;font-weight:700}
+.snap{color:var(--mut);font-size:13px;margin-left:auto}
+nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin-top:6px}
+nav button{background:none;border:0;border-bottom:2px solid transparent;padding:10px 12px 9px;min-height:44px;cursor:pointer;color:var(--mut);white-space:nowrap;font-weight:500}
+nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+nav button kbd{font:11px "JetBrains Mono",monospace;color:var(--faint);margin-left:6px}
+nav button .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px;background:var(--teal)}
+nav button .dot.r{background:var(--red)}nav button .dot.o{background:transparent;border:1.5px solid var(--faint)}
+
+section[role=tabpanel]{padding-block:26px 56px}
+section[hidden]{display:none}
+.lede{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end;margin-bottom:22px}
+.lede p{font-size:17px;max-width:62ch;margin-top:12px;color:var(--mut)}
+.kick{font-size:13px;color:var(--mut);margin-bottom:10px}
+
+/* ledger */
+.ledger{border-top:2px solid var(--ink)}
+.lane{display:grid;grid-template-columns:150px minmax(0,1fr) 170px;gap:0 18px;padding:16px 0 18px;border-bottom:1px solid var(--rule);align-items:start;cursor:pointer}
+.lane:hover{background:linear-gradient(90deg,transparent,var(--panel) 12%,var(--panel) 88%,transparent)}
+.lane h3{font-size:20px}
+.lane .who{display:flex;flex-direction:column;gap:3px}
+.stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0}
+.st{padding:0 12px;border-left:1px solid var(--rule)}
+.st:first-child{border-left:0;padding-left:0}
+.st .l{font-size:12.5px;color:var(--mut);display:flex;justify-content:space-between;gap:6px}
+.st .v{font-size:23px;font-weight:500;letter-spacing:-.01em;margin:2px 0 7px;white-space:nowrap}
+.st .v small{font-size:14px;color:var(--mut);font-weight:400}
+.bar{height:6px;background:var(--rule);display:flex;overflow:hidden}
+.bar i{display:block;height:100%}
+.bar .d{background:var(--teal)}.bar .f{background:var(--red)}
+.bar .p{background:repeating-linear-gradient(135deg,var(--rule2) 0 2px,transparent 2px 5px)}
+.st .n{font-size:12px;color:var(--mut);margin-top:5px;min-height:18px}
+.st.arrow{position:relative}
+.verdict{font-size:14px;line-height:1.35}
+.verdict b{display:block;font-weight:600;font-size:15px;margin-bottom:3px}
+.verdict.ok b{color:var(--teal)}.verdict.bad b{color:var(--red)}.verdict.none b{color:var(--mut)}.verdict.warn b{color:#9a5b00}:root[data-theme=dark] .verdict.warn b{color:#f0b24a}@media(prefers-color-scheme:dark){:root:not([data-theme]) .verdict.warn b{color:#f0b24a}}.pill.warn{color:#9a5b00}.pill.fail{color:var(--red)}.pill.ok{color:var(--teal)}
+
+/* overview grid */
+.ov{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:40px;margin-top:34px}
+.gauges{display:grid;grid-template-columns:minmax(0,1fr);gap:0;border-top:2px solid var(--ink)}
+.g{display:grid;grid-template-columns:112px minmax(0,1fr);gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
+.g svg{width:112px;height:auto;display:block}
+.g .gv{font-size:30px;font-weight:500;letter-spacing:-.02em;line-height:1}
+.g .gl{font-size:13px;color:var(--mut);line-height:1.35;margin-top:4px}
+.g.bad .gv{color:var(--red)}
+.att{border-top:2px solid var(--ink);margin-top:40px;padding-top:12px}
+.att ol{list-style:none;margin:0;padding:0;counter-reset:a;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:40px}
+.att li{padding:11px 0 12px;border-bottom:1px solid var(--rule);display:grid;grid-template-columns:22px minmax(0,1fr);gap:4px 8px}
+.att li::before{counter-increment:a;content:counter(a);font:600 13px Inter;color:var(--faint);padding-top:1px}
+.att li.hi::before{color:var(--red)}
+.att li p{font-size:14px;line-height:1.4}
+.att li code{display:inline-block;margin-top:5px;background:var(--panel);padding:2px 7px;border-radius:3px;font-size:12px;color:var(--ink)}
+.secthead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+.secthead .mut{font-size:13px}
+
+/* activity */
+.act{margin-top:34px;border-top:2px solid var(--ink);padding-top:14px}
+.multi{position:relative}
+.multi svg{display:block;width:100%;overflow:visible}
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;line-height:1.4;padding:7px 10px;border-radius:4px;z-index:20;max-width:280px;opacity:0;transition:opacity .08s}
+.tip b{font-weight:600}
+svg text{fill:var(--mut);font:11.5px Inter,system-ui,sans-serif}
+svg .lab{fill:var(--ink);font-size:12.5px;font-weight:500}
+svg .ann{fill:var(--ink);font-size:12px}
+
+/* sessions */
+.two{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:36px}
+.blk{border-top:2px solid var(--ink);padding-top:12px;margin-top:30px}
+.cal svg{display:block}
+.filter{display:inline-flex;gap:8px;align-items:center;font-size:13px;background:var(--teal2);color:var(--ink);padding:4px 6px 4px 10px;border-radius:3px}
+.filter button{border:0;background:none;cursor:pointer;min-height:28px;padding:0 6px;color:var(--teal);font-weight:600}
+.tm svg{display:block;width:100%}
+.tm rect{cursor:pointer;stroke:var(--bg);stroke-width:2}
+.tm text{pointer-events:none}
+.rows{display:grid;gap:7px}
+.row{display:grid;grid-template-columns:110px minmax(0,1fr) 70px;gap:10px;align-items:center;font-size:13.5px}
+.row .t{height:14px;background:var(--rule);position:relative}
+.row .t i{position:absolute;inset:0 auto 0 0;background:var(--teal)}
+.row .r{text-align:right;color:var(--mut)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{font-weight:500;color:var(--mut);text-align:right;padding:6px 8px;border-bottom:1px solid var(--rule2);white-space:nowrap;font-size:12.5px}
+td{padding:7px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+th button{background:none;border:0;padding:4px 0;cursor:pointer;color:inherit;font:inherit;min-height:32px}
+th button[aria-sort]::after{content:" ↓";color:var(--ink)}
+th button[aria-sort=ascending]::after{content:" ↑"}
+tbody tr{cursor:pointer}
+tbody tr:hover td{background:var(--panel)}
+tbody tr[aria-selected=true] td{background:var(--teal2)}
+td .sb{display:inline-block;height:9px;background:var(--teal);vertical-align:middle;margin-right:6px;opacity:.85}
+.scroll{overflow-x:auto}
+.checks td:last-child{text-align:left;white-space:normal}
+.pill{font-size:12px;font-weight:600;padding:1px 0}
+.ok{color:var(--teal)}.bad{color:var(--red)}
+
+/* code */
+.mapwrap{position:relative;border-top:2px solid var(--ink);margin-top:30px;padding-top:12px}
+.mapgrid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px}
+#map{width:100%;height:520px;display:block;touch-action:none}
+#map .node{cursor:pointer}
+#map .node circle{fill:var(--teal2);stroke:var(--teal);stroke-width:1.2}
+#map .node.sel circle{fill:var(--teal);stroke:var(--ink)}
+#map .node.dim{opacity:.25}
+#map .node text{fill:var(--ink);font-size:11.5px;font-weight:500}
+#map .node text.s{fill:var(--mut);font-weight:400;font-size:10.5px}
+#map line{stroke:var(--rule2)}
+#map line.on{stroke:var(--teal)}
+#map .sat circle{fill:var(--bg);stroke:var(--ink);stroke-width:1}
+#map .sat text{fill:var(--ink);font-size:10.5px}
+#map .sat line{stroke:var(--ink);stroke-opacity:.5}
+.side h3{margin-bottom:4px}
+.side ul{list-style:none;padding:0;margin:8px 0 14px}
+.side li{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--rule);font-size:13px}
+.side li span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg{display:inline-flex;border:1px solid var(--rule2);border-radius:4px;overflow:hidden}
+.seg button{border:0;background:none;padding:6px 12px;min-height:36px;cursor:pointer;font-size:13px;color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:22px}
+.stack{display:flex;height:16px;margin:6px 0 6px}
+.stack i{display:block;height:100%;border-right:2px solid var(--bg)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--mut)}
+.legend span::before{content:"";display:inline-block;width:9px;height:9px;margin-right:5px;background:var(--c);vertical-align:-1px}
+
+/* specs */
+.empty{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:40px;align-items:start}
+.empty .big{font-family:"Libre Caslon Text",Georgia,serif;font-size:clamp(60px,9vw,120px);line-height:.9;color:var(--rule2)}
+.sample{border:1px dashed var(--rule2);padding:14px 16px 16px;position:relative}
+.sample .tag{position:absolute;top:-10px;left:12px;background:var(--bg);padding:0 6px;font-size:12.5px;color:var(--mut)}
+.cov td{text-align:center}
+.cov td:first-child{text-align:left}
+.cov .y{color:var(--teal);font-weight:700}.cov .x{color:var(--red);font-weight:700}
+
+/* console */
+.term{background:var(--term);color:var(--termink);border-radius:8px;padding:18px 20px 22px;font:13px/1.55 "JetBrains Mono",ui-monospace,Menlo,monospace;overflow-x:auto;white-space:pre;box-shadow:0 1px 0 rgba(0,0,0,.04)}
+.term .cg{color:#5fc7bf}.term .cr{color:#ff7a5c}.term .cd{color:#7f8f92}.term .cw{color:#ffffff;font-weight:600}
+.termbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:12px;flex-wrap:wrap}
+.btn{border:1px solid var(--rule2);background:var(--bg);padding:8px 14px;min-height:40px;border-radius:4px;cursor:pointer;font-size:13.5px}
+.btn:hover{border-color:var(--ink)}
+.prop{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:28px}
+.prop div{border-top:2px solid var(--ink);padding-top:10px}
+.prop p{font-size:14px;margin-top:6px;color:var(--mut)}
+footer{border-top:1px solid var(--rule);padding-block:20px 40px;font-size:13px;color:var(--mut)}
+footer details{max-width:900px}
+footer summary{cursor:pointer;color:var(--ink);min-height:32px}
+footer ol{padding-left:18px}
+
+@media(max-width:1000px){.att ol{grid-template-columns:minmax(0,1fr)}.ov,.two,.mapgrid,.empty{grid-template-columns:minmax(0,1fr)}.mini,.prop{grid-template-columns:minmax(0,1fr)}
+ .lane{grid-template-columns:minmax(0,1fr)}.lane .who{flex-direction:row;gap:12px;align-items:baseline;margin-bottom:10px}.verdict{margin-top:12px}
+ #map{height:420px}}
+@media(max-width:640px){.stages{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 0}.st:last-child{grid-column:1/-1;padding-left:0;border-left:0}.st{padding:0 10px 0 0;border-left:0}.st:nth-child(2n){padding-left:10px;border-left:1px solid var(--rule)}
+ .lede{grid-template-columns:minmax(0,1fr)}.snap{margin-left:0;width:100%}nav button kbd{display:none}.row{grid-template-columns:90px minmax(0,1fr) 60px}
+ table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="tip" id="tip" role="tooltip"></div>
+<header class="band">
+ <div class="wrap">
+  <div class="mast"><span class="brand">Index status</span><span class="mut sm" id="vers"></span><span class="snap" id="snap"></span></div>
+  <nav role="tablist" aria-label="Views" id="tabs">
+   <button role="tab" id="t-overview" aria-controls="overview" data-v="overview">Overview<kbd>1</kbd></button>
+   <button role="tab" id="t-sessions" aria-controls="sessions" data-v="sessions"><span class="dot"></span>Sessions<kbd>2</kbd></button>
+   <button role="tab" id="t-code" aria-controls="code" data-v="code"><span class="dot r"></span>Code<kbd>3</kbd></button>
+   <button role="tab" id="t-specs" aria-controls="specs" data-v="specs"><span class="dot o"></span>Specs<kbd>4</kbd></button>
+   <button role="tab" id="t-console" aria-controls="console" data-v="console">Console<kbd>5</kbd></button>
+  </nav>
+ </div>
+</header>
+
+<main class="band"><div class="wrap">
+
+<section role="tabpanel" id="overview" aria-labelledby="t-overview">
+ <div class="lede"><div><p class="kick" id="kick"></p><h1 id="headline">Loading the snapshot…</h1><p id="subline"></p></div></div>
+ <div class="ledger" id="ledger"></div>
+ <div class="ov">
+  <div class="act">
+   <div class="secthead"><h2>What the indexes did each day</h2><span class="mut" id="actnote">Session archive. Hover to compare the three rows on one day.</span></div>
+   <div class="multi" id="multi"></div>
+  </div>
+  <aside>
+   <div class="secthead" style="margin:16px 0 4px"><h2>Meaning layer</h2></div>
+   <p class="mut sm" style="margin-bottom:10px">Share of chunks with an embedding or a summary: what semantic search can reach.</p>
+   <div class="gauges" id="gauges" aria-label="Coverage of the meaning layer"></div>
+  </aside>
+ </div>
+ <div class="att"><div class="secthead"><h2>Needs attention</h2><span class="mut">Ranked, each with the command that fixes it</span></div><ol id="attn"></ol></div>
+</section>
+
+<section role="tabpanel" id="sessions" aria-labelledby="t-sessions" hidden>
+ <div class="lede"><div><p class="kick">session-index · one archive, every profile</p><h1 id="s-head"></h1><p id="s-sub"></p></div></div>
+ <div class="two">
+  <div>
+   <div class="secthead"><h2>Lines archived per day</h2><span id="s-filter"></span></div>
+   <div class="cal scroll" id="cal"></div>
+   <p class="mut sm" id="calnote" style="margin-top:8px">Click a project on the right to see when it was worked on. Click a day for its numbers.</p>
+   <div class="blk"><div class="secthead"><h2>Weekly rhythm</h2><span class="mut">All projects, by local hour of the archived line</span></div><div id="rhythm" class="scroll"></div></div>
+  </div>
+  <div>
+   <div class="secthead"><h2>Where the messages are</h2><span class="mut">Top 14 projects</span></div>
+   <div class="tm" id="tm"></div>
+   <div class="blk"><div class="secthead"><h2>What is searchable</h2><span class="mut">Chunks by kind, all embedded</span></div><div class="rows" id="kinds"></div></div>
+  </div>
+ </div>
+ <div class="two">
+  <div class="blk"><div class="secthead"><h2>Checks from the last doctor run</h2><span class="mut" id="docsecs"></span></div><div class="scroll"><table class="checks"><tbody id="checks"></tbody></table></div></div>
+  <div class="blk"><div class="secthead"><h2>Storage and sources</h2></div><div id="store"></div></div>
+ </div>
+</section>
+
+<section role="tabpanel" id="code" aria-labelledby="t-code" hidden>
+ <div class="lede"><div><p class="kick">code-index · one index per repository</p><h1 id="c-head"></h1><p id="c-sub"></p></div></div>
+ <div class="secthead"><h2>Repositories</h2><span class="mut">Click a column to sort, a row to open it. Arrow keys move through rows.</span></div>
+ <div class="scroll"><table id="repos"><thead></thead><tbody></tbody></table></div>
+ <div class="mini" id="rdetail"></div>
+ <div class="mapwrap">
+  <div class="secthead"><h2 id="maptitle">Subsystem map</h2><div class="seg" id="mapsel" role="group" aria-label="Repository"></div></div>
+  <div class="mapgrid">
+   <svg id="map" role="img" aria-label="Communities of the call graph, sized by symbols and joined by calls"></svg>
+   <div class="side" id="side"></div>
+  </div>
+ </div>
+</section>
+
+<section role="tabpanel" id="specs" aria-labelledby="t-specs" hidden>
+ <div class="lede"><div><p class="kick">specs-index · requirements, designs and scenarios</p><h1 id="p-head"></h1><p id="p-sub"></p></div></div>
+ <div id="p-body"></div>
+</section>
+
+<section role="tabpanel" id="console" aria-labelledby="t-console" hidden>
+ <div class="lede"><div><p class="kick">The same numbers in a terminal</p><h1>One command for a quick look, this page for the long one.</h1><p>Run <code>/index-status</code> in Claude Code, or <code>index-status.mjs</code> in a shell. It prints this summary and exits 1 when an index is failing, so a script can use it.</p></div></div>
+ <div class="termbar"><span class="mut sm">Output of the console summary</span><button class="btn" id="copy">Copy output</button></div>
+ <div class="term" id="term"></div>
+</section>
+
+</div></main>
+
+<footer class="band"><div class="wrap">
+ <details><summary>Where these numbers come from</summary>
+  <p style="margin:10px 0">Each plugin prints its own <code>status --json</code> (schema <code>index-status/1</code>): stage counts, backlog, last run, checks and what needs attention. This page reads only that, so it never opens a database, starts an index run or calls a model. The page makes no network request: the chart library and the data are inside this file.</p>
+ </details>
+</div></footer>
+
+<script>/*D3*/</script>
+<script>
+{
+const D=/*DATA*/null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>n==null?'–':Number(n).toLocaleString('en-US');
+const pct=(a,b)=>b?a/b*100:0;
+const p1=x=>(x>=99.95||x===0)?x.toFixed(0):x.toFixed(1);
+const gib=b=>b>=1024**3?(b/1024**3).toFixed(2)+' GiB':(b/1024**2).toFixed(0)+' MiB';
+const short=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?Math.round(n/1e3)+'k':n>=1e3?(n/1e3).toFixed(1)+'k':String(n);
+const taken=new Date(D.taken.replace(/([+-]\d\d)(\d\d)$/,'$1:$2'));
+const ago=t=>{const h=(taken-new Date(t))/36e5;return h<1?Math.round(h*60)+' min':h<48?Math.round(h)+' h':Math.round(h/24)+' days'};
+const day=s=>new Date(s+'T12:00:00Z');
+const dfmt=(d,o)=>d.toLocaleDateString('en-GB',Object.assign({day:'numeric',month:'short'},o||{}));
+const tip=$('tip');
+function showTip(e,html){tip.innerHTML=html;tip.style.opacity=1;const r=tip.getBoundingClientRect();let x=e.clientX+14,y=e.clientY+14;if(x+r.width>innerWidth-8)x=e.clientX-r.width-14;if(y+r.height>innerHeight-8)y=e.clientY-r.height-14;tip.style.left=x+'px';tip.style.top=y+'px'}
+function hideTip(){tip.style.opacity=0}
+
+const EMPTY_S={version:'',counts:{},embedded:0,db_bytes:0,free_bytes:0,sums:{done:0,failed:0,pending:0},checks:[],last_ingest:'',by_kind:[],by_profile:[],chunk_kinds:[],projects:[],days:[],hours:[],pdays:{}};
+const S=D.s||EMPTY_S,C=D.c||{repos:[],maps:{}};
+const sumT=S.sums.done+S.sums.failed+S.sums.pending;
+const sumP=S.sums.pending;
+const R=C.repos;
+const tot=k=>R.reduce((a,r)=>a+(r[k]||0),0);
+const cChunks=tot('chunks'),cEmb=tot('embedded'),cSum=tot('sum_done');
+const stale=R.filter(r=>r.changed>0).sort((a,b)=>b.changed-a.changed);const changedTot=stale.reduce((a,r)=>a+r.changed,0);
+const SPECS=D.indexes.filter(i=>i.kind==='specs');
+const okPlugins=D.plugins.filter(p=>p.state==='ok');
+const INSTALL={'session-index':'session-index','code-index':'code-index','specs-index':'specs-index'};
+
+$('snap').textContent=D.host+' · snapshot '+taken.toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+$('vers').textContent=D.versions.map(v=>v.replace(/-0\.\d{14}-[0-9a-f]+$/,' (dev build)')).join(' · ');
+
+/* ---------- overview ---------- */
+const IX=D.indexes,nState=s=>IX.filter(i=>i.state===s).length;
+const top=D.attention[0];
+$('kick').textContent=`${IX.length} ${IX.length===1?'index':'indexes'} from ${okPlugins.length} ${okPlugins.length===1?'plugin':'plugins'}, read at the time shown above`;
+$('headline').textContent=!IX.length?'No index was found to report on.':top&&top.severity!=='low'?top.text.replace(/ Same in \d+ indexes.*$/,'').split(/(?<=\.) /)[0]:`All ${IX.length} ${IX.length===1?'index is':'indexes are'} healthy.`;
+$('subline').textContent=!IX.length?'Run this from a folder with an index, or pass --root or --scan.':`${nState('ok')} healthy, ${nState('warn')} to look at, ${nState('fail')} failing, ${nState('empty')} empty.`+(D.plugins.some(p=>p.state==='missing')?` Not installed: ${D.plugins.filter(p=>p.state==='missing').map(p=>p.name).join(', ')}.`:'');
+
+const stage=(l,v,unit,d,f,p,note,tipT)=>({l,v,unit,d,f,p,note,tipT});
+const KIND={sessions:'sessions',code:'code',specs:'specs'},NAME={sessions:'Sessions',code:'Code',specs:'Specs'},PLUG={sessions:'session-index',code:'code-index',specs:'specs-index'};
+const MEANING=/^(embedded|summarized)$/;
+function laneFor(kind){const plug=D.plugins.find(p=>p.name===PLUG[kind]);const ix=IX.filter(i=>i.kind===kind);
+ if(!ix.length){const st=plug?.state||'missing';const msg=st==='missing'?`Not installed. <code>claude plugin install ${PLUG[kind]}@wammy-plugins</code>`:st==='old'?'This version has no status command.':st==='idle'?'No index in the folders checked.':(plug?.message||'No answer.');
+  return {k:kind,name:NAME[kind],sub:plug?.version||'',cls:'none',vb:st==='old'?'Needs an update':st==='idle'?'No index here':st==='error'?'Could not read':'Not installed',vt:msg.replace(/<[^>]+>/g,''),st:[]}}
+ const ids=[];ix.forEach(i=>(i.stages||[]).forEach(s=>{if(!ids.includes(s.id))ids.push(s.id)}));
+ const st=ids.map(id=>{const ss=ix.map(i=>(i.stages||[]).find(s=>s.id===id)).filter(Boolean);const T=ss.reduce((a,s)=>a+s.total,0),Dn=ss.reduce((a,s)=>a+s.done,0),F=ss.reduce((a,s)=>a+s.failed,0),Pn=ss.reduce((a,s)=>a+s.pending,0);const m=MEANING.test(id);
+  return stage(ss[0].label,m?p1(pct(Dn,T)):short(T),m?'%':'',T?Dn/T:0,T?F/T:0,T?Pn/T:0,m?`${fmt(Dn)} of ${fmt(T)}${Pn?` · ${fmt(Pn)} waiting`:''}${F?` · ${fmt(F)} failed`:''}`:`${fmt(T)} ${ss[0].unit}`)});
+ const worst=['fail','warn','ok','empty'].find(s=>ix.some(i=>i.state===s));const att=D.attention.filter(a=>a.plugin===PLUG[kind]&&a.severity!=='low');
+ const cls=worst==='fail'?'bad':worst==='warn'?'warn':worst==='ok'?'ok':'none';
+ const last=ix.map(i=>i.last_run?.finished||i.last_index||'').filter(Boolean).sort().pop();
+ return {k:kind,name:NAME[kind],sub:`${ix.length} ${ix.length===1?'index':'indexes'}${last?` · last run ${ago(last)} ago`:''}`,cls,vb:{bad:'Failing',warn:'Needs a look',ok:'Healthy',none:'Empty'}[cls],vt:att.length?att[0].text.replace(/ Same in \d+ indexes.*$/,''):'All checks pass.',st}}
+const lanes=['sessions','code','specs'].map(laneFor);
+$('ledger').innerHTML=lanes.map(L=>`<div class="lane" data-go="${L.k}" tabindex="0" role="link" aria-label="Open ${L.name}">
+ <div class="who"><h3>${L.name}</h3><span class="mut sm">${esc(L.sub)}</span></div>
+ <div class="stages">${L.st.map(s=>`<div class="st"><div class="l"><span>${esc(s.l)}</span></div><div class="v num">${s.v}<small>${s.unit}</small></div>
+  <div class="bar">${s.d||s.f||s.p?`<i class="d" style="width:${s.d*100}%"></i><i class="f" style="width:${s.f*100}%"></i><i class="p" style="width:${s.p*100}%"></i>`:''}</div><div class="n">${esc(s.note)}</div></div>`).join('')}</div>
+ <div class="verdict ${L.cls}"><b>${L.vb}</b>${esc(L.vt)}</div></div>`).join('');
+document.querySelectorAll('.lane').forEach(el=>{el.onclick=()=>go(el.dataset.go);el.onkeydown=e=>{if(e.key==='Enter')go(el.dataset.go)}});
+
+/* gauges */
+function gauge(v,label,note,bad){const a0=-Math.PI*0.8,a1=Math.PI*0.8,r=46,cx=60,cy=58;
+ const arc=(f,t)=>{const p=a=>[cx+r*Math.sin(a),cy-r*Math.cos(a)];const [x0,y0]=p(f),[x1,y1]=p(t);return `M${x0},${y0}A${r},${r} 0 ${t-f>Math.PI?1:0} 1 ${x1},${y1}`};
+ const a=a0+(a1-a0)*v/100,tk=[0,25,50,75,100].map(t=>{const q=a0+(a1-a0)*t/100;return `<line x1="${cx+(r+5)*Math.sin(q)}" y1="${cy-(r+5)*Math.cos(q)}" x2="${cx+(r+9)*Math.sin(q)}" y2="${cy-(r+9)*Math.cos(q)}" stroke="var(--faint)"/>`}).join('');
+ return `<div class="g${bad?' bad':''}"><svg viewBox="0 0 120 92" role="img" aria-label="${label}: ${p1(v)} percent">
+ <path d="${arc(a0,a1)}" fill="none" stroke="var(--rule)" stroke-width="9"/>
+ ${v>0?`<path d="${arc(a0,a)}" fill="none" stroke="var(--teal)" stroke-width="9"/>`:''}${tk}
+ <line x1="${cx}" y1="${cy}" x2="${cx+(r-14)*Math.sin(a)}" y2="${cy-(r-14)*Math.cos(a)}" stroke="${bad?'var(--red)':'var(--ink)'}" stroke-width="2.2" stroke-linecap="round"/>
+ <circle cx="${cx}" cy="${cy}" r="3.5" fill="${bad?'var(--red)':'var(--ink)'}"/></svg><div><div class="gv num">${p1(v)}%</div><div class="gl"><b style="color:var(--ink);font-weight:500">${label}</b><br>${note}</div></div></div>`}
+$('gauges').innerHTML=(D.have.sessions?gauge(pct(S.embedded,S.counts.chunks),'Sessions embedded',`${fmt(S.embedded)} of ${fmt(S.counts.chunks)} chunks`)+gauge(pct(S.sums.done,sumT),'Sessions summarized',`${fmt(sumP)} queued, ${S.sums.failed} failed`):'')+(D.have.code?gauge(pct(cEmb,cChunks),'Code embedded',`${fmt(cEmb)} of ${fmt(cChunks)} chunks in ${R.length} ${R.length===1?'repo':'repos'}`,cChunks>0&&cEmb===0):'')||'<p class="mut sm">No embedding data yet.</p>';
+
+/* attention */
+$('attn').innerHTML=D.attention.length?D.attention.map(a=>`<li class="${a.severity==='high'?'hi':''}"><p>${esc(a.text)}<br>${a.command?`<code>${esc(a.command)}</code>`:''}</p></li>`).join(''):'<li><p>Nothing needs attention.</p></li>';
+
+/* small multiples, linked hover */
+const DAYS=S.days.map(r=>({d:day(r[0]),k:r[0],rec:r[1],emb:r[2],sum:r[3]}));
+const series=[['rec','Lines archived','var(--ink)'],['emb','Chunks embedded','var(--teal)'],['sum','Summaries written','var(--teal)']];
+const best=k=>DAYS.length?DAYS.reduce((a,b)=>b[k]>a[k]?b:a):null;const notes=DAYS.length?{emb:[best('emb'),'first full embed'],sum:[best('sum'),'summary backfill'],rec:[best('rec'),'busiest day']}:{};
+function drawMulti(){const host=$('multi'),W=host.clientWidth||700,rh=76,gap=24,ml=0,mr=60,H=series.length*(rh+gap)+18;
+ const x0=day(DAYS[0].k).getTime(),x1=taken.getTime();const X=t=>ml+(t-x0)/(x1-x0)*(W-ml-mr);
+ const bw=Math.max(1.2,(W-ml-mr)/((x1-x0)/864e5)-0.6);
+ let svg=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Daily activity of the session archive">`;
+ series.forEach(([k,lab,col],i)=>{const y0=i*(rh+gap)+16,mx=Math.max(...DAYS.map(d=>d[k]));const Y=v=>y0+rh-Math.sqrt(v/mx)*rh;
+  svg+=`<text class="lab" x="0" y="${y0-4}">${lab}</text><text x="${W-mr+6}" y="${y0+8}">${short(mx)}</text><text x="${W-mr+6}" y="${y0+rh}">0</text><line x1="0" x2="${W-mr}" y1="${y0+rh}" y2="${y0+rh}" stroke="var(--rule2)"/>`;
+  svg+=DAYS.filter(d=>d[k]>0).map(d=>`<rect x="${X(d.d.getTime())-bw/2}" y="${Y(d[k])}" width="${bw}" height="${y0+rh-Y(d[k])}" fill="${col}" opacity="${k==='rec'?.85:1}"/>`).join('');
+  const [nd,nt]=notes[k];const nx=X(nd.d.getTime());svg+=`<line x1="${nx}" x2="${nx}" y1="${Y(nd[k])-2}" y2="${y0-2}" stroke="var(--ink)" stroke-dasharray="2 2"/><text class="ann" x="${nx-4}" y="${y0+9}" text-anchor="end">${nt}, ${dfmt(nd.d)}: ${fmt(nd[k])}</text>`;
+ });
+ const months=d3.timeMonths(new Date(x0),new Date(x1));svg+=months.map(m=>`<text x="${X(m.getTime())}" y="${H-2}">${m.toLocaleDateString('en-GB',{month:'short'})}</text>`).join('');
+ svg+=`<line id="xh" y1="10" y2="${H-14}" stroke="var(--red)" opacity="0"/><rect id="hz" x="0" y="0" width="${W-mr}" height="${H}" fill="transparent"/></svg>`;
+ host.innerHTML=svg;$('actnote').textContent='Session archive, square-root scale so quiet days stay visible. Hover to compare one day across the three rows.';
+ const hz=$('hz'),xh=$('xh');
+ hz.onmousemove=e=>{const r=hz.getBoundingClientRect(),t=x0+(e.clientX-r.left)/(r.width)*(x1-x0);const k=new Date(t).toISOString().slice(0,10);const d=DAYS.find(z=>z.k===k)||{rec:0,emb:0,sum:0};
+  const px=X(day(k).getTime());xh.setAttribute('x1',px);xh.setAttribute('x2',px);xh.setAttribute('opacity',.8);
+  showTip(e,`<b>${dfmt(day(k),{weekday:'short',year:'numeric'})}</b><br>${fmt(d.rec)} lines archived<br>${fmt(d.emb)} chunks embedded<br>${fmt(d.sum)} summaries written`)};
+ hz.onmouseleave=()=>{xh.setAttribute('opacity',0);hideTip()};
+}
+
+/* ---------- sessions ---------- */
+$('s-head').textContent=`${fmt(S.counts.records)} lines from ${fmt(S.counts.sessions)} sessions, every one searchable.`;
+$('s-sub').textContent=`${gib(S.db_bytes)} archive, plaintext, last line ${ago(S.last_ingest)} before this snapshot. ${fmt(S.counts.chunks)} chunks embedded with embeddinggemma; ${fmt(S.sums.done)} summaries written by gemma4:e4b.`;
+let projSel=null,daySel=null;
+const PD=Object.fromEntries(Object.entries(S.pdays).map(([k,v])=>[k,Object.fromEntries(v)]));
+function drawCal(){const host=$('cal');const vals=projSel?PD[projSel]||{}:Object.fromEntries(DAYS.map(d=>[d.k,d.rec]));
+ const start=d3.utcMonday.floor(day(DAYS[0].k)),end=taken;const weeks0=d3.utcMonday.count(start,end)+1,g=2,cs=Math.max(9,Math.min(16,Math.floor(((host.clientWidth||700)-34)/weeks0)-g)),weeks=weeks0,W=weeks*(cs+g)+34,H=7*(cs+g)+26;
+ const mx=Math.max(1,...Object.values(vals));const col=v=>v?`color-mix(in oklab,var(--teal) ${Math.round(18+82*Math.sqrt(v/mx))}%,var(--bg))`:'var(--rule)';
+ let s=`<svg width="${W}" height="${H}" role="img" aria-label="Calendar of lines archived per day">`;
+ ['Mon','','Wed','','Fri','',''].forEach((t,i)=>{if(t)s+=`<text x="0" y="${20+i*(cs+g)+10}">${t}</text>`});
+ for(let d=new Date(start);d<=end;d=new Date(d.getTime()+864e5)){const k=d.toISOString().slice(0,10),w=d3.utcMonday.count(start,d),wd=(d.getUTCDay()+6)%7,v=vals[k]||0;
+  if(d.getUTCDate()===1)s+=`<text x="${34+w*(cs+g)}" y="10">${d.toLocaleDateString('en-GB',{month:'short',timeZone:'UTC'})}</text>`;
+  s+=`<rect data-k="${k}" data-v="${v}" x="${34+w*(cs+g)}" y="${16+wd*(cs+g)}" width="${cs}" height="${cs}" rx="2" fill="${col(v)}" ${daySel===k?'stroke="var(--red)" stroke-width="2"':''} tabindex="-1"/>`}
+ host.innerHTML=s+'</svg>';
+ host.querySelectorAll('rect').forEach(r=>{r.onmousemove=e=>showTip(e,`<b>${dfmt(day(r.dataset.k),{weekday:'short',year:'numeric'})}</b><br>${fmt(+r.dataset.v)} lines${projSel?' in '+esc(projSel):''}`);r.onmouseleave=hideTip;
+  r.onclick=()=>{daySel=daySel===r.dataset.k?null:r.dataset.k;const d=DAYS.find(z=>z.k===daySel);$('calnote').innerHTML=daySel?`<b>${dfmt(day(daySel),{weekday:'long',year:'numeric'})}</b>: ${fmt(d?.rec||0)} lines archived, ${fmt(d?.emb||0)} chunks embedded, ${fmt(d?.sum||0)} summaries written${projSel?`; ${fmt(PD[projSel]?.[daySel]||0)} lines in ${esc(projSel)}`:''}.`:'Click a project on the right to see when it was worked on. Click a day for its numbers.';drawCal()}});
+ $('s-filter').innerHTML=projSel?`<span class="filter">Project: ${esc(projSel)}<button id="clr" aria-label="Clear the project filter">×</button></span>`:'<span class="mut sm">All projects</span>';
+ if(projSel)$('clr').onclick=()=>{projSel=null;drawCal();drawTM()};
+}
+function drawTM(){const host=$('tm'),W=host.clientWidth||400,H=Math.min(360,Math.max(260,W*.72));
+ const root=d3.hierarchy({children:S.projects.map(p=>({n:p[0],s:p[1],m:p[2],a:p[3],b:p[4]}))}).sum(d=>d.m).sort((a,b)=>b.value-a.value);
+ d3.treemap().size([W,H]).paddingInner(0).round(true)(root);const mx=root.children[0].value;
+ host.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Messages by project">`+root.leaves().map(l=>{const w=l.x1-l.x0,h=l.y1-l.y0,on=projSel===l.data.n,dim=projSel&&!on;
+  return `<g><rect data-n="${esc(l.data.n)}" x="${l.x0}" y="${l.y0}" width="${w}" height="${h}" fill="${on?'var(--red)':`color-mix(in oklab,var(--teal) ${Math.round(25+70*Math.sqrt(l.value/mx))}%,var(--bg))`}" opacity="${dim?.35:1}" tabindex="0" role="button" aria-label="${esc(l.data.n)}: ${fmt(l.value)} messages"/>
+  ${w>64&&h>30?`<text x="${l.x0+7}" y="${l.y0+17}" style="fill:${l.value/mx>.25||on?'#fff':'var(--ink)'};font-weight:600;font-size:12.5px">${esc(l.data.n.length>w/7.2?l.data.n.slice(0,Math.floor(w/7.2)-1)+'…':l.data.n)}</text><text x="${l.x0+7}" y="${l.y0+32}" style="fill:${l.value/mx>.25||on?'#fff':'var(--mut)'};font-size:11.5px">${short(l.value)} msgs${w>150?' · '+l.data.s+' sessions':''}</text>`:''}</g>`}).join('')+'</svg>';
+ host.querySelectorAll('rect').forEach(r=>{const d=S.projects.find(p=>p[0]===r.dataset.n);
+  r.onmousemove=e=>showTip(e,`<b>${esc(d[0])}</b><br>${fmt(d[2])} messages in ${d[1]} sessions<br>${dfmt(new Date(d[3]),{year:'numeric'})} to ${dfmt(new Date(d[4]),{year:'numeric'})}<br><span style="opacity:.75">Click to show it on the calendar</span>`);r.onmouseleave=hideTip;
+  const pick=()=>{projSel=projSel===d[0]?null:d[0];drawCal();drawTM()};r.onclick=pick;r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick()}}});
+}
+function drawRhythm(){const g=Array.from({length:7},()=>Array(24).fill(0));S.hours.forEach(([w,h,n])=>{const lt=new Date(Date.UTC(2026,11,6+w,h));g[(lt.getDay()+6)%7][lt.getHours()]+=n});
+ const mx=Math.max(...g.flat()),cs=Math.max(10,Math.min(26,Math.floor((($('rhythm').clientWidth||600)-36)/24)-2)),W=36+24*(cs+2),H=7*(cs+2)+22;let s=`<svg width="${W}" height="${H}" role="img" aria-label="Lines archived by weekday and hour">`;
+ ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach((d,i)=>{s+=`<text x="0" y="${i*(cs+2)+13}">${d}</text>`;g[i].forEach((v,h)=>{s+=`<rect x="${36+h*(cs+2)}" y="${i*(cs+2)}" width="${cs}" height="${cs}" rx="2" fill="${v?`color-mix(in oklab,var(--ink) ${Math.round(8+80*Math.sqrt(v/mx))}%,var(--bg))`:'var(--rule)'}" data-t="${d} ${String(h).padStart(2,'0')}:00 · ${fmt(v)} lines"/>`})});
+ [0,6,12,18,23].forEach(h=>s+=`<text x="${36+h*(cs+2)}" y="${H-3}">${String(h).padStart(2,'0')}</text>`);$('rhythm').innerHTML=s+'</svg>';
+ $('rhythm').querySelectorAll('rect').forEach(r=>{r.onmousemove=e=>showTip(e,esc(r.dataset.t));r.onmouseleave=hideTip})}
+const kmx=Math.max(1,...S.chunk_kinds.map(k=>k[1]));
+$('kinds').innerHTML=S.chunk_kinds.map(([k,n,e])=>`<div class="row"><span>${esc(k==='filechange'?'file changes':k)}</span><span class="t" title="${fmt(e)} of ${fmt(n)} embedded"><i style="width:${n/kmx*100}%"></i></span><span class="r num">${fmt(n)}</span></div>`).join('');
+$('docsecs').textContent=S.last_run?.finished?`last ingest ${ago(S.last_run.finished)} ago`:'';
+$('checks').innerHTML=(S.checks.length?S.checks:[]).map(c=>{const st=c.status==='info'?'':c.status;return `<tr><td style="width:40%">${esc(c.name)}</td><td style="width:60px"><span class="pill ${st}">${st||'note'}</span></td><td class="mut">${esc(c.detail||'')}</td></tr>`}).join('')||'<tr><td class="mut">No checks reported.</td></tr>';
+const prof=S.by_profile,ptot=prof.reduce((a,p)=>a+p[1],0),pc=['var(--teal)','var(--ink)','var(--faint)'];
+const kc=S.by_kind,ktot=kc.reduce((a,p)=>a+p[1],0);
+$('store').innerHTML=`<div class="rows" style="gap:12px">
+ <div><div class="row" style="grid-template-columns:minmax(0,1fr) auto"><span>Archive file</span><b class="num">${gib(S.db_bytes)}</b></div><div class="stack"><i style="width:${100-pct(S.free_bytes,S.db_bytes)}%;background:var(--ink)"></i><i style="width:${pct(S.free_bytes,S.db_bytes)}%;background:var(--red)"></i></div><div class="legend"><span style="--c:var(--ink)">in use</span><span style="--c:var(--red)">${gib(S.free_bytes)} free pages, reclaimed by vacuum</span></div></div>
+ <div><div class="row" style="grid-template-columns:minmax(0,1fr) auto"><span>Sessions by machine</span><b class="num">${fmt(ptot)}</b></div><div class="stack">${prof.map((p,i)=>`<i style="width:${p[1]/ptot*100}%;background:${pc[i]}"></i>`).join('')}</div><div class="legend">${prof.map((p,i)=>`<span style="--c:${pc[i]}">${esc(p[0])} ${p[1]}</span>`).join('')}</div></div>
+ <div><div class="row" style="grid-template-columns:minmax(0,1fr) auto"><span>Sessions by kind</span><b class="num">${fmt(ktot)}</b></div><div class="stack">${kc.map((p,i)=>`<i style="width:${p[1]/ktot*100}%;background:${['var(--teal)','var(--ink)','var(--faint)','var(--rule2)'][i]}"></i>`).join('')}</div><div class="legend">${kc.map((p,i)=>`<span style="--c:${['var(--teal)','var(--ink)','var(--faint)','var(--rule2)'][i]}">${esc(p[0])} ${p[1]}</span>`).join('')}</div></div>
+ <p class="mut sm">Also archived: ${fmt(S.counts.assets)} assets, ${fmt(S.counts.file_changes)} file changes, ${fmt(S.counts.tool_outputs)} tool outputs.</p></div>`;
+
+/* ---------- code ---------- */
+$('c-head').textContent=!R.length?'No code index was found.':`${R.length} ${R.length===1?'repository':'repositories'} indexed${cChunks&&!cEmb?'; search matches names and text only':''}.`;
+$('c-sub').textContent=`${fmt(tot('files'))} files, ${fmt(tot('symbols'))} symbols and ${fmt(tot('edges'))} call edges, ${p1(pct(R.reduce((a,r)=>a+(r.edge_conf?.exact||0),0),tot('edges')))}% of them resolved exactly. ${fmt(changedTot)} source files in ${stale.length} repositories changed after their last index.`;
+$('s-head').textContent=D.have.sessions?`${fmt(S.counts.sessions)} sessions archived, ${fmt(S.counts.records)} lines.`:'';$('s-sub').textContent=D.have.sessions?`${p1(pct(S.embedded,S.counts.chunks))}% of ${fmt(S.counts.chunks)} chunks are embedded and ${p1(pct(S.sums.done,sumT))}% of items are summarized. ${gib(S.db_bytes)} on disk.`:'';
+const cols=[['repo','Repository','s'],['files','Files'],['symbols','Symbols'],['edges','Edges'],['chunks','Chunks waiting for meaning'],['changed','Changed since index'],['last_index','Last indexed'],['db_kib','Size'],['run_ms','Last run']];
+
+let sortK='symbols',sortAsc=false,repoSel=R.slice().sort((a,b)=>b.symbols-a.symbols)[0]?.repo;
+const smx=Math.max(1,...R.map(r=>r.symbols));
+function drawRepos(){const t=$('repos');
+ t.tHead.innerHTML='<tr>'+cols.map(([k,l])=>`<th><button data-k="${k}" ${sortK===k?`aria-sort="${sortAsc?'ascending':'descending'}"`:''}>${l}</button></th>`).join('')+'</tr>';
+ const rows=R.slice().sort((a,b)=>{const x=a[sortK],y=b[sortK];return (typeof x==='string'?x.localeCompare(y):x-y)*(sortAsc?1:-1)});
+ t.tBodies[0].innerHTML=rows.map(r=>`<tr data-r="${esc(r.repo)}" tabindex="${r.repo===repoSel?0:-1}" aria-selected="${r.repo===repoSel}">
+  <td><b style="font-weight:500">${esc(r.repo)}</b></td><td class="num">${fmt(r.files)}</td>
+  <td class="num"><span class="sb" style="width:${Math.max(2,r.symbols/smx*56)}px"></span>${fmt(r.symbols)}</td><td class="num">${fmt(r.edges)}</td>
+  <td class="num"><span class="red">${fmt(r.chunks-r.embedded)}</span> <span class="mut">of ${fmt(r.chunks)}</span></td>
+  <td class="num ${r.changed?'red':'mut'}">${r.changed?fmt(r.changed)+(r.changed===1?' file':' files'):'none'}</td>
+  <td class="num mut">${r.last_index?dfmt(new Date(r.last_index)):'–'}</td><td class="num mut">${r.db_kib>=1024?(r.db_kib/1024).toFixed(1)+' MiB':Math.round(r.db_kib)+' KiB'}</td><td class="num mut">${r.run_ms>=1000?(r.run_ms/1000).toFixed(1)+' s':r.run_ms+' ms'}</td></tr>`).join('');
+ t.tHead.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(sortK===b.dataset.k)sortAsc=!sortAsc;else{sortK=b.dataset.k;sortAsc=b.dataset.k==='repo'};drawRepos()});
+ t.tBodies[0].querySelectorAll('tr').forEach(tr=>{tr.onclick=()=>selRepo(tr.dataset.r,true);tr.onkeydown=e=>{const s=e.key==='ArrowDown'?tr.nextElementSibling:e.key==='ArrowUp'?tr.previousElementSibling:null;if(s){e.preventDefault();selRepo(s.dataset.r,true)}else if(e.key==='Enter')selRepo(tr.dataset.r,true)}});
+}
+function selRepo(n,focus){repoSel=n;drawRepos();drawDetail();if(C.maps[n]){mapSel=n;drawMap()}if(focus)$('repos').querySelector(`tr[data-r="${CSS.escape(n)}"]`)?.focus()}
+const LC={go:'var(--teal)',bash:'var(--ink)',powershell:'var(--faint)'};
+function drawDetail(){const r=R.find(x=>x.repo===repoSel);if(!r){$('rdetail').innerHTML='';return}const lt=Object.values(r.langs||{}).reduce((a,b)=>a+b,0)||1;
+ const kinds=Object.entries(r.kinds||{}).sort((a,b)=>b[1]-a[1]).slice(0,6),kmx=kinds[0]?.[1]||1;const ec=Object.fromEntries(Object.entries(r.edge_conf||{}).sort((a,b)=>['exact','alias','candidate','dynamic'].indexOf(a[0])-['exact','alias','candidate','dynamic'].indexOf(b[0])||0)),et=Object.values(ec).reduce((a,b)=>a+b,0)||1;
+ $('rdetail').innerHTML=`<div><h3>${esc(r.repo)}</h3><p class="mut sm" style="margin:2px 0 8px">Files by language</p><div class="stack">${Object.entries(r.langs||{}).map(([l,n])=>`<i style="width:${n/lt*100}%;background:${LC[l]||'var(--rule2)'}"></i>`).join('')}</div><div class="legend">${Object.entries(r.langs||{}).map(([l,n])=>`<span style="--c:${LC[l]||'var(--rule2)'}">${esc(l)} ${n}</span>`).join('')}</div><p class="mut sm" style="margin-top:10px">Last run: ${esc(r.run)}</p>${r.changed?`<p class="sm" style="margin-top:10px"><b class="red" style="font-weight:600">${fmt(r.changed)} files changed since</b><br><span class="mut">${r.changed_files.map(esc).join('<br>')}${r.changed>r.changed_files.length?`<br>and ${r.changed-r.changed_files.length} more`:''}</span></p>`:''}</div>
+ <div><h3>Symbols by kind</h3><div class="rows" style="margin-top:8px">${kinds.map(([k,n])=>`<div class="row" style="grid-template-columns:80px minmax(0,1fr) 52px"><span>${esc(k)}</span><span class="t"><i style="width:${n/kmx*100}%"></i></span><span class="r num">${fmt(n)}</span></div>`).join('')}</div></div>
+ <div><h3>How calls were resolved</h3><div class="stack" style="margin-top:12px">${Object.entries(ec).map(([k,n],i)=>`<i style="width:${n/et*100}%;background:${['var(--teal)','var(--red)','var(--ink)','var(--faint)'][i]}"></i>`).join('')}</div><div class="legend">${Object.entries(ec).map(([k,n],i)=>`<span style="--c:${['var(--teal)','var(--red)','var(--ink)','var(--faint)'][i]}">${esc(k)} ${fmt(n)}</span>`).join('')}</div>
+ <p class="mut sm" style="margin-top:10px">${p1(pct(ec.exact||0,et))}% exact. Candidates are calls the language server could not pin to one definition.</p></div>`}
+
+let mapSel=Object.keys(C.maps)[0],selNode=null,sim=null;
+$('mapsel').innerHTML=Object.keys(C.maps).map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join('');
+$('mapsel').querySelectorAll('button').forEach(b=>b.onclick=()=>{mapSel=b.dataset.n;selNode=null;drawMap()});
+function drawMap(){const M=C.maps[mapSel];if(!M){$('map').innerHTML='';$('side').innerHTML='<p class="mut sm">No subsystem map for this repository: it has too few linked symbols, or this code-index build has no map command.</p>';return}const svg=d3.select('#map'),W=$('map').clientWidth||800,H=$('map').clientHeight||520;
+ $('mapsel').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===mapSel));
+ $('maptitle').textContent=`Subsystem map · ${mapSel}`;
+ if(sim)sim.stop();svg.selectAll('*').remove();svg.attr('viewBox',`0 0 ${W} ${H}`);
+ const nodes=M.nodes.map(n=>({...n})),byId=Object.fromEntries(nodes.map(n=>[n.id,n]));
+ const seen=new Set(),links=[];nodes.forEach(n=>n.links.forEach(([t,c,cb])=>{const k=[n.id,t].sort().join();if(!seen.has(k)&&byId[t]){seen.add(k);links.push({source:n.id,target:t,w:c+cb})}}));
+ const rmax=Math.max(...nodes.map(n=>n.size)),rad=n=>8+Math.sqrt(n.size/rmax)*Math.min(46,W/18),lw=d3.scaleSqrt().domain([0,d3.max(links,l=>l.w)||1]).range([.6,7]);
+ const gL=svg.append('g'),gS=svg.append('g'),gN=svg.append('g');
+ const L=gL.selectAll('line').data(links).join('line').attr('stroke-width',d=>lw(d.w));
+ const N=gN.selectAll('g').data(nodes).join('g').attr('class','node').attr('tabindex',0).attr('role','button').attr('aria-label',d=>`${d.dir}: ${d.size} symbols`);
+ N.append('circle').attr('r',rad);
+ N.append('text').attr('text-anchor','middle').attr('dy',d=>rad(d)+13).text(d=>d.dir);
+ N.append('text').attr('class','s').attr('text-anchor','middle').attr('dy',d=>rad(d)+25).text(d=>d.central.length>26?d.central.slice(0,25)+'…':d.central);
+ sim=d3.forceSimulation(nodes).force('link',d3.forceLink(links).id(d=>d.id).distance(d=>110+rad(d.source)+rad(d.target)).strength(.25))
+  .force('charge',d3.forceManyBody().strength(-900)).force('center',d3.forceCenter(W/2,H/2)).force('collide',d3.forceCollide(d=>rad(d)+34))
+  .force('x',d3.forceX(W/2).strength(.025)).force('y',d3.forceY(H/2).strength(.07));
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ function tick(){nodes.forEach(n=>{const r=rad(n);n.x=clamp(n.x,r+40,W-r-40);n.y=clamp(n.y,r+6,H-r-30)});
+  L.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);N.attr('transform',d=>`translate(${d.x},${d.y})`);drawSat()}
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches){sim.stop();for(let i=0;i<300;i++)sim.tick();tick()}else sim.on('tick',tick);
+ N.call(d3.drag().on('start',(e,d)=>{if(!e.active)sim.alphaTarget(.2).restart();d.fx=d.x;d.fy=d.y}).on('drag',(e,d)=>{d.fx=e.x;d.fy=e.y}).on('end',(e,d)=>{if(!e.active)sim.alphaTarget(0);d.fx=null;d.fy=null}));
+ N.on('click',(e,d)=>pick(d)).on('keydown',(e,d)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(d)}})
+  .on('mousemove',(e,d)=>showTip(e,`<b>${esc(d.dir)}</b><br>${fmt(d.size)} symbols in ${d.files_n} files<br>hub: ${esc(d.central)}`)).on('mouseleave',hideTip);
+ function pick(d){selNode=selNode===d.id?null:d.id;paint();side()}
+ function paint(){const nb=new Set([selNode]);links.forEach(l=>{if(l.source.id===selNode)nb.add(l.target.id);if(l.target.id===selNode)nb.add(l.source.id)});
+  N.classed('sel',d=>d.id===selNode).classed('dim',d=>selNode&&!nb.has(d.id));L.classed('on',l=>l.source.id===selNode||l.target.id===selNode).attr('stroke-opacity',l=>selNode&&!(l.source.id===selNode||l.target.id===selNode)?.15:1);drawSat()}
+ function drawSat(){gS.selectAll('*').remove();const n=byId[selNode];if(!n||n.x==null)return;const r=rad(n),k=n.top.length;
+  n.top.forEach((t,i)=>{const a=-Math.PI/2+(i-(k-1)/2)*0.62+(n.x>W*.6?Math.PI:0),d=r+70,x=n.x+d*Math.cos(a),y=n.y+d*Math.sin(a);const g=gS.append('g').attr('class','sat');
+   g.append('line').attr('x1',n.x+r*Math.cos(a)).attr('y1',n.y+r*Math.sin(a)).attr('x2',x).attr('y2',y);g.append('circle').attr('cx',x).attr('cy',y).attr('r',4+Math.sqrt(t[4])*0.8);
+   g.append('text').attr('x',x+(Math.cos(a)>=0?9:-9)).attr('y',y+4).attr('text-anchor',Math.cos(a)>=0?'start':'end').text(t[0].length>28?t[0].slice(0,27)+'…':t[0])})}
+ function side(){const n=byId[selNode];if(!n){$('side').innerHTML=`<h3>${fmt(M.symbols)} linked symbols in ${M.total} subsystems</h3><p class="mut sm" style="margin:6px 0 12px">The ${nodes.length} largest are drawn, sized by symbols and joined by calls between them. Modularity ${M.modularity.toFixed(2)}: the subsystems are well separated.</p><p class="sm">Click or tab to a circle to see its hub functions, files and neighbours. Drag to rearrange.</p>`;return}
+  $('side').innerHTML=`<h3>${esc(n.dir)}</h3><p class="mut sm">${fmt(n.size)} symbols in ${n.files_n} files · hub <code>${esc(n.central)}</code></p>
+  <p class="sm" style="margin-top:12px;font-weight:600">Most called</p><ul>${n.top.map(t=>`<li title="${esc(t[2])}:${t[3]}"><span>${esc(t[0])}</span><span class="mut num">${t[4]} in · ${t[5]} out</span></li>`).join('')}</ul>
+  <p class="sm" style="font-weight:600">Files</p><ul>${n.files.map(f=>`<li><span>${esc(f[0])}</span><span class="mut num">${f[1]}</span></li>`).join('')}</ul>
+  <p class="sm" style="font-weight:600">Talks to</p><ul>${n.links.map(([t,c,cb])=>`<li><span>${esc(byId[t]?.dir||t)}</span><span class="mut num">${c} out · ${cb} in</span></li>`).join('')}</ul>`}
+ side();paint();
+}
+
+/* ---------- specs ---------- */
+const sdocs=SPECS.reduce((a,i)=>a+(i.stages?.find(s=>s.id==='documents')?.total||0),0),sents=SPECS.reduce((a,i)=>a+(i.stages?.find(s=>s.id==='entities')?.total||0),0);
+$('p-head').textContent=!SPECS.length?'No requirements index was found.':sdocs?`${fmt(sdocs)} documents and ${fmt(sents)} requirements and designs indexed.`:'No requirement documents are indexed.';
+$('p-sub').textContent=SPECS.length?`${SPECS.length} ${SPECS.length===1?'project has':'projects have'} a specs index. Coverage, traces and the gaps between requirements, designs and tests are listed by specs-index coverage.`:'';
+$('p-body').innerHTML=SPECS.map(ix=>`<div class="blk"><div class="secthead"><h2>${esc(ix.id)}</h2><span class="mut sm">${esc(ix.path||'')}</span></div>
+ <div class="stages" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px">${(ix.stages||[]).map(s=>`<div class="st"><div class="l"><span>${esc(s.label)}</span></div><div class="v num">${fmt(s.total)}<small>${esc(s.unit)}</small></div><div class="bar">${s.total?`<i class="d" style="width:${s.done/s.total*100}%"></i><i class="f" style="width:${s.failed/s.total*100}%"></i><i class="p" style="width:${s.pending/s.total*100}%"></i>`:''}</div><div class="n">${s.total?`${fmt(s.done)} done`+(s.pending?` · ${fmt(s.pending)} waiting`:''):'none yet'}</div></div>`).join('')}</div>
+ ${ix.state==='empty'?`<div class="blk"><h3>To start</h3><p class="mut" style="margin:6px 0 10px">Point it at the folder that holds your BRD, FDS or Gherkin files, then index:</p><div class="term" style="padding:12px 16px">specs-index add docs/\nspecs-index index</div></div>`:''}
+ <div class="scroll"><table class="checks"><tbody>${(ix.checks||[]).map(c=>`<tr><td style="width:40%">${esc(c.name)}</td><td style="width:60px"><span class="pill ${c.status==='info'?'':c.status}">${c.status==='info'?'note':c.status}</span></td><td class="mut">${esc(c.detail||'')}</td></tr>`).join('')}</tbody></table></div></div>`).join('')||'<p class="mut">Install specs-index and add a docs folder to see requirement coverage here.</p>';
+
+/* ---------- console ---------- */
+$('term').innerHTML=esc(D.console).replace(/^(INDEX STATUS|NEEDS ATTENTION)/gm,'<span class="cw">$1</span>').replace(/^([●▲✕○])/gm,(m,c)=>`<span class="${c==='●'?'cg':c==='○'?'cd':'cr'}">${c}</span>`).replace(/(→ .*)$/gm,'<span class="cd">$1</span>');
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(D.console);$('copy').textContent='Copied'}catch(e){$('copy').textContent='Copy was blocked: select the text instead'}setTimeout(()=>$('copy').textContent='Copy output',2200)};
+
+/* ---------- routing, keys, resize ---------- */
+const all=['overview','sessions','code','specs','console'];const views=all.filter(v=>v==='overview'||v==='console'||D.have[v]);all.forEach(v=>{if(!views.includes(v))$('t-'+v).hidden=true});views.forEach((v,i)=>{const k=$('t-'+v).querySelector('kbd');if(k)k.textContent=i+1});const drawn={};
+function go(v,push=true){if(!views.includes(v))v='overview';views.forEach(x=>{$(x).hidden=x!==v;$('t-'+x).setAttribute('aria-selected',x===v);$('t-'+x).tabIndex=x===v?0:-1});
+ if(push&&location.hash.slice(1)!==v)history.replaceState(null,'','#'+v);try{localStorage.setItem('ixs-view',v)}catch(e){}
+ if(!drawn[v]){drawn[v]=1;if(v==='overview'&&S.days.length)drawMulti();if(v==='sessions'&&S.days.length){drawCal();drawTM();drawRhythm()}if(v==='code'){drawRepos();drawDetail();drawMap()}}window.scrollTo({top:0})}
+$('tabs').querySelectorAll('button').forEach((b,i)=>{b.onclick=()=>go(b.dataset.v);b.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const vi=views.indexOf(b.dataset.v),n=views[(vi+(e.key==='ArrowRight'?1:views.length-1))%views.length];go(n);$('t-'+n).focus()}}});
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea')||e.metaKey||e.ctrlKey||e.altKey)return;const n=+e.key;if(n>=1&&n<=views.length)go(views[n-1])});
+addEventListener('hashchange',()=>go(location.hash.slice(1),false));
+let saved=null;try{saved=localStorage.getItem('ixs-view')}catch(e){}
+go(location.hash.slice(1)||saved||'overview',false);
+let rt;const ro=new ResizeObserver(()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('overview').hidden){if(S.days.length)drawMulti()}else drawn.overview=0;if(!$('sessions').hidden){if(S.days.length){drawCal();drawTM();drawRhythm()}}else drawn.sessions=0;if(!$('code').hidden)drawMap();else drawn.code=0},150)});ro.observe(document.body);
+}
+</script>
+</body>
+</html>
