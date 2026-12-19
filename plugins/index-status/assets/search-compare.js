@@ -11,7 +11,7 @@ const sv = (tag, attrs = {}, ...kids) => { const e = document.createElementNS(NS
 L.register({
   id: 'compare', label: 'Compare', order: 5,
   mount(el, ctx) {
-    const f = L.shell(el, { title: 'Compare', what: 'The same query in two modes. Lines join a hit that both found; a hit with no line was found by one side only.' })
+    const f = L.shell(el, { title: 'Compare', what: 'The same query in two modes; lines join shared hits.', detail: 'The same query in two modes. Lines join a hit that both found; a hit with no line was found by one side only.' })
     let other = '', B = null, bKey = '', busy = false, err = '', width = 0, drawn = null, seq = 0
     const sel = h('select', { 'aria-label': 'Mode to compare against', 'data-fid': 'cmp-mode', style: 'background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--rule2);font:13px "JetBrains Mono",ui-monospace,monospace;min-height:32px', onchange: e => { other = e.target.value; B = null; bKey = ''; maybeRun() } })
     f.tools.append(h('label', { class: 'sm mut', style: 'display:flex;gap:8px;align-items:center' }, 'against', sel))
@@ -54,7 +54,7 @@ L.register({
       syncOptions()
       drawn = { r: st.result, sel: st.selected, hov: st.hover, th: st.theme, w: width, b: bKey, busy, err, o: other }
       f.body.replaceChildren(); f.read.textContent = ''
-      if (!st.result) { f.body.append(h('p', { class: 'empty' }, 'Run a query first; the comparison then runs the same query in the second mode.')); return }
+      if (!st.result) { f.body.append(h('p', { class: 'empty' }, L.idle('Run a query first; the comparison then runs the same query in the second mode.'))); return }
       if (!other) { f.body.append(h('p', { class: 'empty' }, 'This index offers only one mode, so there is nothing to compare.')); return }
       if (busy) { f.body.append(h('p', { class: 'empty' }, `Running the same query in ${other}…`)); return }
       if (err) { f.body.append(h('p', { class: 'empty red' }, `The ${other} run failed: ${err}`)); return }

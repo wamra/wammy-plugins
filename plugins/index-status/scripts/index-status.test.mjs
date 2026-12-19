@@ -820,6 +820,50 @@ test('verdict: separation of the top hit, then the slowest stage', () => {
   assert.equal(logic.verdict({ ex: base({ stages: [] }), hits: mkHits([1]) }).kind, 'plain')
 })
 
+test('states: every failure is one plain sentence with what to do, and the stderr tail stays apart', () => {
+  const f = logic.failure('binary has no --explain', '', 'specs-index')
+  assert.equal(f.kind, 'noexplain')
+  assert.match(f.text, /^specs-index cannot explain a search.*Update the plugin/)
+  assert.equal(logic.failure('the search did not finish within 60 s', '', 'session-index').kind, 'timeout')
+  assert.equal(logic.failure('cancelled', '', 'x').kind, 'cancelled')
+  assert.equal(logic.failure('the server does not answer', '', 'x').kind, 'server')
+  const g = logic.failure('database is locked', 'Error: database is locked\nretry later', 'code-index')
+  assert.equal(g.kind, 'failed')
+  assert.match(g.text, /^The search failed: database is locked\./)
+  assert.equal(g.detail, 'Error: database is locked\nretry later')
+  for (const x of [f, g, logic.failure('boom', '', 'x')]) assert.ok(!/[{}]/.test(x.text), 'no raw JSON in the sentence')
+})
+
+test('states: capabilities text names what cannot explain; empty when something can', () => {
+  assert.match(logic.capsText(null), /Checking/)
+  assert.match(logic.capsText({ error: 'HTTP 500' }), /could not read which indexes/)
+  assert.match(logic.capsText({ indexes: [] }), /No index was found/)
+  assert.match(logic.capsText({ indexes: [{ plugin: 'specs-index', available: true, explain: false }] }), /^specs-index has no --explain option/)
+  assert.equal(logic.capsText({ indexes: [{ plugin: 'a', available: true, explain: true }, { plugin: 'b', available: true, explain: false }] }), '')
+})
+
+test('states: embedder down with no hit says so, an empty result suggests another mode', () => {
+  const ex = { route: 'fts', legs: [{ id: 'fts' }], embed: { ok: false, error: 'connection refused' }, stages: [] }
+  const v = logic.verdict({ ex, hits: [] })
+  assert.equal(v.kind, 'fallback')
+  assert.match(v.text, /nothing was found \(connection refused\)\. Start the embedder, then run it again\./)
+  assert.match(logic.verdict({ ex: { route: 'hybrid', embed: { ok: true }, legs: [], stages: [] }, hits: [] }).text, /Try other words or another mode\.$/)
+})
+
+test('options summary and the Esc order', () => {
+  assert.equal(logic.optionsSummary({ terms: false, filters: {} }), 'explain terms off, no filters')
+  assert.equal(logic.optionsSummary({ terms: true, filters: { project: 'x', since: '', role: 'user' } }), 'explain terms on, 2 filters (project, role)')
+  assert.equal(logic.optionsSummary({ terms: false, filters: { path: 'a' } }), 'explain terms off, 1 filter (path)')
+  const e = logic.escAction
+  assert.equal(e({ help: true, palette: true, busy: true, selected: 'k' }), 'help')
+  assert.equal(e({ palette: true, busy: true, selected: 'k' }), 'palette')
+  assert.equal(e({ busy: true, selected: 'k' }), 'cancel')
+  assert.equal(e({ selected: 'k' }), 'deselect')
+  assert.equal(e({}), 'none')
+  const keys = logic.SHORTCUTS.map(r => r[0]).join(' ')
+  for (const k of ['g o', '1 to 7', '/', 'Enter', 'K', 'Up and Down', 'Esc', '?']) assert.ok(keys.includes(k), k)
+})
+
 test('names: path-like names keep their last two segments, other text is untouched', () => {
   const long = 'Library-CloudStorage-OneDrive-Personal-OneDrive-Documents-Development-OpenClaw'
   assert.equal(logic.shortName(long), '…Development-OpenClaw')

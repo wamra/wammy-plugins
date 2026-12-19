@@ -9,7 +9,7 @@ const { clip } = L.util
 const css = `
 .rs{border-top:2px solid var(--ink);outline:none}
 .rs:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.rr{display:grid;grid-template-columns:28px minmax(0,1fr) auto 88px;gap:4px 12px;padding:8px 0 8px 8px;border-bottom:1px solid var(--rule);border-left:2px solid transparent;cursor:pointer;align-items:start}
+.rr{display:grid;grid-template-columns:28px minmax(0,1fr) auto 88px;gap:3px 12px;padding:7px 0 7px 8px;border-bottom:1px solid var(--rule);border-left:2px solid transparent;cursor:pointer;align-items:start}
 .rr.hd{cursor:default;padding-top:6px;padding-bottom:5px;font-size:12px;color:var(--mut)}
 .rr.sel{border-left-color:var(--teal);background:var(--teal2)}
 .rr.hov:not(.sel){background:var(--panel)}
@@ -29,14 +29,15 @@ const css = `
 .rr .sc .bar2 i{display:block;height:100%;background:var(--teal)}
 .rr .sc .cs{color:var(--mut)}
 .rs-w{container-type:inline-size}
-@container (max-width:600px){.rr{grid-template-columns:22px minmax(0,1fr) 76px;gap:4px 10px}.rr .lg2{grid-column:2/4;justify-content:flex-start;max-width:none;order:3}.rr.hd .lgh{display:none}}
+@container (max-width:600px){.rr .sn{-webkit-line-clamp:1}.rr{grid-template-columns:22px minmax(0,1fr) 76px;gap:4px 10px}.rr .lg2{grid-column:2/4;justify-content:flex-start;max-width:none;order:3}.rr.hd .lgh{display:none}}
 `
-document.head.append(h('style', {}, css))
+let cssDone = false
 
 L.register({
   id: 'results', label: 'Results', order: 2,
   mount(el) {
-    const f = L.shell(el, { title: 'Results', what: 'The final ranking: chips are each leg’s rank, the bar is the score on this route’s own scale.' })
+    if (!cssDone) { document.head.append(h('style', {}, css)); cssDone = true }
+    const f = L.shell(el, { title: 'Results', what: 'The final ranking: chips are leg ranks, bars the score.', detail: 'The final ranking: chips are each leg’s rank, the bar is the score on this route’s own scale.' })
     const list = h('div', { class: 'rs', role: 'listbox', tabindex: '0', 'aria-label': 'Ranked hits', 'aria-activedescendant': '' })
     f.body.classList.add('rs-w'); f.body.append(list)
     let rows = [], ranFor = undefined
@@ -45,10 +46,10 @@ L.register({
       const st = L.state, m = L.model()
       list.replaceChildren(); rows = []; ranFor = st.result
       f.read.textContent = ''
-      if (!st.result) { list.className = ''; list.replaceChildren(h('p', { class: 'empty' }, st.busy ? 'Searching…' : st.error ? 'The search did not run.' : 'No query yet.')); return }
+      if (!st.result) { list.className = ''; list.replaceChildren(h('p', { class: 'empty' }, L.idle('No query yet. Type one above and press Enter.'))); return }
       list.className = 'rs'
-      if (!m.hits.length) { list.replaceChildren(h('p', { class: 'empty' }, 'The query matched nothing.')); f.read.textContent = 'No hits' + (m.route ? ` on route ${m.route}.` : '.'); return }
-      const cos = m.explain?.cosine, cmap = new Map(cos ? cos.keys.map((k, i) => [String(k), cos.query[i]]) : [])
+      if (!m.hits.length) { list.replaceChildren(h('p', { class: 'empty' }, 'No hit. Try other words or another mode.')); f.read.textContent = ''; return }
+      const cos = m.explain?.cosine, cmap = new Map(cos ? cos.keys.map((k, i) => [String(k), cos.query?.[i]]).filter(([, v]) => v != null) : [])
       const legIds = m.legs.map(l => l.id)
       const sc = L.logic.scoreScale(m.explain, m.hits)
       const dups = L.logic.duplicates(m.explain, m.hits).of

@@ -143,13 +143,13 @@ const PEND = {}             // pending config edits by index key
 const CFGRES = {}           // result text of the last apply, by index key
 let cfgSel = ''
 
-const api = async (p, method = 'GET', body) => {
+const api = async (p, method = 'GET', body, signal) => {
   try {
-    const r = await fetch(p, { method, cache: 'no-store', headers: { 'x-index-status-token': TOKEN, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined })
+    const r = await fetch(p, { method, signal, cache: 'no-store', headers: { 'x-index-status-token': TOKEN, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined })
     let j = null
     try { j = await r.json() } catch (e) { /* not JSON */ }
     return { ok: r.ok, status: r.status, body: j || {} }
-  } catch (e) { return { ok: false, status: 0, body: { error: 'the server does not answer' } } }
+  } catch (e) { return { ok: false, status: 0, body: { error: e && e.name === 'AbortError' ? 'cancelled' : 'the server does not answer' } } }
 }
 const say = (text, err = false) => { msg = { text, err, at: Date.now() }; const el = $('#ctl-stat'); if (el) { el.textContent = text; el.className = 'stat' + (err ? ' err' : '') } }
 

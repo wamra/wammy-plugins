@@ -107,7 +107,7 @@ const makeScatter = (stage, cb) => {
   }
   const draw = () => { raf = 0; G ? drawGL() : draw2D(); cb.view() }
   const redraw = () => { if (!raf) raf = requestAnimationFrame(draw) }
-  let lasso = [], drag = null
+  let lasso = [], drag = null, lassoOn = false
   const loc = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
   const setView = v => { view = v; redraw() }
   cv.addEventListener('wheel', e => {
@@ -122,7 +122,7 @@ const makeScatter = (stage, cb) => {
   cv.addEventListener('pointerdown', e => {
     cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, loc(e))
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), v: { ...view }, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; drag = null; return }
-    drag = e.shiftKey ? { lasso: true } : { px: e.clientX, py: e.clientY, v: { ...view } }
+    drag = e.shiftKey || lassoOn ? { lasso: true } : { px: e.clientX, py: e.clientY, v: { ...view } }
     if (drag.lasso) lasso = [loc(e)]
   })
   cv.addEventListener('pointermove', e => {
@@ -183,6 +183,7 @@ const makeScatter = (stage, cb) => {
     zoomTo(r) { setView({ x0: r.x, x1: r.x + r.width, y0: r.y, y1: r.y + r.height }) },
     home() { setView({ x0: -1, x1: 1, y0: -1, y1: 1 }) },
     clearLasso() { cb.lasso(null) },
+    setLassoMode(on) { lassoOn = !!on; cv.style.cursor = on ? 'crosshair' : '' },
     destroy() { if (raf) cancelAnimationFrame(raf); cv.remove() }
   }
 }
@@ -228,15 +229,17 @@ const startUmap = (data, n, d, epochs, on) => {
 
 // ---- the view ------------------------------------------------------------------------------------------------------------
 const CSS = `
-.lm{display:block}
-.lm p{margin:0}
+.lmap{display:block}
+.lmap p{margin:0}
 .lm-say{font-size:14px;color:var(--mut);max-width:78ch}
 .lm-read{font-size:15px;margin-top:4px;max-width:78ch}
 .lm-read b{font-weight:600}
-.lm-bar{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin:12px 0 8px;padding:6px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
-.lm-bar button,.lm-leg button,.lm-act{background:none;border:0;border-bottom:1px solid var(--rule2);color:var(--teal);padding:2px 1px;font:inherit;font-size:13.5px;line-height:1.4;min-height:30px;cursor:pointer}
+.lm-bar{display:flex;flex-wrap:wrap;gap:0 16px;align-items:center;margin:4px 0 6px;padding:0;border-bottom:1px solid var(--rule)}
+.lm-bar button,.lm-leg button{background:none;border:0;border-bottom:2px solid transparent;color:var(--teal);padding:2px 1px;font:inherit;font-size:13.5px;line-height:1.4;min-height:32px;cursor:pointer}
+.lm-act{background:none;border:1px solid var(--teal);color:var(--teal);padding:6px 16px;font:inherit;font-size:13.5px;min-height:36px;cursor:pointer}
 .lm-bar button:disabled{color:var(--faint);border-bottom-color:var(--rule);cursor:default}
-.lm-bar button[aria-pressed=true]{color:var(--ink);border-bottom:2px solid var(--teal)}
+.lm-bar button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--teal)}
+@media(pointer:coarse){.lm-bar button{min-height:44px}.lm-bar{gap:0 12px}}
 .lm-bar .sp{flex:1}
 .lm-hint{font-size:12.5px;color:var(--mut)}
 .lm-main{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:0 22px;align-items:start}
@@ -261,7 +264,7 @@ const CSS = `
 .lm-side{margin-top:16px;font-size:13px}
 .lm-side div.r{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--rule);padding:4px 0}
 .lm-foot{font-size:12.5px;color:var(--mut);margin-top:8px;min-height:20px}
-.lm.stack .lm-main{grid-template-columns:minmax(0,1fr)}.lm.stack .lm-leg{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0 18px}.lm.stack .lm-leg h4{grid-column:1/-1}.lm.stack .lm-stage{height:clamp(300px,56vh,560px)}
+.lmap.stack .lm-main{grid-template-columns:minmax(0,1fr)}.lmap.stack .lm-leg{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0 18px}.lmap.stack .lm-leg h4{grid-column:1/-1}.lmap.stack .lm-stage{height:clamp(300px,56vh,560px)}
 @media (prefers-reduced-motion:reduce){.lm-tip,.lm-prog i{transition:none}}
 `
 let cssDone = false
@@ -274,16 +277,18 @@ const makeView = (el, ctx) => {
     legendSel: new Set(), lasso: null, renderer: null, hits: [], query: null, hover: null, selected: null, umap: null, local: null, pinned: null,
     tipTimer: 0, destroyed: false, raf: 0
   }
-  const sh = IX.shell(el, { title: 'Map', what: '' })
-  const say = el.querySelector('.what'), read = sh.read
+  const sh = IX.shell(el, { title: 'Map', what: 'Where the index puts its chunks.', detail: 'Where the index puts its chunks: nearby dots are close in meaning. Waiting for the projection.' })
+  const say = sh.what, long = sh.detail, read = sh.read
   const bGlobal = h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => backToGlobal() }, 'Global')
-  const bLocal = h('button', { type: 'button', 'aria-pressed': 'false', title: 'Project the hits and their nearest neighbours again with UMAP', onclick: () => reproject() }, 'Re-project neighbourhood')
+  const bLocal = h('button', { type: 'button', 'aria-pressed': 'false', title: 'Re-project the neighbourhood: project the hits and their nearest neighbours again with UMAP', onclick: () => reproject() }, 'Re-project')
   const bZoom = h('button', { type: 'button', onclick: () => zoomResults(true) }, 'Zoom to results')
   const bReset = h('button', { type: 'button', onclick: () => { S.renderer && S.renderer.home() } }, 'Reset view')
   const bClear = h('button', { type: 'button', onclick: () => { S.renderer && S.renderer.clearLasso(); setLasso(null) } }, 'Clear lasso')
+  // shift-drag does not exist on a touch screen: the Lasso button turns every drag into a lasso until it is pressed again
+  const bLasso = h('button', { type: 'button', 'aria-pressed': 'false', title: 'Select by drawing around points (the same as shift-drag)', onclick: () => setLassoMode(!S.lassoOn) }, 'Lasso')
   const hint = h('span', { class: 'lm-hint' })
-  const bar = h('div', { class: 'lm-bar', role: 'toolbar', 'aria-label': 'Map controls' }, bGlobal, bLocal, bZoom, bReset, bClear, h('span', { class: 'sp' }), hint)
-  const stage = h('div', { class: 'lm-stage', tabindex: '0', role: 'img', 'aria-label': 'Map of stored vectors with the query and its hits' })
+  const bar = h('div', { class: 'lm-bar', role: 'toolbar', 'aria-label': 'Map controls' }, bGlobal, bLocal, bZoom, bReset, bLasso, bClear, h('span', { class: 'sp' }), hint)
+  const stage = h('div', { class: 'lm-stage', tabindex: '0', role: 'img', 'aria-label': 'Map of stored vectors with the query and its hits. The Results table and the inspector list the same hits as text.', title: 'Wheel or pinch to zoom, drag to pan, shift-drag or the Lasso button to select, double-click to reset' })
   const ov = h('canvas', { class: 'lm-ov', 'aria-hidden': 'true' })
   const msg = h('div', { class: 'lm-msg' })
   const prog = h('div', { class: 'lm-prog', hidden: true }, h('i'))
@@ -292,7 +297,7 @@ const makeView = (el, ctx) => {
   const side = h('div', { class: 'lm-side' })
   const foot = h('p', { class: 'lm-foot', 'aria-live': 'polite' })
   stage.append(ov, prog, msg, tip)
-  const lmEl = h('div', { class: 'lm' }, bar, h('div', { class: 'lm-main' }, h('div', {}, stage, foot), h('div', {}, leg, side)))
+  const lmEl = h('div', { class: 'lmap' }, bar, h('div', { class: 'lm-main' }, h('div', {}, stage, foot), h('div', {}, leg, side)))
   sh.body.append(lmEl)
 
   // ---- state helpers
@@ -304,6 +309,7 @@ const makeView = (el, ctx) => {
     msg.hidden = false
   }
   const hideMsg = () => { msg.hidden = true }
+  const setLassoMode = on => { S.lassoOn = !!on; bLasso.setAttribute('aria-pressed', String(S.lassoOn)); if (S.renderer) S.renderer.setLassoMode(S.lassoOn); stage.dataset.lasso = S.lassoOn ? 'on' : '' }
   const progress = f => { prog.hidden = f == null; prog.firstChild.style.width = f == null ? '0' : pct(clamp(f, 0, 1)) }
 
   // ---- data preparation: robust normalisation to [-1,1], group classes, key lookup
@@ -396,7 +402,8 @@ const makeView = (el, ctx) => {
     S.renderer = r
     stage.insertBefore(r.canvas, ov)
     r.resize(stage.clientWidth, stage.clientHeight)
-    hint.textContent = (r.kind === 'webgl' ? 'WebGL' : '2D canvas, no WebGL') + ' · wheel or pinch to zoom · drag to pan · shift-drag to lasso'
+    hint.textContent = r.kind === 'webgl' ? 'WebGL' : '2D canvas, no WebGL'
+    r.setLassoMode(S.lassoOn)
   }
 
   // ---- overlay: query pin, links, hit rings, rank numbers
@@ -512,7 +519,7 @@ const makeView = (el, ctx) => {
   })
   stage.addEventListener('pointerleave', () => { tip.style.opacity = '0'; if (S.hover != null) IX.hover(null) })
   let down = null
-  stage.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY, e.shiftKey] })
+  stage.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY, e.shiftKey || !!S.lassoOn] })
   stage.addEventListener('pointerup', e => {
     if (!down || down[2] || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || !S.prep) { down = null; return }
     down = null
@@ -577,15 +584,17 @@ const makeView = (el, ctx) => {
   // ---- computed sentences
   const sentences = () => {
     const P = S.prep
-    if (!P) { say.textContent = 'Where the index puts its chunks: nearby dots are close in meaning. Waiting for the projection.'; read.textContent = ''; return }
+    if (!P) { say.textContent = 'Where the index puts its chunks.'; long.textContent = 'Where the index puts its chunks: nearby dots are close in meaning. Waiting for the projection.'; read.textContent = ''; return }
     const v = P.v
     const varr = (v.variance || []).slice(0, 2).reduce((a, b) => a + b, 0)
     if (S.mode === 'local') {
-      say.textContent = `A local UMAP of the ${S.hits.length} hits and their ${fmt(S.local.n - S.hits.length)} nearest neighbours by cosine in the ${S.local.d}-dimensional PCA space. Distances inside a cluster are meaningful, distances between clusters are not.`
+      say.textContent = `UMAP of ${S.hits.length} hits and ${fmt(S.local.n - S.hits.length)} neighbours`
+      long.textContent = `A local UMAP of the ${S.hits.length} hits and their ${fmt(S.local.n - S.hits.length)} nearest neighbours by cosine in the ${S.local.d}-dimensional PCA space. Distances inside a cluster are meaningful, distances between clusters are not.`
       read.textContent = S.local.note || ''
       return
     }
-    say.textContent = `${fmt(v.count)} of ${fmt(v.total)} stored vectors, projected to two axes by PCA (together ${pct(varr, 0)} of the variance), coloured by ${v.groups.length > 1 ? 'group' : 'index'}. Dots near the hits are bright.`
+    say.textContent = `${fmt(v.count)} of ${fmt(v.total)} vectors, PCA to 2 axes (${pct(varr, 0)} of variance)`
+    long.textContent = `${fmt(v.count)} of ${fmt(v.total)} stored vectors, projected to two axes by PCA (together ${pct(varr, 0)} of the variance), coloured by ${v.groups.length > 1 ? 'group' : 'index'}. Dots near the hits are bright. Nearby dots are close in meaning; the two axes keep only part of the variance, so distances are indicative, not exact.`
     const ex = explain()
     if (!ex) { read.textContent = 'Run a search to see where the query and its hits land.'; return }
     if (!S.hits.length) { read.textContent = ex.embed && ex.embed.ok === false ? 'The query was not embedded (' + (ex.embed.error || 'embedder unavailable') + '), so it has no position on the map.' : 'This route returned no hit positions: build the map, then run the search again.'; return }
@@ -609,14 +618,25 @@ const makeView = (el, ctx) => {
     }
     const top = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]
     const word = ratio < 0.3 ? 'form one tight neighbourhood' : ratio < 0.7 ? 'sit in a few nearby neighbourhoods' : 'are scattered across the map'
-    read.replaceChildren(h('b', {}, `${S.hits.length} hits ${word}`), ` (median gap ${pct(ratio)} of the typical distance between two dots). ${top[1]} of ${S.hits.length} lie closest to ${shortG(v.groups[top[0]])}.`)
+    read.replaceChildren(h('b', {}, `${S.hits.length} hits ${word}`), `; ${top[1]} of ${S.hits.length} lie closest to ${shortG(v.groups[top[0]])}.`)
+    read.title = `Median gap between the hits: ${pct(ratio)} of the typical distance between two dots.`
+  }
+
+  // one plain sentence per way the map can be missing: what happened and what to do
+  const mapFailure = err => {
+    if (/no vectors command/.test(err)) return { text: 'This index cannot draw a map: its binary has no vectors command. Update the plugin, then reload the page.', retry: false }
+    if (/no stored vectors/.test(err)) return { text: 'This index has no stored vectors yet, so there is nothing to draw. Index it with an embedder first, then build the map.', retry: true }
+    if (/already being computed/.test(err)) return { text: 'The map is already being built for this index by another request. Wait a few seconds, then build it again.', retry: true }
+    if (/did not finish within/.test(err)) return { text: 'The projection did not finish within 120 s. Build the map again; a smaller index or an idle machine helps.', retry: true }
+    if (/does not answer/.test(err)) return { text: 'The dashboard server did not answer. Check that it is still running, then build the map again.', retry: true }
+    return { text: `The map could not be built: ${err.length > 140 ? err.slice(0, 139) + '…' : err}. Build it again once that is fixed.`, retry: true }
   }
 
   // ---- loading the projection
   const load = async force => {
     if (S.loading || !S.st || !S.st.index) return
     S.loading = true; S.err = ''
-    showMsg('Loading the map: reading stored vectors and projecting them (a few seconds the first time)…')
+    showMsg('Building the map: reading the stored vectors and projecting them. The first time takes a few seconds.')
     try {
       const v = await IX.fetchVectors({ limit: 20000, dims: 2, force: !!force })
       if (S.destroyed) return
@@ -631,7 +651,8 @@ const makeView = (el, ctx) => {
       if (S.hits.length) zoomResults(false)
     } catch (e) {
       S.err = String((e && e.message) || e)
-      showMsg(`No map: ${S.err}`, { err: true, button: ['Build map', () => load(true)] })
+      const m = mapFailure(S.err)
+      showMsg(m.text, { err: true, button: m.retry ? ['Build map', () => { S.err = ''; load(true) }] : null })
       sentences()
     } finally { S.loading = false }
   }
@@ -644,6 +665,7 @@ const makeView = (el, ctx) => {
     bLocal.setAttribute('aria-pressed', S.mode === 'local' ? 'true' : 'false')
     bGlobal.disabled = S.mode === 'global' && !S.umap
     bClear.hidden = !S.lasso
+    bLasso.disabled = !S.prep
     bReset.disabled = !S.prep
   }
 
@@ -775,7 +797,7 @@ const makeView = (el, ctx) => {
   })
   ro.observe(stage)
 
-  showMsg('Waiting for an index to be chosen.')
+  showMsg('No index is selected, so there is no map to draw. Choose one above.')
   sentences(); syncButtons()
 
   return {

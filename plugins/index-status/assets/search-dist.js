@@ -21,14 +21,14 @@ function recorded(st, route) {
 L.register({
   id: 'dist', label: 'Distribution', order: 4,
   mount(el, ctx) {
-    const f = L.shell(el, { title: 'Distribution', what: 'How far apart the candidates scored, and where the time of this search went compared with the searches measured before.' })
+    const f = L.shell(el, { title: 'Distribution', what: 'Score gaps between candidates, and where the time went.', detail: 'How far apart the candidates scored, and where the time of this search went compared with the searches measured before.' })
     let width = 0, drawn = null
     new ResizeObserver(() => { const w = Math.round(el.clientWidth); if (w && Math.abs(w - width) > 8) { width = w; draw() } }).observe(el)
     function draw() {
       const st = L.state, m = L.model()
       drawn = { r: st.result, sel: st.selected, th: st.theme, w: width }
       f.body.replaceChildren(); f.read.textContent = ''
-      if (!st.result) { f.body.append(h('p', { class: 'empty' }, st.busy ? 'Searching…' : 'Run a query to see its score and time distribution.')); return }
+      if (!st.result) { f.body.append(h('p', { class: 'empty' }, L.idle('Run a query to see its score and time distribution.'))); return }
       const ex = m.explain
       if (!ex) { f.body.append(h('p', { class: 'empty' }, 'This indexer did not send an explain block.')); return }
       const C = ctx.colors()

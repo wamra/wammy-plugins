@@ -98,12 +98,14 @@ function verdict(inp) {
   // 1. failure or fallback
   if (!ex) return out('noexplain', 'fail', 'This indexer answered without an explain block, so there is nothing to read the run from.')
   if (ex.embed && ex.embed.ok === false) {
+    const why = ex.embed.error ? ' (' + clip(ex.embed.error, 70) + ')' : ''
+    if (!N) return out('fallback', 'fail', `Embedder down: the query could not be embedded and nothing was found${why}. Start the embedder, then run it again.`)
     const text = legs.some(l => l.id === 'fts') || /fts|hybrid|text/.test(route)
-      ? `Embedder down: this run fell back to full text${ex.embed.error ? ' (' + clip(ex.embed.error, 70) + ')' : ''}.`
-      : `Embedder down: the query could not be embedded, so no vector search ran${ex.embed.error ? ' (' + clip(ex.embed.error, 70) + ')' : ''}.`
+      ? `Embedder down: this run fell back to full text${why}. Start the embedder to get the vector leg.`
+      : `Embedder down: the query could not be embedded, so no vector search ran${why}. Start the embedder, then run it again.`
     return out('fallback', 'fail', text)
   }
-  if (!N) return out('empty', 'warn', `No hit: the query matched nothing on the ${route || 'chosen'} route.`)
+  if (!N) return out('empty', 'warn', `No hit: the query matched nothing on the ${route || 'chosen'} route. Try other words or another mode.`)
 
   // 2. near duplicates
   const dup = duplicates(ex, hits)
@@ -146,7 +148,49 @@ function verdict(inp) {
   return out('plain', 'note', `${N} ${N === 1 ? 'hit' : 'hits'} on the ${route || 'chosen'} route.`)
 }
 
-const api = { shortName, duplicates, scoreScale, verdict, ms1, clip }
+// ---- states: what to say when there is no result to read ------------------------------------------------------------------
+// One plain sentence each: what happened and what to do. `detail` is the stderr tail of the indexer, shown apart, never as JSON.
+function failure(error, tail, plugin) {
+  const e = String(error || '').trim(), last = clip(e, 160), name = plugin || 'the indexer'
+  const detail = String(tail || '').trim()
+  if (/has no --explain/.test(e)) return { kind: 'noexplain', text: `${name} cannot explain a search: its binary is older than the lab and has no --explain option. Update the plugin, then reload this page.`, detail }
+  if (/did not finish within/.test(e)) return { kind: 'timeout', text: `The search did not finish within 60 s. Try fewer words or a smaller hit count, make sure the index is not being rebuilt, then run it again.`, detail }
+  if (/does not answer/.test(e)) return { kind: 'server', text: 'The dashboard server did not answer. Check that index-status is still running, then run the search again.', detail }
+  if (/cancel/i.test(e)) return { kind: 'cancelled', text: 'Search cancelled.', detail }
+  if (/not available/.test(e)) return { kind: 'missing', text: `${name} is not installed or not found, so it cannot be searched. Install it or pass --bin, then reload this page.`, detail }
+  return { kind: 'failed', text: `The search failed: ${last}. ${detail ? 'The last lines the indexer printed are below. ' : ''}Fix that, then run it again.`, detail }
+}
+// Indexes the host knows but cannot use, as one sentence (nothing usable) or '' (something usable).
+function capsText(caps) {
+  if (!caps) return 'Checking which indexes can explain a search.'
+  if (caps.error) return `The dashboard could not read which indexes can explain a search (${clip(caps.error, 80)}). Reload the page; if it stays like this, the server log has the reason.`
+  const list = Array.isArray(caps.indexes) ? caps.indexes : []
+  if (!list.length) return 'No index was found. Start the dashboard with --root on a folder that has a code-index or specs-index, or index some sessions first.'
+  if (list.some(c => c.explain && c.available)) return ''
+  const old = list.filter(c => c.available && !c.explain).map(c => c.plugin)
+  return old.length ? `${[...new Set(old)].join(', ')} ${old.length > 1 ? 'have' : 'has'} no --explain option, so the lab cannot read a search from ${old.length > 1 ? 'them' : 'it'}. Update ${old.length > 1 ? 'those plugins' : 'that plugin'}, then reload this page.` : 'No installed indexer is available. Install session-index, code-index or specs-index, then reload this page.'
+}
+// "explain terms off, no filters": what the collapsed options of a narrow screen stand for.
+function optionsSummary(o) {
+  const f = Object.entries((o && o.filters) || {}).filter(([, v]) => v).map(([k]) => k)
+  return `explain terms ${o && o.terms ? 'on' : 'off'}, ${f.length ? f.length + (f.length === 1 ? ' filter' : ' filters') + ' (' + f.join(', ') + ')' : 'no filters'}`
+}
+// The keys the help overlay lists: [keys, what].
+const SHORTCUTS = [
+  ['g o  g c  g s', 'go to Observe, Control, Search'],
+  ['1 to 7', 'switch the view (Plan, Results, Fusion, Distribution, Compare, Map, Cosine)'],
+  ['/', 'jump to the query box'],
+  ['Cmd or Ctrl + Enter', 'run the query, from anywhere'],
+  ['Cmd or Ctrl + K', 'open the command bar'],
+  ['Up and Down', 'move through the results (focus the list first)'],
+  ['Left and Right', 'move between the view tabs and the index tabs'],
+  ['Esc', 'close this list, then the command bar, then cancel a running search, then clear the selection'],
+  ['?', 'show this list'],
+]
+// What Esc does next, in order: help, command bar, a running search, the selection, nothing.
+const escAction = s => (s.help ? 'help' : s.palette ? 'palette' : s.busy ? 'cancel' : s.selected ? 'deselect' : 'none')
+
+const api = { failure, capsText, optionsSummary, SHORTCUTS, escAction, shortName, duplicates, scoreScale, verdict, ms1, clip }
 if (typeof module !== 'undefined' && module.exports) module.exports = api
 else root.IXLogic = api
 })(typeof window !== 'undefined' ? window : globalThis)

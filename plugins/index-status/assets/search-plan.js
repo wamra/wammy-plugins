@@ -8,13 +8,14 @@ const { h } = window.IXShell
 const { ms1, clip, isObj } = L.util
 const NS = 'http://www.w3.org/2000/svg'
 const sv = (tag, attrs = {}, ...kids) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v); for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e }
-const NW = 124, NH = 44
+const NW = 124
+let NH = 44
 
 // stages -> positioned nodes and routed edges
 function layoutGraph(nodes, edges, dir) {
   const g = { nodes: new Map(nodes.map(n => [n.id, { ...n, w: NW, h: NH }])), edges: [] }
   if (window.dagre?.graphlib) {
-    const dg = new dagre.graphlib.Graph().setGraph({ rankdir: dir, nodesep: 8, ranksep: dir === 'LR' ? 28 : 20, marginx: 4, marginy: 12 }).setDefaultEdgeLabel(() => ({}))
+    const dg = new dagre.graphlib.Graph().setGraph({ rankdir: dir, nodesep: 8, ranksep: dir === 'LR' ? 28 : 20, marginx: 4, marginy: 3 }).setDefaultEdgeLabel(() => ({}))
     for (const n of g.nodes.values()) dg.setNode(n.id, { width: n.w, height: n.h })
     for (const [a, b] of edges) if (g.nodes.has(a) && g.nodes.has(b)) dg.setEdge(a, b)
     dagre.layout(dg)
@@ -63,7 +64,7 @@ L.register({
       const st = L.state, m = L.model(), ex = m?.explain
       last = { r: st.result, sel: st.focusStage, th: st.theme, v: st.view }
       host.replaceChildren()
-      if (!st.result) { f.read.textContent = ''; host.append(h('p', { class: 'empty' }, st.busy ? 'Searching…' : 'Run a query to see its plan.')); return }
+      if (!st.result) { f.read.textContent = ''; host.append(h('p', { class: 'empty' }, L.idle('Run a query to see its plan.'))); return }
       if (!ex || !Array.isArray(ex.stages) || !ex.stages.length) { f.read.textContent = ''; host.append(h('p', { class: 'empty' }, 'This indexer did not send an explain block, so there is no plan to draw.')); return }
       const C = ctx.colors()
       const stages = ex.stages.map(s => ({ ...s }))
@@ -81,6 +82,7 @@ L.register({
       }
       const wide = width >= 640
       const dir = wide ? 'LR' : 'TB'
+      NH = st.view === 'plan' || !wide ? 44 : 36            // a strip when the plan sits above the results, a full panel in its own view
       const g = layoutGraph(nodes, edges, dir)
       const slow = stages.filter(s => s.id !== 'route').reduce((a, s) => (!a || s.ms > a.ms ? s : a), null)
       const maxRows = Math.max(1, ...stages.map(s => Number(s.rows_out) || 0))
@@ -96,28 +98,27 @@ L.register({
       for (const n of g.nodes.values()) {
         const s = n.s, share = (Number(s.ms) || 0) / total, isSlow = slow && s.id === slow.id && !n.ghost
         const sel = st.focusStage === s.id
-        const grp = sv('g', { transform: `translate(${n.x - n.w / 2},${n.y - n.h / 2})`, tabindex: n.ghost ? null : 0, role: n.ghost ? null : 'button', 'aria-pressed': n.ghost ? null : String(sel), 'aria-label': `${s.label}, ${ms1(s.ms)}, ${s.rows_in} in, ${s.rows_out} out${n.failed ? ', skipped or failed' : ''}`, style: n.ghost ? '' : 'cursor:pointer;outline:none' })
+        const grp = sv('g', { transform: `translate(${n.x - n.w / 2},${n.y - n.h / 2})`, tabindex: n.ghost ? null : 0, role: n.ghost ? null : 'button', 'aria-pressed': n.ghost ? null : String(sel), 'aria-label': `${s.label}, ${ms1(s.ms)}, ${s.rows_in} in, ${s.rows_out} out${n.failed ? ', skipped or failed' : ''}`, style: n.ghost ? '' : 'cursor:pointer' })
         grp.append(sv('rect', { width: n.w, height: n.h, fill: C.panel, stroke: sel ? C.teal : n.failed ? C.red : isSlow ? C.teal : C.rule2, 'stroke-width': sel ? 2.5 : isSlow ? 1.6 : 1, 'stroke-dasharray': n.failed ? '5 3' : null }))
-        grp.append(sv('text', { x: 8, y: 15, class: 'ink', style: 'font-weight:600;font-size:12px' }, clip(s.label, 16)))
-        grp.append(sv('text', { x: 8, y: 29, class: 'mono', style: 'font-size:10.5px' }, n.ghost ? 'skipped' : ms1(s.ms)))
-        if (!n.ghost) grp.append(sv('text', { x: n.w - 8, y: 29, class: 'mono', 'text-anchor': 'end', style: 'font-size:10px' }, `${s.rows_in}→${s.rows_out}`))
+        const ty = n.h >= 44 ? [15, 29] : [13, 25]
+        grp.append(sv('text', { x: 8, y: ty[0], class: 'ink', style: 'font-weight:600;font-size:12px' }, clip(s.label, 16)))
+        grp.append(sv('text', { x: 8, y: ty[1], class: 'mono', style: 'font-size:10.5px' }, n.ghost ? 'skipped' : ms1(s.ms)))
+        if (!n.ghost) grp.append(sv('text', { x: n.w - 8, y: ty[1], class: 'mono', 'text-anchor': 'end', style: 'font-size:10px' }, `${s.rows_in}→${s.rows_out}`))
+        if (isSlow) grp.append(sv('text', { x: n.w - 8, y: ty[0], class: 'mono halo', 'text-anchor': 'end', style: `fill:${C.teal};font-weight:700;font-size:11px` }, `${Math.round(share * 100)}%`))
         if (!n.ghost) {
-          grp.append(sv('rect', { x: 8, y: n.h - 8, width: n.w - 16, height: 3, fill: C.rule }))
-          grp.append(sv('rect', { x: 8, y: n.h - 8, width: Math.max(1, (n.w - 16) * share), height: 3, fill: n.failed ? C.red : C.teal }))
+          grp.append(sv('rect', { x: 8, y: n.h - 7, width: n.w - 16, height: 3, fill: C.rule }))
+          grp.append(sv('rect', { x: 8, y: n.h - 7, width: Math.max(1, (n.w - 16) * share), height: 3, fill: n.failed ? C.red : C.teal }))
         }
-        grp.append(sv('title', {}, `${s.label}${s.note ? ' · ' + s.note : ''}\n${ms1(s.ms)} (${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% of ${ms1(total)})\n${s.rows_in} rows in, ${s.rows_out} out`))
+        grp.append(sv('title', {}, `${s.label}${s.note ? ' · ' + s.note : ''}${isSlow ? ' · the slowest stage' : ''}\n${ms1(s.ms)} (${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% of ${ms1(total)})\n${s.rows_in} rows in, ${s.rows_out} out`))
         if (!n.ghost) {
           const act = () => L.focusStage(s.id)
           grp.addEventListener('click', act)
           grp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act() } })
-          grp.addEventListener('focus', () => grp.querySelector('rect').setAttribute('stroke-width', '2.5'))
-          grp.addEventListener('blur', () => grp.querySelector('rect').setAttribute('stroke-width', sel ? '2.5' : isSlow ? '1.6' : '1'))
         }
         svg.append(grp)
-        if (isSlow) svg.append(sv('text', { x: n.x - n.w / 2, y: n.y - n.h / 2 - 3, style: `fill:${C.teal};font-weight:600;font-size:10.5px` }, `slowest · ${Math.round(share * 100)}%`))
       }
       host.append(svg)
-      host.append(h('p', { class: 'sm mut', style: 'margin:4px 0 0' }, h('b', { class: 'ink', style: 'font-weight:600;color:var(--ink)' }, ex.route || ''), ex.reason ? ' · ' + ex.reason : '', st.focusStage ? ` · marking hits from ${st.focusStage} in Results (click the stage again to clear)` : ''))
+      host.title = `${ex.route || ''}${ex.reason ? ' · ' + ex.reason : ''}`   // the route and why, as the tooltip
       if (showRaw) {
         const copy = { ...ex, candidates: Array.isArray(ex.candidates) ? `[${ex.candidates.length} candidates, see Distribution and Fusion]` : undefined }
         host.append(h('pre', { class: 'lab-raw', tabindex: 0, 'aria-label': 'The explain block as JSON' }, JSON.stringify(copy, null, 2)))
@@ -126,6 +127,7 @@ L.register({
       const sum = stages.reduce((a, s) => a + (Number(s.ms) || 0), 0) || total
       const share = slow ? Math.round((slow.ms / total) * 100) : 0
       f.read.textContent = embedFailed ? `The embedder did not answer${ex.embed.error ? ' (' + clip(ex.embed.error, 80) + ')' : ''}, so the vector leg was skipped and only text legs ran. ${slow ? slow.label + ' was the slowest stage, ' + share + '% of ' + ms1(total) + '.' : ''}` : slow ? `${slow.label} took ${share}% of the ${ms1(total)}.` : `Total ${ms1(total)}.`
+      if (st.focusStage) f.read.textContent += ` Hits from ${st.focusStage} are marked in Results; click the stage again to clear.`
       f.read.style.color = embedFailed ? 'var(--red)' : ''
       void sum
     }

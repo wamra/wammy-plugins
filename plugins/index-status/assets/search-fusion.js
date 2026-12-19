@@ -12,14 +12,14 @@ const sv = (tag, attrs = {}, ...kids) => { const e = document.createElementNS(NS
 L.register({
   id: 'fusion', label: 'Fusion', order: 3,
   mount(el, ctx) {
-    const f = L.shell(el, { title: 'Fusion', what: 'Each line is one final hit. Left to right: the rank each leg gave it, then its final rank. A filled dot marks the leg that gave it its best rank.' })
+    const f = L.shell(el, { title: 'Fusion', what: 'One line per hit: leg ranks on the left, final rank on the right.', detail: 'Each line is one final hit. Left to right: the rank each leg gave it, then its final rank. A filled dot marks the leg that gave it its best rank.' })
     let width = 0, drawn = null
     new ResizeObserver(() => { const w = Math.round(el.clientWidth); if (w && Math.abs(w - width) > 8) { width = w; draw() } }).observe(el)
     function draw() {
       const st = L.state, m = L.model()
       drawn = { r: st.result, sel: st.selected, hov: st.hover, th: st.theme, w: width }
       f.body.replaceChildren(); f.read.textContent = ''
-      if (!st.result) { f.body.append(h('p', { class: 'empty' }, st.busy ? 'Searching…' : 'Run a query to see how the legs were fused.')); return }
+      if (!st.result) { f.body.append(h('p', { class: 'empty' }, L.idle('Run a query to see how the legs were fused.'))); return }
       if (!m.explain || m.legs.length < 2) { f.body.append(h('p', { class: 'empty' }, m.explain ? `This route used one leg (${m.legs[0]?.id || m.route}), so there is nothing to fuse. Run it in hybrid or auto mode to see two legs side by side.` : 'This indexer did not send an explain block.')); return }
       const C = ctx.colors()
       const legs = m.legs.map(l => l.id)

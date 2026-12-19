@@ -80,7 +80,7 @@ const clusterOrder = M => {
 const make = (el, ctx) => {
   if (!cssDone) { document.head.append(h('style', {}, CSS)); cssDone = true }
   const IX = window.IXLab
-  const sh = IX.shell(el, { title: 'Cosine', what: 'Cosine is the angle between two stored vectors: 1 means the same direction, 0 unrelated. Three views of it: hit against hit, query word against hit, and query against hit.' })
+  const sh = IX.shell(el, { title: 'Cosine', what: 'Cosine: 1 is the same direction, 0 unrelated.', detail: 'Cosine is the angle between two stored vectors: 1 means the same direction, 0 unrelated. Three views of it: hit against hit, query word against hit, and query against hit.' })
   el.classList.add('lc')
   const tip = h('div', { class: 'tip' })
   document.body.append(tip)
