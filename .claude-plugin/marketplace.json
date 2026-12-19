@@ -123,9 +123,9 @@
     },
     {
       "name": "index-status",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "source": "./plugins/index-status",
-      "description": "One status view of the session-index, code-index and specs-index plugins: a console summary and a self-contained HTML dashboard with stage ledgers, daily series, a repository table and subsystem maps. Reads each plugin's status --json only; never indexes or calls a model.",
+      "description": "One status view of the session-index, code-index and specs-index plugins: a console summary, a self-contained HTML dashboard and a live, self-updating dashboard server with stage ledgers, daily series, a repository table and subsystem maps. Reads each plugin's status --json only; never indexes or calls a model.",
       "category": "development",
       "tags": [
         "status",

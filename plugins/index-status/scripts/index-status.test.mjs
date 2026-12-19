@@ -1,7 +1,8 @@
-// Run with: node --test plugins/index-status/scripts
+// Run with: node --test plugins/index-status/scripts/index-status.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
+import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -104,4 +105,104 @@ test('--json prints the bundle', t => {
 
 test('unknown option is refused', () => {
   assert.equal(run(['--nope'], os.tmpdir()).status, 2)
+})
+
+// ---- live server ------------------------------------------------------------------------------------------------
+
+// A fake session-index that answers with whatever envelope is in its JSON file, so a test can change it.
+function fakeLive(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-live-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const data = path.join(dir, 'env.json')
+  fs.writeFileSync(data, JSON.stringify(sessions))
+  const bin = path.join(dir, 'session-index')
+  fs.writeFileSync(bin, `#!/bin/sh\nif [ "$1" = version ]; then echo "session-index v9.9.9"; exit 0; fi\ncat "${data}"\n`, { mode: 0o755 })
+  return { dir, data, args: ['--only', 'session-index', '--bin', `session-index=${bin}`] }
+}
+
+const env = { ...process.env, CLAUDE_CONFIG_DIR: '/nonexistent', INDEX_STATUS_SCAN: '', INDEX_STATUS_PORT: '' }
+
+// Starts `serve --foreground --port 0` and resolves with its URL once it prints it.
+function startServer(t, args, cwd) {
+  const child = spawn('node', [SCRIPT, 'serve', '--foreground', '--port', '0', '--interval', '5', ...args], { cwd, env })
+  t.after(() => child.kill())
+  return new Promise((resolve, reject) => {
+    let out = ''
+    child.stdout.on('data', c => { out += c; const m = out.match(/serving (http:\/\/127\.0\.0\.1:\d+\/)/); if (m) resolve(m[1]) })
+    child.on('exit', code => reject(new Error(`server exited ${code}`)))
+  })
+}
+
+// node:http, not fetch: fetch drops a Host header it is given.
+const get = (url, headers = {}) => new Promise((resolve, reject) => {
+  http.get(url, { headers }, res => { let body = ''; res.setEncoding('utf8'); res.on('data', c => { body += c }); res.on('end', () => resolve({ status: res.statusCode, body })) }).on('error', reject)
+})
+
+test('serve: the page is live, and the change signature moves only when the data does', async t => {
+  const { dir, data, args } = fakeLive(t)
+  const url = await startServer(t, args, dir)
+  const page = await get(url)
+  assert.equal(page.status, 200)
+  assert.ok(page.body.includes('"kind":"sessions"'))
+  assert.ok(page.body.includes("connect-src 'self'"), 'the policy lets the page call its server')
+  assert.ok(page.body.includes('const LIVE='))
+  const s1 = JSON.parse((await get(url + 'state')).body)
+  assert.match(s1.sig, /^[0-9a-f]{16}$/)
+  await new Promise(r => setTimeout(r, 3300)) // past the cache time for --interval 5
+  const s2 = JSON.parse((await get(url + 'state')).body)
+  assert.notEqual(s2.taken, s1.taken, 'the indexes were read again')
+  assert.equal(s2.sig, s1.sig, 'same data, same signature')
+  const changed = structuredClone(sessions)
+  changed.indexes[0].stages[1].done = 95
+  fs.writeFileSync(data, JSON.stringify(changed))
+  await new Promise(r => setTimeout(r, 3300))
+  const s3 = JSON.parse((await get(url + 'state')).body)
+  assert.notEqual(s3.sig, s1.sig, 'changed data, new signature')
+})
+
+test('serve: refuses a foreign Host header and anything but GET', async t => {
+  const { dir, args } = fakeLive(t)
+  const url = await startServer(t, args, dir)
+  assert.equal((await get(url + 'health', { host: 'example.com' })).status, 403)
+  assert.equal((await fetch(url + 'state', { method: 'POST' })).status, 405)
+  assert.equal(JSON.parse((await get(url + 'health')).body).app, 'index-status')
+})
+
+test('serve: a port held by another program is a loud error', async t => {
+  const other = http.createServer((_q, s) => { s.writeHead(404); s.end() })
+  await new Promise(r => other.listen(0, '127.0.0.1', r))
+  t.after(() => other.close())
+  const { dir, args } = fakeLive(t)
+  const r = await new Promise(resolve => execFile('node', [SCRIPT, 'serve', '--port', String(other.address().port), ...args], { cwd: dir, env }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stderr })))
+  assert.equal(r.code, 2)
+  assert.match(r.stderr, /used by another program/)
+})
+
+test('serve in the background, reuse it, stop it', async t => {
+  const { dir, args } = fakeLive(t)
+  const probe = http.createServer()
+  await new Promise(r => probe.listen(0, '127.0.0.1', r))
+  const port = String(probe.address().port)
+  await new Promise(r => probe.close(r))
+  const cli = a => new Promise(resolve => execFile('node', [SCRIPT, ...a, '--port', port], { cwd: dir, env }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr })))
+  t.after(() => cli(['stop']))
+  const a = await cli(['serve', ...args])
+  assert.equal(a.code, 0, a.stderr)
+  assert.equal(a.stdout.trim(), `http://127.0.0.1:${port}/`)
+  assert.equal((await get(a.stdout.trim())).status, 200)
+  const b = await cli(['serve', ...args])
+  assert.equal(b.code, 0, b.stderr)
+  assert.match(b.stderr, /already running/)
+  const c = await cli(['stop'])
+  assert.equal(c.code, 0, c.stderr)
+  assert.match(c.stdout, /stopped/)
+  assert.match((await cli(['stop'])).stdout, /no server/)
+})
+
+test('the static --html page stays offline', t => {
+  const { dir, args } = setup(t, [['session-index', sessions]])
+  const out = path.join(dir, 'page.html')
+  assert.equal(run([...args, '--only', 'session-index', '--html', '--out', out], dir).status, 0)
+  const html = fs.readFileSync(out, 'utf8')
+  assert.ok(!html.includes('connect-src') && !html.includes('const LIVE='))
 })

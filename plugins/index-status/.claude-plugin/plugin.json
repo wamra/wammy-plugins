@@ -1,7 +1,7 @@
 {
   "name": "index-status",
-  "description": "One status view of the session-index, code-index and specs-index plugins: a console summary and a self-contained HTML dashboard (stage ledger, daily series, calendar, repository table, subsystem map). It only reads each plugin's status --json; it never indexes or calls a model.",
-  "version": "0.1.2",
+  "description": "One status view of the session-index, code-index and specs-index plugins: a console summary, a self-contained HTML dashboard and a live, self-updating dashboard server (stage ledger, daily series, calendar, repository table, subsystem map). It only reads each plugin's status --json; it never indexes or calls a model.",
+  "version": "0.2.0",
   "author": { "name": "wamra" },
   "license": "MIT",
   "keywords": ["status", "dashboard", "index", "session-index", "code-index", "specs-index"]

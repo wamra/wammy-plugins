@@ -7,10 +7,14 @@
 //   index-status.mjs                      console summary (exit 1 when an index is in the "fail" state)
 //   index-status.mjs --json               the collected data as JSON
 //   index-status.mjs --html [--open]      write the dashboard page (self-contained, no network) and print its path
+//   index-status.mjs serve [--open]       start the live dashboard server in the background and print its URL
+//   index-status.mjs stop                 stop that server
 //
 // Dependency-free: Node 18 or newer.
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,6 +23,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PLUGINS = ['session-index', 'code-index', 'specs-index']
 const SCHEMA = 'index-status/1'
 const SEV = { high: 0, medium: 1, low: 2 }
+const DEFAULT_PORT = 7391
+const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE, '..', '.claude-plugin', 'plugin.json'), 'utf8')).version } catch { return '' } })()
 
 const HELP = `index-status: status of every installed index plugin on one page
 
@@ -26,8 +32,15 @@ Usage: index-status.mjs [options]
   (no option)       console summary; exit 1 when an index is failing
   --json            print the collected data as JSON
   --html            write the dashboard page and print its path (the bare words html and json work too)
-  --open            with --html: open the page in the default browser
+  --open            with --html or serve: open the page in the default browser
   --out FILE        with --html: where to write it (default: a file in the temp folder)
+  serve             start the live dashboard on http://127.0.0.1:PORT in the background and print the URL;
+                    reuses a server already running there. The page re-reads the indexes while it is open
+                    and reloads itself when they change (also --serve)
+  stop              stop the server on PORT (also --stop)
+  --port N          with serve or stop (default ${DEFAULT_PORT}; also INDEX_STATUS_PORT)
+  --interval SEC    with serve: how often an open page re-reads the indexes (default 30, minimum 5)
+  --foreground      with serve: run the server in this process, logging to the terminal, until Ctrl-C
   --root DIR        a repository whose code-index and specs-index to include (repeatable; default: the current folder)
   --scan DIR        include every folder directly under DIR that has an index (repeatable; also INDEX_STATUS_SCAN, ':'-separated)
   --only NAMES      comma list of plugins to query, from: ${PLUGINS.join(', ')}
@@ -37,13 +50,18 @@ Usage: index-status.mjs [options]
 `
 
 function parseArgs(argv) {
-  const a = { roots: [], scans: [], bins: {}, only: null, timeout: 60, mode: 'text', open: false, out: '', all: false }
+  const a = { roots: [], scans: [], bins: {}, only: null, timeout: 60, mode: 'text', open: false, out: '', all: false, port: Number(process.env.INDEX_STATUS_PORT) || DEFAULT_PORT, interval: 30, foreground: false }
   const need = (i, f) => { if (i + 1 >= argv.length) fail(`${f} needs a value`); return argv[i + 1] }
   for (let i = 0; i < argv.length; i++) {
     const f = argv[i]
     if (f === '--help' || f === '-h') { process.stdout.write(HELP); process.exit(0) }
     else if (f === '--json' || f === 'json') a.mode = 'json'
     else if (f === '--html' || f === 'html') a.mode = 'html'
+    else if (f === '--serve' || f === 'serve') a.mode = 'serve'
+    else if (f === '--stop' || f === 'stop') a.mode = 'stop'
+    else if (f === '--foreground') a.foreground = true
+    else if (f === '--port') { a.port = Number(need(i++, f)); if (!Number.isInteger(a.port) || a.port < 0 || a.port > 65535) fail('--port wants a number from 0 to 65535') }
+    else if (f === '--interval') { a.interval = Number(need(i++, f)); if (!(a.interval >= 5)) fail('--interval wants at least 5 seconds') }
     else if (f === '--open') a.open = true
     else if (f === '--all') a.all = true
     else if (f === '--out') a.out = need(i++, f)
@@ -60,7 +78,8 @@ function parseArgs(argv) {
     } else fail(`unknown option ${f}\n\n${HELP}`)
   }
   if (process.env.INDEX_STATUS_SCAN) a.scans.push(...process.env.INDEX_STATUS_SCAN.split(path.delimiter).filter(Boolean))
-  if (a.open && a.mode !== 'html') fail('--open goes with --html')
+  if (a.open && a.mode !== 'html' && a.mode !== 'serve') fail('--open goes with --html or serve')
+  if (a.foreground && a.mode !== 'serve') fail('--foreground goes with serve')
   return a
 }
 
@@ -205,16 +224,17 @@ function findRoots(args) {
 
 async function collect(args) {
   const want = n => !args.only || args.only.includes(n)
+  const detail = args.mode === 'html' || args.mode === 'serve'
   const roots = findRoots(args)
   const plugins = []
   const jobs = []
-  if (want('session-index')) jobs.push(queryPlugin('session-index', [process.cwd()], args, args.mode === 'html'))
-  if (want('code-index')) jobs.push(roots.length ? queryPlugin('code-index', roots, args, args.mode === 'html') : Promise.resolve(emptyPlugin('code-index', args)))
-  if (want('specs-index')) jobs.push(roots.length ? queryPlugin('specs-index', roots, args, args.mode === 'html') : Promise.resolve(emptyPlugin('specs-index', args)))
+  if (want('session-index')) jobs.push(queryPlugin('session-index', [process.cwd()], args, detail))
+  if (want('code-index')) jobs.push(roots.length ? queryPlugin('code-index', roots, args, detail) : Promise.resolve(emptyPlugin('code-index', args)))
+  if (want('specs-index')) jobs.push(roots.length ? queryPlugin('specs-index', roots, args, detail) : Promise.resolve(emptyPlugin('specs-index', args)))
   for (const r of await Promise.all(jobs)) plugins.push(r)
 
   // Code-index maps for the dashboard's subsystem tab.
-  if (args.mode === 'html') {
+  if (detail) {
     const code = plugins.find(p => p.name === 'code-index' && p.state === 'ok')
     if (code) {
       const cand = candidates('code-index', args).find(c => c.label === code.launcher) || candidates('code-index', args)[0]
@@ -406,10 +426,20 @@ function mapOf(m) {
   }
 }
 
-function renderHtml(b) {
-  const page = fs.readFileSync(path.join(HERE, '..', 'assets', 'page.html'), 'utf8')
+// With `live` (the served page): allow calls back to its own server, and add the script that keeps it current.
+function renderHtml(b, live = null) {
+  let page = fs.readFileSync(path.join(HERE, '..', 'assets', 'page.html'), 'utf8')
   const d3 = fs.readFileSync(path.join(HERE, '..', 'assets', 'd3.min.js'), 'utf8')
   const data = JSON.stringify(toPage(b)).replace(/</g, '\\u003c')
+  if (live) {
+    const csp = "default-src 'none';"
+    if (!page.includes(csp) || !page.includes('</body>')) throw new Error('assets/page.html has no Content-Security-Policy or </body>: cannot build the live page')
+    const js = fs.readFileSync(path.join(HERE, '..', 'assets', 'live.js'), 'utf8')
+    const cfg = JSON.stringify(live).replace(/</g, '\\u003c')
+    page = page.replace(csp, () => `${csp} connect-src 'self';`)
+      .replace('</head>', () => '<link rel="icon" href="data:,">\n</head>') // or the browser asks for /favicon.ico, which the policy refuses
+      .replace('</body>', () => `<script>const LIVE=${cfg};\n${js.replace(/<\/script/gi, '<\\/script')}</script>\n</body>`)
+  }
   // A function replacer, so "$" sequences in the data are never read as replacement patterns.
   return page.replace('/*D3*/', () => d3.replace(/<\/script/gi, '<\\/script')).replace('/*DATA*/null', () => data)
 }
@@ -419,8 +449,163 @@ function openFile(p) {
   execFile(cmd, a, () => {})
 }
 
+// ---- live dashboard server --------------------------------------------------------------------------------------
+
+const logPath = port => path.join(os.tmpdir(), `index-status-${port}.log`)
+const log = msg => process.stderr.write(`${new Date().toISOString()} ${msg}\n`)
+// What decides which indexes a server reports on: a running server is reused only if this matches.
+const scopeOf = (args, cwd = process.cwd()) => JSON.stringify({ cwd, roots: args.roots.map(r => path.resolve(r)), scans: args.scans.map(s => path.resolve(s)), only: args.only, bins: args.bins, interval: args.interval })
+
+// What the page shows, without the read time and the console text (which carries relative times): when this
+// is unchanged, an open page has nothing new to draw and is left alone. Fractions are rounded, because some
+// (the code map's modularity) differ in the last digits from one run to the next.
+function signature(b) {
+  const { taken, console: _c, ...rest } = toPage(b)
+  const round = (_k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Number(v.toPrecision(6)) : v)
+  return crypto.createHash('sha256').update(JSON.stringify(rest, round)).digest('hex').slice(0, 16)
+}
+
+// GET http://127.0.0.1:port/health. Resolves { state: 'ours', info } | { state: 'free' } | { state: 'other', why }.
+function probe(port) {
+  return new Promise(resolve => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 3000 }, res => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', c => { body += c })
+      res.on('end', () => {
+        try { const j = JSON.parse(body); if (j && j.app === 'index-status') return resolve({ state: 'ours', info: j }) } catch { /* not ours */ }
+        resolve({ state: 'other', why: `it answered HTTP ${res.statusCode}, not as index-status` })
+      })
+    })
+    req.on('timeout', () => { req.destroy(); resolve({ state: 'other', why: 'it accepts connections but does not answer' }) })
+    req.on('error', e => resolve(e.code === 'ECONNREFUSED' ? { state: 'free' } : { state: 'other', why: e.message }))
+  })
+}
+
+function serveForeground(args) {
+  const started = new Date().toISOString()
+  const ttl = Math.max(2000, args.interval * 1000 - 2000) // a page polling every interval always gets a fresh read
+  const snap = { b: null, sig: '', at: 0, error: '', error_at: '' }
+  let inflight = null
+  let port = args.port
+
+  // One read at a time, shared by every page and request that asks for it.
+  const refresh = () => inflight || (inflight = (async () => {
+    const t0 = Date.now()
+    try {
+      const b = await collect(args)
+      const sig = signature(b)
+      if (sig !== snap.sig) log(`read ${b.indexes.length} indexes in ${Date.now() - t0} ms: ${snap.sig ? 'changed' : 'first read'} (${sig})`)
+      Object.assign(snap, { b, sig, at: Date.now(), error: '', error_at: '' })
+    } catch (e) {
+      Object.assign(snap, { at: Date.now(), error: String(e && e.message || e).split('\n')[0], error_at: new Date().toISOString() })
+      log(`ERROR reading the indexes: ${e && e.stack || e}`)
+    } finally { inflight = null }
+  })())
+  const fresh = () => (Date.now() - snap.at >= ttl ? refresh() : inflight || Promise.resolve())
+
+  const send = (res, code, type, body) => {
+    res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
+    res.end(body)
+  }
+  const server = http.createServer(async (req, res) => {
+    try {
+      // Only this machine's own browser, by name: refuses pages elsewhere that point a hostname at 127.0.0.1.
+      const host = String(req.headers.host || '')
+      if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return send(res, 403, 'text/plain', 'index-status: wrong Host header\n')
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'index-status: GET only\n')
+      const url = new URL(req.url, `http://${host}`)
+      if (url.pathname === '/health') return send(res, 200, 'application/json', JSON.stringify({ app: 'index-status', version: VERSION, pid: process.pid, port, started, scope: scopeOf(args), interval: args.interval }))
+      if (url.pathname === '/state') {
+        await fresh()
+        return send(res, snap.b || snap.error ? 200 : 503, 'application/json', JSON.stringify({ sig: snap.sig, taken: snap.b?.taken || '', error: snap.error, error_at: snap.error_at, interval: args.interval }))
+      }
+      if (url.pathname === '/' || url.pathname === '/index.html') {
+        await fresh()
+        if (!snap.b) return send(res, 503, 'text/plain; charset=utf-8', `index-status: could not read the indexes: ${snap.error || 'no data yet'}\nLog: ${logPath(port)}\n`)
+        return send(res, 200, 'text/html; charset=utf-8', renderHtml(snap.b, { sig: snap.sig, taken: snap.b.taken, interval: args.interval, error: snap.error }))
+      }
+      if (url.pathname === '/json') { await fresh(); return send(res, snap.b ? 200 : 503, 'application/json', JSON.stringify(snap.b)) }
+      return send(res, 404, 'text/plain', 'index-status: not found\n')
+    } catch (e) {
+      log(`ERROR serving ${req.url}: ${e && e.stack || e}`)
+      if (!res.headersSent) send(res, 500, 'text/plain; charset=utf-8', `index-status: ${e && e.message || e}\n`)
+      else res.destroy()
+    }
+  })
+  server.on('error', e => {
+    fail(e.code === 'EADDRINUSE' ? `port ${args.port} is already in use (index-status stop, or pass --port)` : `cannot listen on 127.0.0.1:${args.port}: ${e.message}`)
+  })
+  server.listen(args.port, '127.0.0.1', () => {
+    port = server.address().port
+    const url = `http://127.0.0.1:${port}/`
+    process.stdout.write(`index-status: serving ${url} (pid ${process.pid}; Ctrl-C or index-status stop --port ${port} to stop)\n`)
+    log(`listening on ${url}, version ${VERSION}, interval ${args.interval} s, folder ${process.cwd()}`)
+    refresh() // the first page should not wait for a full read
+    if (args.open) openFile(url)
+  })
+  const quit = sig => { log(`stopping on ${sig}`); server.close(); process.exit(0) }
+  process.on('SIGTERM', () => quit('SIGTERM'))
+  process.on('SIGINT', () => quit('SIGINT'))
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const tail = (file, n = 15) => { try { return fs.readFileSync(file, 'utf8').trimEnd().split('\n').slice(-n).join('\n') } catch { return '(no log)' } }
+
+// Starts the server as a detached process that outlives this command, waits until it answers, prints its URL.
+async function serveBackground(args) {
+  if (args.port === 0) fail('--port 0 needs --foreground (the URL would not be known)')
+  const url = `http://127.0.0.1:${args.port}/`
+  const p = await probe(args.port)
+  if (p.state === 'other') fail(`port ${args.port} is used by another program (${p.why}); pass --port`)
+  if (p.state === 'ours') {
+    process.stdout.write(`${url}\n`)
+    process.stderr.write(`index-status: already running (pid ${p.info.pid}, version ${p.info.version || '?'}, since ${p.info.started})\n`)
+    if (p.info.scope !== scopeOf(args)) process.stderr.write(`index-status: that server was started with other options or from another folder; it keeps them. To change: index-status stop --port ${args.port}, then serve again.\n`)
+    if (p.info.version && VERSION && p.info.version !== VERSION) process.stderr.write(`index-status: that server runs version ${p.info.version}, this is ${VERSION}; stop and serve again to upgrade it.\n`)
+    if (args.open) openFile(url)
+    return 0
+  }
+  const lp = logPath(args.port)
+  const fd = fs.openSync(lp, 'w')
+  const argv = process.argv.slice(2).filter(a => !['serve', '--serve', '--open'].includes(a))
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv, '--serve', '--foreground'], { cwd: process.cwd(), detached: true, stdio: ['ignore', fd, fd], windowsHide: true })
+  fs.closeSync(fd)
+  let exited = null
+  child.on('exit', code => { exited = code ?? -1 })
+  child.unref()
+  for (let i = 0; i < 60; i++) {
+    await sleep(250)
+    if (exited !== null) fail(`the server exited at once (code ${exited}). Log ${lp}:\n${tail(lp)}`)
+    const q = await probe(args.port)
+    if (q.state === 'ours' && q.info.pid === child.pid) {
+      process.stdout.write(`${url}\n`)
+      process.stderr.write(`index-status: started (pid ${child.pid}); log ${lp}; stop with: index-status stop${args.port === DEFAULT_PORT ? '' : ` --port ${args.port}`}\n`)
+      if (args.open) openFile(url)
+      return 0
+    }
+  }
+  try { process.kill(child.pid) } catch { /* already gone */ }
+  fail(`the server did not answer on ${url} within 15 s. Log ${lp}:\n${tail(lp)}`)
+}
+
+async function stopServer(args) {
+  const p = await probe(args.port)
+  if (p.state === 'free') { process.stdout.write(`index-status: no server on port ${args.port}\n`); return 0 }
+  if (p.state === 'other') fail(`port ${args.port} is held by another program (${p.why}); not stopping it`)
+  try { process.kill(p.info.pid, 'SIGTERM') } catch (e) { fail(`cannot stop pid ${p.info.pid}: ${e.message}`) }
+  for (let i = 0; i < 40; i++) {
+    await sleep(125)
+    if ((await probe(args.port)).state === 'free') { process.stdout.write(`index-status: stopped the server on port ${args.port} (pid ${p.info.pid})\n`); return 0 }
+  }
+  fail(`pid ${p.info.pid} still answers on port ${args.port} after 5 s`)
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2))
+  if (args.mode === 'serve' && args.foreground) return serveForeground(args) // runs until stopped
+  if (args.mode === 'serve') process.exit(await serveBackground(args))
+  if (args.mode === 'stop') process.exit(await stopServer(args))
   const b = await collect(args)
   if (args.mode === 'json') process.stdout.write(JSON.stringify(b, null, 2) + '\n')
   else if (args.mode === 'html') {
