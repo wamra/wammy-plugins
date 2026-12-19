@@ -203,7 +203,7 @@ function findRoots(args) {
   return [...roots].sort()
 }
 
-export async function collect(args) {
+async function collect(args) {
   const want = n => !args.only || args.only.includes(n)
   const roots = findRoots(args)
   const plugins = []
@@ -287,7 +287,7 @@ const pad = (s, n) => String(s).padEnd(n)
 const lp = (s, n) => String(s).padStart(n)
 const stageLine = (s, w) => `${pad(s.label, w)} ${bar(s.total ? s.done / s.total : 0)} ${lp(p1(pct(s.done, s.total)), 5)}%  ${fmt(s.done)} of ${fmt(s.total)}${s.pending ? `, ${fmt(s.pending)} waiting` : ''}${s.failed ? `, ${fmt(s.failed)} failed` : ''}`
 
-export function renderText(b, opts = {}) {
+function renderText(b, opts = {}) {
   const L = []
   const when = new Date(b.taken)
   L.push(`INDEX STATUS  ${b.host} · ${when.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`, '')
@@ -344,7 +344,7 @@ const shortProject = proj => {
 }
 
 // Reshapes the collected envelopes into what the page draws.
-export function toPage(b) {
+function toPage(b) {
   const D = { taken: b.taken, host: b.host, have: { sessions: false, code: false, specs: false }, plugins: b.plugins.map(p => ({ name: p.name, state: p.state, version: p.version, path_version: p.path_version, message: p.message })), indexes: b.indexes.map(ix => ({ ...ix, map: undefined, detail: undefined })), attention: b.attention }
   const sess = b.indexes.find(i => i.kind === 'sessions')
   if (sess) {
@@ -406,7 +406,7 @@ function mapOf(m) {
   }
 }
 
-export function renderHtml(b) {
+function renderHtml(b) {
   const page = fs.readFileSync(path.join(HERE, '..', 'assets', 'page.html'), 'utf8')
   const d3 = fs.readFileSync(path.join(HERE, '..', 'assets', 'd3.min.js'), 'utf8')
   const data = JSON.stringify(toPage(b)).replace(/</g, '\\u003c')
@@ -432,13 +432,4 @@ async function main() {
   process.exit(b.indexes.some(i => i.state === 'fail') ? 1 : 0)
 }
 
-// Run main() only when started directly, not when imported. Node reports import.meta.url with
-// symlinks resolved while argv[1] is the path as typed, so compare real paths: a symlinked
-// ~/.claude (synced or relocated) otherwise makes the script exit 0 with no output.
-function startedDirectly() {
-  if (!process.argv[1]) return false
-  try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)) }
-  catch { return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
-}
-
-if (startedDirectly()) await main()
+await main()
