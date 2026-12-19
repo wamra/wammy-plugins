@@ -155,6 +155,39 @@ td .sb{display:inline-block;height:9px;background:var(--teal);vertical-align:mid
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--mut)}
 .legend span::before{content:"";display:inline-block;width:9px;height:9px;margin-right:5px;background:var(--c);vertical-align:-1px}
 
+/* models */
+.mctl{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.mk{border-top:2px solid var(--ink);margin-top:26px;padding-top:12px}
+.line{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:44px;align-items:start}
+.ml{display:grid;grid-template-columns:200px minmax(0,1fr) 190px;gap:0 18px;padding:12px 0 13px;border-bottom:1px solid var(--rule);align-items:end}
+.ml .mw{align-self:start}
+.ml .nm{font-weight:600;font-size:15px;overflow-wrap:anywhere}
+.ml.old .nm{font-weight:400;color:var(--mut)}
+.ml .bar{margin:7px 0 5px;height:5px}
+.ml .mc svg{display:block;overflow:visible}
+.ml .ms{align-self:start}
+.ml .big{font-size:26px;font-weight:500;letter-spacing:-.02em;line-height:1.1;white-space:nowrap}
+.ml .big small{font-size:13px;color:var(--mut);font-weight:400;letter-spacing:0}
+.ml .ms .sm{line-height:1.4;margin-top:2px}
+.ml.use{border-bottom:0}
+.ls .secthead{margin-bottom:12px}
+.flow svg{display:block;overflow:visible}
+.flow .halo{paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+.flow g[role=button]:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.lats{display:grid;gap:6px}
+.lat{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13px;transition:opacity .12s}
+.lat.dimrow{opacity:.3}
+.lat .track{position:relative;height:14px;border-bottom:1px solid var(--rule)}
+.lat .rg{position:absolute;top:6px;height:2px;background:var(--rule2)}
+.lat .dot{position:absolute;top:2px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 2px var(--bg)}
+.lat .tick{position:absolute;top:1px;width:2px;height:12px;margin-left:-1px;background:var(--ink)}
+.tv{margin-top:14px;font-size:13px}
+.tv summary{cursor:pointer;color:var(--mut);min-height:32px}
+.mt td,.mt th{white-space:nowrap}
+.mt tbody tr{cursor:default}
+.wait{background:var(--panel);padding:12px 14px;font-size:14px;color:var(--mut);margin-top:6px}
+.wait b{color:var(--ink);font-weight:600}
+
 /* specs */
 .empty{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:40px;align-items:start}
 .empty .big{font-family:"Libre Caslon Text",Georgia,serif;font-size:clamp(60px,9vw,120px);line-height:.9;color:var(--rule2)}
@@ -178,10 +211,10 @@ footer details{max-width:900px}
 footer summary{cursor:pointer;color:var(--ink);min-height:32px}
 footer ol{padding-left:18px}
 
-@media(max-width:1000px){.att ol{grid-template-columns:minmax(0,1fr)}.ov,.two,.mapgrid,.empty{grid-template-columns:minmax(0,1fr)}.mini,.prop{grid-template-columns:minmax(0,1fr)}
+@media(max-width:1000px){.line{grid-template-columns:minmax(0,1fr);gap:26px}.ml{grid-template-columns:170px minmax(0,1fr) 170px}.att ol{grid-template-columns:minmax(0,1fr)}.ov,.two,.mapgrid,.empty{grid-template-columns:minmax(0,1fr)}.mini,.prop{grid-template-columns:minmax(0,1fr)}
  .lane{grid-template-columns:minmax(0,1fr)}.lane .who{flex-direction:row;gap:12px;align-items:baseline;margin-bottom:10px}.verdict{margin-top:12px}
  #map{height:420px}}
-@media(max-width:640px){.stages{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 0}.st:last-child{grid-column:1/-1;padding-left:0;border-left:0}.st{padding:0 10px 0 0;border-left:0}.st:nth-child(2n){padding-left:10px;border-left:1px solid var(--rule)}
+@media(max-width:640px){.ml{grid-template-columns:minmax(0,1fr);gap:8px 0}.ml .ms{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}.lat{grid-template-columns:minmax(0,110px) minmax(0,1fr) auto}.stages{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 0}.st:last-child{grid-column:1/-1;padding-left:0;border-left:0}.st{padding:0 10px 0 0;border-left:0}.st:nth-child(2n){padding-left:10px;border-left:1px solid var(--rule)}
  .lede{grid-template-columns:minmax(0,1fr)}.snap{margin-left:0;width:100%}nav button kbd{display:none}.row{grid-template-columns:90px minmax(0,1fr) 60px}
  table{font-size:13px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -197,7 +230,8 @@ footer ol{padding-left:18px}
    <button role="tab" id="t-sessions" aria-controls="sessions" data-v="sessions"><span class="dot"></span>Sessions<kbd>2</kbd></button>
    <button role="tab" id="t-code" aria-controls="code" data-v="code"><span class="dot r"></span>Code<kbd>3</kbd></button>
    <button role="tab" id="t-specs" aria-controls="specs" data-v="specs"><span class="dot o"></span>Specs<kbd>4</kbd></button>
-   <button role="tab" id="t-console" aria-controls="console" data-v="console">Console<kbd>5</kbd></button>
+   <button role="tab" id="t-models" aria-controls="models" data-v="models">Models<kbd>5</kbd></button>
+   <button role="tab" id="t-console" aria-controls="console" data-v="console">Console<kbd>6</kbd></button>
   </nav>
  </div>
 </header>
@@ -259,6 +293,11 @@ footer ol{padding-left:18px}
 <section role="tabpanel" id="specs" aria-labelledby="t-specs" hidden>
  <div class="lede"><div><p class="kick">specs-index · requirements, designs and scenarios</p><h1 id="p-head"></h1><p id="p-sub"></p></div></div>
  <div id="p-body"></div>
+</section>
+
+<section role="tabpanel" id="models" aria-labelledby="t-models" hidden>
+ <div class="lede"><div><p class="kick">The models behind the indexes · what they made, how fast, and what search got from them</p><h1 id="m-head"></h1><p id="m-sub"></p></div></div>
+ <div id="m-body"></div>
 </section>
 
 <section role="tabpanel" id="console" aria-labelledby="t-console" hidden>
@@ -503,17 +542,132 @@ $('p-body').innerHTML=SPECS.map(ix=>`<div class="blk"><div class="secthead"><h2>
 $('term').innerHTML=esc(D.console).replace(/^(INDEX STATUS|NEEDS ATTENTION)/gm,'<span class="cw">$1</span>').replace(/^([●▲✕○])/gm,(m,c)=>`<span class="${c==='●'?'cg':c==='○'?'cd':'cr'}">${c}</span>`).replace(/(→ .*)$/gm,'<span class="cd">$1</span>');
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(D.console);$('copy').textContent='Copied'}catch(e){$('copy').textContent='Copy was blocked: select the text instead'}setTimeout(()=>$('copy').textContent='Copy output',2200)};
 
+/* ---------- models ---------- */
+/* One "production line" per index kind, read left to right: what each model made per day on one shared time
+   axis (hover one row, every row shows that day), how fast it ran, then what search did with the result as a
+   flow from searches through the route that answered to the outcome. */
+let drawModels=()=>{};
+{const G=D.m||[];
+ const secs=x=>x>=100?fmt(Math.round(x))+' s':x>=10?x.toFixed(1)+' s':x>=1?x.toFixed(2)+' s':Math.round(x*1000)+' ms';
+ const rate=x=>x>=100?fmt(Math.round(x)):x>=10?x.toFixed(1):x.toFixed(2);
+ const dur=s=>s<90?Math.round(s)+' s':s<5400?Math.round(s/60)+' min':s<172800?(s/3600).toFixed(1)+' h':Math.round(s/86400)+' days';
+ const ms=x=>x>=10000?(x/1000).toFixed(1)+' s':x>=1000?(x/1000).toFixed(2)+' s':Math.round(x)+' ms';
+ const one=u=>u.replace(/s$/,'');
+ const RMAP={vector:'Vectors',fts:'Full text','fts-fallback':'Full text (embedder down)',hybrid:'Vectors + full text',exact:'Exact id',filter:'Filters only',name:'Names',body:'Body text'};
+ const RPART={fts:'full text',body:'body text',vector:'vectors',summaries:'summary vectors',name:'names'};
+ const RT=r=>{if(RMAP[r])return RMAP[r];const t=String(r).replace(/^hybrid \(|\)$/g,'').split('+').map(x=>RPART[x]||x).join(' + ');return t.charAt(0).toUpperCase()+t.slice(1)};
+ const LEG=l=>l.split('+').map(x=>({vector:'vectors',fts:'full text',summary_vector:'summary vectors',name:'names',body:'body text',exact:'exact id',filter:'filters'}[x]||x)).join(' and ');
+ const DAY=864e5,end=Date.UTC(taken.getUTCFullYear(),taken.getUTCMonth(),taken.getUTCDate());
+ const key=t=>new Date(t).toISOString().slice(0,10);
+ const firstDay=G.flatMap(g=>[...g.models.map(m=>m.days[0]?.[0]),g.search?.by_day[0]?.[0]]).filter(Boolean).sort()[0];
+ const allDays=firstDay?Math.max(30,Math.round((end-day(firstDay).setUTCHours(0,0,0,0))/DAY)+1):30;
+ let range=30;try{range=+sessionStorage.getItem('ixs-mrange')||30}catch(e){}
+ const speedOf=m=>{const sp=m.speed;return sp&&sp.items&&sp.wall_ms>0?sp.items/(sp.wall_ms/1000):0};
+
+ /* headline: the one thing to know */
+ const cur=G.flatMap(g=>g.models.filter(m=>m.current).map(m=>({g,m,r:speedOf(m)})));
+ const waiting=cur.filter(x=>x.m.items.pending>0),failing=cur.filter(x=>x.m.items.failed>0),measured=cur.filter(x=>x.r>0);
+ const tot=G.reduce((a,g)=>a+(g.search?.searches||0),0),opened=G.reduce((a,g)=>a+(g.search?.opened||0),0),fb=G.reduce((a,g)=>a+(g.search?.routes||[]).filter(r=>/fallback/.test(r.route)).reduce((b,r)=>b+r.searches,0),0);
+ const slow=waiting.filter(x=>x.r>0).map(x=>({...x,eta:x.m.items.pending/x.r})).sort((a,b)=>b.eta-a.eta)[0];
+ $('m-head').textContent=!G.some(g=>g.reported)?'These index versions report no model statistics yet.':
+  slow&&slow.eta>3600?`${slow.m.name} is behind: ${fmt(slow.m.items.pending)} ${slow.m.unit} wait, about ${dur(slow.eta)} of work.`:
+  waiting.length&&!measured.length?`${fmt(waiting.reduce((a,x)=>a+x.m.items.pending,0))} items wait for a model whose speed is not measured yet.`:
+  measured.length?`The models keep up. ${measured.slice().sort((a,b)=>a.r-b.r)[0].m.name} is the slow one at ${rate(measured.slice().sort((a,b)=>a.r-b.r)[0].r)} ${measured.slice().sort((a,b)=>a.r-b.r)[0].m.unit} a second.`:
+  'What each model made is known. Speed is measured from the next run on.';
+ $('m-sub').textContent=[failing.length?`${failing.map(x=>`${fmt(x.m.items.failed)} ${x.m.unit} failed in ${x.m.name}`).join(', ')}.`:'',
+  tot?`Search ran ${fmt(tot)} ${tot===1?'time':'times'} since measuring began; ${fmt(opened)} ${opened===1?'search':'searches'} had a result opened${fb?`, and ${fmt(fb)} fell back to full text because the embedder did not answer`:''}.`:'No search has been measured yet.'].filter(Boolean).join(' ');
+
+ /* ---- one strip: a model's (or search's) days on the shared axis ---- */
+ const strips=[];
+ function strip(host,rows,opt){const W=host.clientWidth||600,n=range,x0=end-(n-1)*DAY,bw=W/n,by=Object.fromEntries(rows.map(r=>[r[0],r])),any=rows.some(r=>r[0]>=key(x0)&&r[1]),H=any?(opt.h||54):22;
+  const vals=Array.from({length:n},(_,i)=>{const k=key(x0+i*DAY);return {k,v:by[k]?.[1]||0,v2:by[k]?.[2]||0}}),mx=Math.max(1,...vals.map(d=>d.v)),y=v=>v?Math.max(2,v/mx*(H-16)):0;
+  const peak=vals.reduce((a,d)=>d.v>a.v?d:a,vals[0]),pi=vals.indexOf(peak),total=vals.reduce((a,d)=>a+d.v,0);
+  const svg=d3.select(host).html('').append('svg').attr('width',W).attr('height',H).attr('role','img').attr('aria-label',`${opt.name}: ${fmt(total)} ${opt.unit} in ${n} days, most on ${dfmt(day(peak.k))} with ${fmt(peak.v)}`);
+  svg.append('line').attr('x1',0).attr('x2',W).attr('y1',H-.5).attr('y2',H-.5).attr('stroke','var(--rule2)');
+  svg.selectAll('rect.b').data(vals).join('rect').attr('class','b').attr('x',(d,i)=>i*bw+(bw>3?.5:0)).attr('width',Math.max(1,bw-(bw>3?1:0))).attr('y',d=>H-1-y(d.v)).attr('height',d=>y(d.v)).attr('fill',opt.fill||'var(--teal)').attr('opacity',opt.dim?.4:1);
+  if(opt.second)svg.selectAll('rect.o').data(vals.filter(d=>d.v2)).join('rect').attr('class','o').attr('x',d=>vals.indexOf(d)*bw+(bw>3?.5:0)).attr('width',Math.max(1,bw-(bw>3?1:0))).attr('y',d=>H-1-y(d.v2)).attr('height',d=>y(d.v2)).attr('fill','var(--teal)');
+  if(peak.v){const right=pi>n*.7;svg.append('text').attr('class','ann').attr('x',right?pi*bw-4:(pi+1)*bw+4).attr('y',Math.max(10,H-1-y(peak.v)+9)).attr('text-anchor',right?'end':'start').text(`${short(peak.v)} · ${dfmt(day(peak.k))}`)}
+  else svg.append('text').attr('x',0).attr('y',H-8).text(`nothing in these ${n} days`);
+  if(opt.axis){const ticks=d3.utcMonday.range(new Date(x0),new Date(end+DAY)).filter((_,i,a)=>i%Math.ceil(a.length/6)===0);svg.attr('height',H+16).selectAll('text.ax').data(ticks).join('text').attr('class','ax').attr('x',t=>((t-x0)/DAY+.5)*bw).attr('y',H+12).attr('text-anchor','middle').text(t=>dfmt(t));svg.selectAll('line.ax').data(ticks).join('line').attr('class','ax').attr('x1',t=>((t-x0)/DAY+.5)*bw).attr('x2',t=>((t-x0)/DAY+.5)*bw).attr('y1',H).attr('y2',H+3).attr('stroke','var(--rule2)')}
+  const cross=svg.append('line').attr('y1',0).attr('y2',H).attr('stroke','var(--ink)').attr('stroke-width',1).attr('opacity',0).attr('pointer-events','none');
+  const s={group:opt.group,name:opt.name,unit:opt.unit,vals,second:opt.second,show(i){cross.attr('x1',(i+.5)*bw).attr('x2',(i+.5)*bw).attr('opacity',i==null?0:.55)}};strips.push(s);
+  svg.append('rect').attr('width',W).attr('height',H).attr('fill','transparent').on('mousemove',e=>{const i=Math.max(0,Math.min(n-1,Math.floor(d3.pointer(e)[0]/bw)));strips.forEach(t=>t.show(i));
+    const same=strips.filter(t=>t.group===opt.group);showTip(e,`<b>${dfmt(day(vals[i].k),{weekday:'short'})}</b><br>`+same.map(t=>`${esc(t.name)}: <b>${fmt(t.vals[i].v)}</b> ${esc(t.unit)}${t.second&&t.vals[i].v?`, ${fmt(t.vals[i].v2)} opened`:''}`).join('<br>'))})
+   .on('mouseleave',()=>{strips.forEach(t=>t.show(null));hideTip()})}
+
+ /* ---- the search flow: searches -> route -> outcome ---- */
+ function flow(host,s){const W=host.clientWidth||420,rs=s.routes,H=Math.max(160,Math.min(250,70+rs.length*46)),nw=8,gap=14,T=s.searches;
+  const outs=[{id:'opened',label:'Result opened',v:s.opened,c:'var(--teal)'},{id:'kept',label:'Not opened',v:T-s.opened-s.zero,c:'var(--rule2)'},{id:'zero',label:'Found nothing',v:s.zero,c:'var(--red)'}].filter(o=>o.v>0);
+  const col=(items,x)=>{const k=(H-gap*(items.length-1))/T;let y=0;return items.map(it=>{const o={...it,x,y,h:Math.max(2,it.v*k),k};y+=o.h+gap;return o})};
+  const lw=Math.min(150,W*.36),rx=W-lw,mid=col(rs.map(r=>({id:r.route,label:RT(r.route),v:r.searches,r})),rx*.4),right=col(outs,rx);
+  const spread=items=>{let last=-99;items.forEach(it=>{it.ly=Math.max(it.y+12,last+31);last=it.ly})};spread(mid);spread(right);
+  const src={x:0,y:(H-T*mid[0].k)/2,h:T*mid[0].k};
+  const links=[];let sy=src.y;const ro=Object.fromEntries(right.map(o=>[o.id,o.y]));
+  mid.forEach(m=>{links.push({a:'src',b:m.id,route:m.id,x0:nw,x1:m.x,y0:sy,y1:m.y,h:m.h,c:'var(--rule2)'});sy+=m.v*m.k;let my=m.y;
+   [['opened',m.r.opened],['kept',m.r.searches-m.r.opened-m.r.zero],['zero',m.r.zero]].forEach(([id,v])=>{if(v>0&&ro[id]!=null){const h=v*m.k;links.push({a:m.id,b:id,route:m.id,out:id,v,x0:m.x+nw,x1:right[0].x,y0:my,y1:ro[id],h,c:outs.find(o=>o.id===id).c});my+=h;ro[id]+=v*right[0].k}})});
+  const path=l=>{const xm=(l.x0+l.x1)/2;return `M${l.x0},${l.y0}C${xm},${l.y0} ${xm},${l.y1} ${l.x1},${l.y1}L${l.x1},${l.y1+l.h}C${xm},${l.y1+l.h} ${xm},${l.y0+l.h} ${l.x0},${l.y0+l.h}Z`};
+  const svg=d3.select(host).html('').append('svg').attr('width',W).attr('height',Math.max(H,...mid.map(m=>m.ly+18),...right.map(o=>o.ly+18))+4).attr('role','img').attr('aria-label',`${fmt(T)} searches: ${rs.map(r=>`${RT(r.route)} ${fmt(r.searches)}`).join(', ')}; ${outs.map(o=>`${o.label.toLowerCase()} ${fmt(o.v)}`).join(', ')}`);
+  const gl=svg.append('g').selectAll('path').data(links).join('path').attr('d',path).attr('fill',l=>l.c).attr('opacity',l=>l.a==='src'?.45:.6).style('transition','opacity .12s');
+  svg.append('rect').attr('x',0).attr('y',src.y).attr('width',nw).attr('height',src.h).attr('fill','var(--ink)');
+  const gm=svg.append('g').selectAll('g').data(mid).join('g').attr('tabindex',0).attr('role','button').attr('aria-label',m=>`${m.label}: ${fmt(m.v)} searches`).style('cursor','pointer');
+  gm.append('rect').attr('x',m=>m.x).attr('y',m=>m.y).attr('width',nw).attr('height',m=>m.h).attr('fill','var(--ink)');
+  gm.append('text').attr('class','lab halo').attr('x',m=>m.x+nw+6).attr('y',m=>m.ly).text(m=>m.label);
+  gm.append('text').attr('class','ann halo').attr('x',m=>m.x+nw+6).attr('y',m=>m.ly+14).text(m=>`${fmt(m.v)} · ${p1(pct(m.v,T))}%`);
+  const go_=svg.append('g').selectAll('g').data(right).join('g');
+  go_.append('rect').attr('x',o=>o.x).attr('y',o=>o.y).attr('width',nw).attr('height',o=>o.h).attr('fill',o=>o.c==='var(--rule2)'?'var(--faint)':o.c);
+  go_.append('text').attr('class','lab').attr('x',o=>o.x+nw+6).attr('y',o=>o.ly).text(o=>o.label);
+  go_.append('text').attr('x',o=>o.x+nw+6).attr('y',o=>o.ly+14).text(o=>`${fmt(o.v)} · ${p1(pct(o.v,T))}%`);
+  const sel=id=>{gl.attr('opacity',l=>id==null?(l.a==='src'?.45:.6):l.route===id?.9:.12);host.parentNode.querySelectorAll('[data-route]').forEach(el=>el.classList.toggle('dimrow',id!=null&&el.dataset.route!==id))};
+  let pinned=null;gm.on('mouseenter focus',(e,m)=>sel(m.id)).on('mouseleave blur',()=>sel(pinned)).on('click keydown',(e,m)=>{if(e.type==='keydown'&&e.key!=='Enter'&&e.key!==' ')return;e.preventDefault();pinned=pinned===m.id?null:m.id;sel(pinned)});
+  gl.on('mousemove',(e,l)=>showTip(e,l.a==='src'?`<b>${fmt(mid.find(m=>m.id===l.b).v)}</b> searches answered by ${esc(RT(l.b).toLowerCase())}`:`<b>${fmt(l.v)}</b> of ${fmt(mid.find(m=>m.id===l.a).v)} ${esc(RT(l.a).toLowerCase())} searches: ${esc(outs.find(o=>o.id===l.out).label.toLowerCase())}`)).on('mouseleave',hideTip)}
+
+ /* ---- markup ---- */
+ const modelLine=(m,g,i)=>{const it=m.items,sp=m.speed,r=speedOf(m),tok=sp?sp.tokens_in+sp.tokens_out:0;
+  return `<div class="ml${m.current?'':' old'}">
+   <div class="mw"><div class="nm">${esc(m.name)}</div><div class="mut sm">${esc(m.label)}${m.provider?' · '+esc(m.provider):''}${m.indexes>1?` · ${m.indexes} indexes`:''}${m.current?'':' · earlier model'}</div>
+    <div class="bar" title="${fmt(it.done)} done, ${fmt(it.pending)} waiting, ${fmt(it.failed)} failed"><i class="d" style="width:${pct(it.done,it.total)}%"></i><i class="f" style="width:${pct(it.failed,it.total)}%"></i><i class="p" style="width:${pct(it.pending,it.total)}%"></i></div>
+    <div class="sm"><span class="num">${fmt(it.done)}</span><span class="mut"> of ${fmt(it.total)} ${esc(m.unit)}</span>${it.pending?` · ${fmt(it.pending)} waiting`:''}${it.failed?` · <span class="red">${fmt(it.failed)} failed</span>`:''}</div>
+    ${m.reasons.length?`<div class="mut sm">Failed because: ${m.reasons.map(([w,c])=>`${esc(w)} ${fmt(c)}`).join(', ')}</div>`:''}</div>
+   <div class="mc" data-strip="${g.kind}:${i}"></div>
+   <div class="ms">${r?`<div class="big num">${rate(r)}<small> ${esc(m.unit)}/s</small></div><div class="sm mut">${secs(sp.ms/sp.items/1000)} each${tok?` · ${fmt(Math.round(tok/(sp.ms/1000)))} tokens/s`:''}</div><div class="sm mut">${tok?`${fmt(Math.round(sp.tokens_in/sp.items))} tokens in${sp.tokens_out?`, ${fmt(Math.round(sp.tokens_out/sp.items))} out`:''} per ${esc(one(m.unit))}`:`${fmt(Math.round(sp.chars_in/sp.items))} characters per ${esc(one(m.unit))}`}</div>${it.pending?`<div class="sm">backlog clears in about <b>${dur(it.pending/r)}</b></div>`:''}<div class="sm mut">measured over ${fmt(sp.items)} ${esc(m.unit)}${sp.failed?`, <span class="red">${p1(pct(sp.failed,sp.items))}% failed</span>`:''}</div>`
+    :`<div class="sm mut">${m.current?'Speed not measured yet: it is taken from the next run on.':'No longer runs.'}</div>`}</div></div>`};
+ const searchSide=(g)=>{const s=g.search;if(!s||!s.searches)return `<div class="wait"><b>No search measured yet.</b> From the first search on, this shows which layer answered, how long it took and whether a result was opened.</div>`;
+  const mx=Math.max(...s.routes.map(r=>r.ms_p95),s.embed_p95||0,1),X=v=>Math.max(0,Math.min(100,v/mx*100));
+  const lat=(label,p50,p95,route,note)=>`<div class="lat" ${route?`data-route="${esc(route)}"`:''}><span>${esc(label)}</span><span class="track" title="typical ${ms(p50)}, 95% under ${ms(p95)}"><i class="rg" style="left:${X(p50)}%;width:${Math.max(.5,X(p95)-X(p50))}%"></i><i class="dot" style="left:${X(p50)}%"></i><i class="tick" style="left:${X(p95)}%"></i></span><span class="num">${ms(p50)}<span class="mut"> · ${ms(p95)}</span></span></div>`;
+  return `<div class="flow" data-flow="${g.kind}"></div>
+   <p class="mut sm" style="margin:14px 0 6px">Time to answer: the dot is the typical search, the tick the slowest 5%.${s.indexes>1?' Added up over indexes: the tick is the worst index.':''}</p>
+   <div class="lats">${s.routes.map(r=>lat(RT(r.route),r.ms_p50,r.ms_p95,r.route)).join('')}${s.query_embeds?lat('↳ embedding the query',s.embed_p50,s.embed_p95,''):''}</div>
+   ${s.legs.length?`<p class="sm" style="margin-top:14px"><span class="mut">When both layers ran, results were found by </span>${s.legs.map(l=>`${esc(LEG(l.leg))}${l.leg.includes('+')?'':' alone'} <b>${fmt(l.results)}</b><span class="mut"> (${fmt(l.opened)} opened)</span>`).join(', ')}.</p>`:''}
+   <p class="mut sm" style="margin-top:10px">"Opened" counts results opened through the index within 30 minutes, so it is a lower bound. Measured since ${dfmt(new Date(s.since))}.</p>`};
+ const tableOf=g=>`<details class="tv"><summary>The same as a table</summary><div class="scroll"><table class="mt"><thead><tr><th>Model</th><th>Stage</th><th>Done</th><th>Waiting</th><th>Failed</th><th>Speed</th><th>Model time each</th><th>Tokens/s</th><th>Tokens in / out each</th></tr></thead><tbody>${g.models.map(m=>{const sp=m.speed,r=speedOf(m),tok=sp?sp.tokens_in+sp.tokens_out:0;return `<tr><td>${esc(m.name)}${m.current?'':' (earlier)'}</td><td>${esc(m.label)}</td><td>${fmt(m.items.done)}</td><td>${fmt(m.items.pending)}</td><td>${fmt(m.items.failed)}</td><td>${r?rate(r)+' '+esc(m.unit)+'/s':'–'}</td><td>${r?secs(sp.ms/sp.items/1000):'–'}</td><td>${tok?fmt(Math.round(tok/(sp.ms/1000))):'–'}</td><td>${tok?`${fmt(Math.round(sp.tokens_in/sp.items))} / ${fmt(Math.round(sp.tokens_out/sp.items))}`:'–'}</td></tr>`}).join('')}</tbody></table></div>
+   ${g.search&&g.search.searches?`<div class="scroll"><table class="mt" style="margin-top:10px"><thead><tr><th>Answered by</th><th>Searches</th><th>Typical time</th><th>95% under</th><th>Found nothing</th><th>Result opened</th></tr></thead><tbody>${g.search.routes.map(r=>`<tr><td>${esc(RT(r.route))}</td><td>${fmt(r.searches)}</td><td>${ms(r.ms_p50)}</td><td>${ms(r.ms_p95)}</td><td>${fmt(r.zero)}</td><td>${fmt(r.opened)}</td></tr>`).join('')}</tbody></table></div>`:''}</details>`;
+ $('m-body').innerHTML=`<div class="mctl"><span class="mut sm">Made per day. Each row has its own height scale; hover a day to read every row.</span><div class="seg" role="group" aria-label="Days shown">${[[30,'30 days'],[90,'90 days'],[allDays,'All']].filter(([n],i,a)=>i===0||n>a[i-1][0]).map(([n,l])=>`<button data-range="${n}" aria-pressed="${n===range}">${l}</button>`).join('')}</div></div>`+
+  G.map(g=>`<div class="mk"><div class="secthead"><h2>${NAME[g.kind]}</h2><span class="mut">${PLUG[g.kind]}${g.indexes>1?` · ${g.indexes} indexes added up`:''}</span></div>
+  ${!g.reported?`<div class="wait"><b>This ${PLUG[g.kind]} version reports no model statistics.</b> Update the plugin to see them here.</div>`:
+  `<div class="line"><div class="lm">${g.models.length?g.models.map((m,i)=>modelLine(m,g,i)).join(''):`<div class="wait"><b>No model has run on this index.</b></div>`}
+    ${g.search&&g.search.searches?`<div class="ml use"><div class="mw"><div class="nm">Searches</div><div class="mut sm">What the index was asked · the teal part had a result opened</div></div><div class="mc" data-strip="${g.kind}:s"></div><div class="ms"><div class="big num">${fmt(g.search.searches)}</div><div class="sm mut">${p1(pct(g.search.opened,g.search.searches))}% had a result opened · ${p1(pct(g.search.zero,g.search.searches))}% found nothing</div></div></div>`:''}
+    ${tableOf(g)}</div>
+   <div class="ls"><div class="secthead"><h3>What search did with it</h3></div>${searchSide(g)}</div></div>`}</div>`).join('');
+ $('m-body').querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{range=+b.dataset.range;try{sessionStorage.setItem('ixs-mrange',range)}catch(e){}$('m-body').querySelectorAll('[data-range]').forEach(x=>x.setAttribute('aria-pressed',x===b));drawModels()});
+ if(![30,90,allDays].includes(range))range=30;
+ drawModels=()=>{strips.length=0;$('m-body').querySelectorAll('[data-strip]').forEach(el=>{const [kind,i]=el.dataset.strip.split(':'),g=G.find(x=>x.kind===kind);
+   const lastRow=g.search&&g.search.searches?'s':String(g.models.length-1);
+   if(i==='s')strip(el,g.search.by_day,{group:kind,name:'Searches',unit:'searches',fill:'var(--faint)',second:true,h:40,axis:true});
+   else{const m=g.models[+i];strip(el,m.days,{group:kind,name:m.name+(m.current?'':' (earlier)'),unit:m.unit,dim:!m.current,axis:i===lastRow})}});
+  $('m-body').querySelectorAll('[data-flow]').forEach(el=>flow(el,G.find(x=>x.kind===el.dataset.flow).search))};
+}
+
 /* ---------- routing, keys, resize ---------- */
-const all=['overview','sessions','code','specs','console'];const views=all.filter(v=>v==='overview'||v==='console'||D.have[v]);all.forEach(v=>{if(!views.includes(v))$('t-'+v).hidden=true});views.forEach((v,i)=>{const k=$('t-'+v).querySelector('kbd');if(k)k.textContent=i+1});const drawn={};
+const all=['overview','sessions','code','specs','models','console'];const views=all.filter(v=>v==='overview'||v==='console'||D.have[v]);all.forEach(v=>{if(!views.includes(v))$('t-'+v).hidden=true});views.forEach((v,i)=>{const k=$('t-'+v).querySelector('kbd');if(k)k.textContent=i+1});const drawn={};
 function go(v,push=true){if(!views.includes(v))v='overview';views.forEach(x=>{$(x).hidden=x!==v;$('t-'+x).setAttribute('aria-selected',x===v);$('t-'+x).tabIndex=x===v?0:-1});
  if(push&&location.hash.slice(1)!==v)history.replaceState(null,'','#'+v);try{localStorage.setItem('ixs-view',v)}catch(e){}
- if(!drawn[v]){drawn[v]=1;if(v==='overview'&&S.days.length)drawMulti();if(v==='sessions'&&S.days.length){drawCal();drawTM();drawRhythm()}if(v==='code'){drawRepos();drawDetail();drawMap()}}window.scrollTo({top:0})}
+ if(!drawn[v]){drawn[v]=1;if(v==='overview'&&S.days.length)drawMulti();if(v==='sessions'&&S.days.length){drawCal();drawTM();drawRhythm()}if(v==='code'){drawRepos();drawDetail();drawMap()}if(v==='models')drawModels()}window.scrollTo({top:0})}
 $('tabs').querySelectorAll('button').forEach((b,i)=>{b.onclick=()=>go(b.dataset.v);b.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const vi=views.indexOf(b.dataset.v),n=views[(vi+(e.key==='ArrowRight'?1:views.length-1))%views.length];go(n);$('t-'+n).focus()}}});
 addEventListener('keydown',e=>{if(e.target.closest('input,textarea')||e.metaKey||e.ctrlKey||e.altKey)return;const n=+e.key;if(n>=1&&n<=views.length)go(views[n-1])});
 addEventListener('hashchange',()=>go(location.hash.slice(1),false));
 let saved=null;try{saved=localStorage.getItem('ixs-view')}catch(e){}
 go(location.hash.slice(1)||saved||'overview',false);
-let rt;const ro=new ResizeObserver(()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('overview').hidden){if(S.days.length)drawMulti()}else drawn.overview=0;if(!$('sessions').hidden){if(S.days.length){drawCal();drawTM();drawRhythm()}}else drawn.sessions=0;if(!$('code').hidden)drawMap();else drawn.code=0},150)});ro.observe(document.body);
+let rt;const ro=new ResizeObserver(()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('overview').hidden){if(S.days.length)drawMulti()}else drawn.overview=0;if(!$('sessions').hidden){if(S.days.length){drawCal();drawTM();drawRhythm()}}else drawn.sessions=0;if(!$('code').hidden)drawMap();else drawn.code=0;if(!$('models').hidden)drawModels();else drawn.models=0},150)});ro.observe(document.body);
 }
 </script>
 </body>

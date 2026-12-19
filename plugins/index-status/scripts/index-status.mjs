@@ -288,6 +288,81 @@ function attention(plugins, indexes) {
   return out.sort((a, b) => (SEV[a.severity] ?? 3) - (SEV[b.severity] ?? 3))
 }
 
+// ---- models and search -------------------------------------------------------------------------------------------
+
+// Each index may report `models` (what each model made and, once measured, how fast it ran) and `search` (which
+// route answered and whether results were opened). An index kind with several indexes (one per repository) is
+// added up here by stage and model.
+const PROVIDERS = ['ollama', 'openai', 'anthropic', 'bedrock', 'lmstudio']
+function modelName(fp) {
+  if (!fp) return { provider: '', name: 'unknown model' }
+  if (fp.includes('|')) { const p = fp.split('|'); return { provider: p[0], name: p[1] || fp } }
+  const i = fp.indexOf(':')
+  if (i > 0 && PROVIDERS.includes(fp.slice(0, i))) return { provider: fp.slice(0, i), name: fp.slice(i + 1) }
+  return { provider: '', name: fp }
+}
+const addDays = (into, rows, width) => { for (const r of rows || []) { const d = (into[r[0]] ||= Array(width).fill(0)); for (let i = 0; i < width; i++) d[i] += Number(r[i + 1]) || 0 } }
+const daysOut = into => Object.keys(into).sort().slice(-90).map(k => [k, ...into[k]])
+const minStr = (a, b) => (!a ? b : !b ? a : a < b ? a : b)
+const maxStr = (a, b) => (!a ? b : !b ? a : a > b ? a : b)
+
+function modelsOf(b) {
+  const out = []
+  for (const kind of ['sessions', 'code', 'specs']) {
+    const ixs = b.indexes.filter(i => i.kind === kind)
+    if (!ixs.length) continue
+    const rows = new Map()
+    let search = null
+    const routes = new Map(), legs = new Map(), sdays = {}
+    for (const ix of ixs) {
+      for (const m of ix.models || []) {
+        const key = `${m.stage}|${m.model}`
+        let r = rows.get(key)
+        if (!r) rows.set(key, r = { stage: m.stage, label: m.label || m.stage, model: m.model, ...modelName(m.model), current: false, unit: m.unit || 'items', indexes: 0, items: { total: 0, done: 0, pending: 0, failed: 0 }, reasons: new Map(), days: {}, speed: null, sdays: {} })
+        r.indexes++
+        r.current ||= !!m.current
+        for (const k of ['total', 'done', 'pending', 'failed']) r.items[k] += m.items?.[k] || 0
+        for (const [why, n] of m.failure_reasons || []) r.reasons.set(why, (r.reasons.get(why) || 0) + n)
+        addDays(r.days, m.by_day, 1)
+        if (m.speed) {
+          const sp = (r.speed ||= { since: '', last: '', calls: 0, items: 0, failed: 0, chars_in: 0, chars_out: 0, tokens_in: 0, tokens_out: 0, ms: 0, wall_ms: 0 })
+          for (const k of ['calls', 'items', 'failed', 'chars_in', 'chars_out', 'tokens_in', 'tokens_out', 'ms', 'wall_ms']) sp[k] += m.speed[k] || 0
+          sp.since = minStr(sp.since, m.speed.since); sp.last = maxStr(sp.last, m.speed.last)
+          addDays(r.sdays, m.speed.by_day, 3)
+        }
+      }
+      const s = ix.search
+      if (s) {
+        search ||= { since: '', last: '', searches: 0, zero: 0, opened: 0, opens: 0, query_embeds: 0, embed_p50: 0, embed_p95: 0, indexes: 0 }
+        search.indexes++
+        for (const k of ['searches', 'zero', 'opened', 'opens']) search[k] += s[k] || 0
+        search.since = minStr(search.since, s.since); search.last = maxStr(search.last, s.last)
+        // Percentiles of several indexes cannot be merged exactly: the median is weighted by count, the 95th is the worst.
+        const n = s.query_embeds || 0
+        if (n) { search.embed_p50 = (search.embed_p50 * search.query_embeds + s.query_embed_ms_p50 * n) / (search.query_embeds + n); search.embed_p95 = Math.max(search.embed_p95, s.query_embed_ms_p95 || 0); search.query_embeds += n }
+        for (const r of s.routes || []) {
+          const t = routes.get(r.route) || routes.set(r.route, { route: r.route, searches: 0, zero: 0, opened: 0, ms_p50: 0, ms_p95: 0 }).get(r.route)
+          if (r.searches) t.ms_p50 = (t.ms_p50 * t.searches + r.ms_p50 * r.searches) / (t.searches + r.searches)
+          t.ms_p95 = Math.max(t.ms_p95, r.ms_p95 || 0)
+          t.searches += r.searches || 0; t.zero += r.zero || 0; t.opened += r.opened || 0
+        }
+        for (const l of s.legs || []) { const t = legs.get(l.leg) || legs.set(l.leg, { leg: l.leg, results: 0, opened: 0 }).get(l.leg); t.results += l.results || 0; t.opened += l.opened || 0 }
+        addDays(sdays, s.by_day, 2)
+      }
+    }
+    if (search) Object.assign(search, { routes: [...routes.values()].sort((a, c) => c.searches - a.searches), legs: [...legs.values()].sort((a, c) => c.results - a.results), by_day: daysOut(sdays), embed_p50: Math.round(search.embed_p50) })
+    const order = { embed: 0, summarize: 1 }
+    const models = [...rows.values()].map(r => ({ ...r, reasons: [...r.reasons].sort((a, c) => c[1] - a[1]).slice(0, 6), days: daysOut(r.days), sdays: daysOut(r.sdays) }))
+      .sort((a, c) => (order[a.stage] ?? 2) - (order[c.stage] ?? 2) || Number(c.current) - Number(a.current) || c.items.done - a.items.done)
+    out.push({ kind, indexes: ixs.length, reported: ixs.some(i => Array.isArray(i.models)), models, search })
+  }
+  return out
+}
+
+// items a second of clock time, and the model's own seconds per item
+const rateOf = sp => (sp && sp.wall_ms > 0 && sp.items ? sp.items / (sp.wall_ms / 1000) : 0)
+const num3 = x => (x >= 100 ? Math.round(x).toLocaleString('en-US') : x >= 10 ? x.toFixed(1) : x.toFixed(2))
+
 // ---- console summary --------------------------------------------------------------------------------------------
 
 const fmt = n => (n == null ? '–' : Number(n).toLocaleString('en-US'))
@@ -342,6 +417,20 @@ function renderText(b, opts = {}) {
     else if (p.state === 'error') L.push(`✕ ${p.name}  ${p.message}`)
   }
   if (b.plugins.some(p => ['missing', 'idle', 'old', 'error'].includes(p.state))) L.push('')
+  const groups = modelsOf(b).filter(g => g.models.length || g.search)
+  if (groups.length) {
+    L.push('MODELS')
+    for (const g of groups) {
+      for (const m of g.models.filter(m => m.current || m.speed)) {
+        const sp = m.speed, tok = sp ? sp.tokens_in + sp.tokens_out : 0
+        L.push(`    ${pad(g.kind, 9)}${pad(m.label, 18)} ${pad(m.name, 22)} ${fmt(m.items.done)} of ${fmt(m.items.total)} ${m.unit}${m.items.failed ? `, ${fmt(m.items.failed)} failed` : ''}` +
+          (sp && sp.items ? ` · ${num3(rateOf(sp))} ${m.unit}/s · ${num3(sp.ms / sp.items / 1000)} s each${tok ? ` · ${fmt(Math.round(tok / (sp.ms / 1000)))} tokens/s` : ''}` : ' · speed not measured yet'))
+      }
+      const s = g.search
+      if (s && s.searches) L.push(`    ${pad(g.kind, 9)}${pad('Search', 18)} ${fmt(s.searches)} searches: ${s.routes.map(r => `${r.route} ${p1(pct(r.searches, s.searches))}%`).join(', ')} · ${p1(pct(s.zero, s.searches))}% found nothing · ${p1(pct(s.opened, s.searches))}% had a result opened`)
+    }
+    L.push('')
+  }
   if (b.attention.length) {
     const max = opts.all ? b.attention.length : 10
     L.push('NEEDS ATTENTION')
@@ -365,7 +454,7 @@ const shortProject = proj => {
 
 // Reshapes the collected envelopes into what the page draws.
 function toPage(b) {
-  const D = { taken: b.taken, host: b.host, have: { sessions: false, code: false, specs: false }, plugins: b.plugins.map(p => ({ name: p.name, state: p.state, version: p.version, path_version: p.path_version, message: p.message })), indexes: b.indexes.map(ix => ({ ...ix, map: undefined, detail: undefined })), attention: b.attention }
+  const D = { taken: b.taken, host: b.host, have: { sessions: false, code: false, specs: false }, plugins: b.plugins.map(p => ({ name: p.name, state: p.state, version: p.version, path_version: p.path_version, message: p.message })), indexes: b.indexes.map(ix => ({ ...ix, map: undefined, detail: undefined, models: undefined, search: undefined })), attention: b.attention }
   const sess = b.indexes.find(i => i.kind === 'sessions')
   if (sess) {
     D.have.sessions = true
@@ -408,6 +497,8 @@ function toPage(b) {
   }
   const specs = b.indexes.filter(i => i.kind === 'specs')
   if (specs.length) D.have.specs = true
+  D.m = modelsOf(b)
+  D.have.models = D.m.some(g => g.models.length || g.search)
   D.versions = b.plugins.filter(p => p.state === 'ok').map(p => `${p.name} ${p.version}`)
   D.console = renderText(b, { all: true })
   return D

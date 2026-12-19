@@ -18,6 +18,7 @@ node "<plugin-root>/scripts/index-status.mjs" stop              # stops that ser
 - code-index and specs-index keep one index per repository: the current folder is checked by default. `--root DIR` adds a repository; `--scan DIR` adds every folder directly under DIR that has an index (also `INDEX_STATUS_SCAN`).
 - `--only session-index,code-index` limits the plugins asked.
 - A plugin that is missing or too old to have `status` is listed as such, with the command to install or update it.
+- The MODELS block (and the dashboard's Models tab) gives, per model, what it made, its measured speed and tokens, and for search the share of each route, empty results and opened results. "speed not measured yet" means no embed or summarize run happened since the index plugin began measuring; "had a result opened" counts only results opened through the index, so it is a lower bound.
 - Report the NEEDS ATTENTION list in order, each with its command. Do not run a fix unless the user asks.
 - The `--html` page is one self-contained file and makes no network request.
 - `serve` starts a small local server (127.0.0.1 only, no dependencies) and prints its URL; a second `serve` reuses the running one. While the page is open and visible it re-reads the indexes every 30 s (`--interval`) and reloads only when something changed, keeping the tab, scroll position and selected repository. A failed read or a stopped server shows in red in the page header. Log: `index-status-<port>.log` in the temp folder.

@@ -206,3 +206,44 @@ test('the static --html page stays offline', t => {
   const html = fs.readFileSync(out, 'utf8')
   assert.ok(!html.includes('connect-src') && !html.includes('const LIVE='))
 })
+
+// ---- models and search ------------------------------------------------------------------------------------------
+
+const speed = (stage, model, items, ms, tin, tout) => ({ stage, model, since: '2026-12-18T10:00:00Z', last: '2026-12-18T11:00:00Z', calls: items, items, failed: 0, chars_in: items * 400, chars_out: 0, tokens_in: tin, tokens_out: tout, ms, wall_ms: ms, by_day: [['2026-12-18', items, ms, ms]] })
+const codeRepo = (id, done, sp) => ({
+  id, kind: 'code', path: `/r/${id}`, state: 'ok', stages: [stage('files', 'Source files', 1, 1), stage('embedded', 'Embedded', done, done)], counts: {}, attention: [],
+  models: [{ stage: 'embed', label: 'Embedding', model: 'ollama|embeddinggemma|768|x|v1', current: true, unit: 'chunks', items: { total: done, done, pending: 0, failed: 0 }, by_day: [['2026-12-18', done]], speed: sp }],
+  search: { since: '2026-12-18T10:00:00Z', last: '2026-12-18T12:00:00Z', searches: 4, zero: 1, opened: 2, opens: 3, query_embeds: 2, query_embed_ms_p50: 100, query_embed_ms_p95: 300,
+    routes: [{ route: 'vector', searches: 3, zero: 0, opened: 2, ms_p50: 200, ms_p95: 900 }, { route: 'fts', searches: 1, zero: 1, opened: 0, ms_p50: 20, ms_p95: 20 }], legs: [{ leg: 'fts+vector', results: 5, opened: 1 }], by_day: [['2026-12-18', 4, 2]] },
+})
+
+test('models of several indexes are added up by stage and model, in the console and in the page', t => {
+  const env = envelope('code-index', [codeRepo('a', 100, speed('embed', 'ollama|embeddinggemma|768|x|v1', 100, 10000, 8000, 0)), codeRepo('b', 300, null)])
+  const { dir, args } = setup(t, [['code-index', env]])
+  for (const r of ['a', 'b']) fs.mkdirSync(path.join(dir, r, '.index'), { recursive: true })
+  const roots = ['--only', 'code-index', '--root', path.join(dir, 'a'), '--root', path.join(dir, 'b')]
+  const text = run([...args, ...roots], dir)
+  assert.equal(text.status, 0, text.stderr)
+  assert.match(text.stdout, /MODELS/)
+  assert.match(text.stdout, /Embedding\s+embeddinggemma\s+400 of 400 chunks · 10\.0 chunks\/s · 0\.10 s each · 800 tokens\/s/)
+  assert.match(text.stdout, /Search\s+8 searches: vector 75\.0%, fts 25\.0% · 25\.0% found nothing · 50\.0% had a result opened/)
+  const out = path.join(dir, 'page.html')
+  assert.equal(run([...args, ...roots, '--html', '--out', out], dir).status, 0)
+  const D = JSON.parse(fs.readFileSync(out, 'utf8').match(/const D=(\{.*\});\n/)[1])
+  assert.equal(D.have.models, true)
+  const g = D.m.find(x => x.kind === 'code')
+  assert.equal(g.indexes, 2)
+  assert.deepEqual(g.models.map(m => [m.name, m.provider, m.indexes, m.items.done, m.speed.items]), [['embeddinggemma', 'ollama', 2, 400, 100]])
+  assert.deepEqual([g.search.searches, g.search.opened, g.search.routes[0].route, g.search.routes[0].ms_p95, g.search.legs[0].results], [8, 4, 'vector', 900, 10])
+})
+
+test('an index that reports no models leaves the console and the Models tab out', t => {
+  const { dir, args } = setup(t, [['session-index', sessions]])
+  const text = run([...args, '--only', 'session-index'], dir)
+  assert.ok(!text.stdout.includes('MODELS'))
+  const out = path.join(dir, 'page.html')
+  assert.equal(run([...args, '--only', 'session-index', '--html', '--out', out], dir).status, 0)
+  const D = JSON.parse(fs.readFileSync(out, 'utf8').match(/const D=(\{.*\});\n/)[1])
+  assert.equal(D.have.models, false)
+  assert.equal(D.m[0].reported, false)
+})
