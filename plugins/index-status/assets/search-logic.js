@@ -177,7 +177,7 @@ function optionsSummary(o) {
 }
 // The keys the help overlay lists: [keys, what].
 const SHORTCUTS = [
-  ['g o  g c  g s', 'go to Observe, Control, Search'],
+  ['g o, g c, g s', 'go to Observe, Control, Search'],
   ['1 to 7', 'switch the view (Plan, Results, Fusion, Distribution, Compare, Map, Cosine)'],
   ['/', 'jump to the query box'],
   ['Cmd or Ctrl + Enter', 'run the query, from anywhere'],

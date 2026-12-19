@@ -92,7 +92,7 @@ const IXLab = window.IXLab = {
   state, colors, model, fetchVectors,
   register(def) {
     if (!def || !def.id || regs.has(def.id)) return
-    const el = h('div', { class: 'lab-view', 'data-view': def.id, role: 'tabpanel', 'aria-label': def.label || def.id })
+    const el = h('div', { class: 'lab-view', id: 'vwpanel-' + def.id, 'data-view': def.id, role: 'tabpanel', 'aria-labelledby': 'vwtab-' + def.id })
     regs.set(def.id, { def, el, inst: null, mounted: false, order: def.order ?? 100 })
     if (built) { buildSwitch(); layout() }
   },
@@ -440,9 +440,9 @@ function buildFilters() {
 const orderedRegs = () => [...regs.values()].sort((a, b) => a.order - b.order)
 function buildSwitch() {
   const list = orderedRegs()
-  sw.replaceChildren(h('div', { class: 'lab-row', role: 'tablist', 'aria-label': 'Views' }, ...list.map((r, i) => h('button', { role: 'tab', 'data-fid': 'vw-' + r.def.id, 'aria-selected': String(activeView === r.def.id), tabindex: activeView === r.def.id ? 0 : -1, onclick: () => showView(r.def.id), onkeydown: e => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-    e.preventDefault(); const n = list[(i + (e.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length]; showView(n.def.id); $(`[data-fid="vw-${n.def.id}"]`, sw)?.focus()
+  sw.replaceChildren(h('div', { class: 'lab-row', role: 'tablist', 'aria-label': 'Search views' }, ...list.map((r, i) => h('button', { type: 'button', role: 'tab', id: 'vwtab-' + r.def.id, 'data-fid': 'vw-' + r.def.id, 'aria-selected': String(activeView === r.def.id), 'aria-controls': activeView === r.def.id ? 'vwpanel-' + r.def.id : null, tabindex: activeView === r.def.id ? 0 : -1, onclick: () => showView(r.def.id), onkeydown: e => {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return
+    e.preventDefault(); const n = e.key === 'Home' ? list[0] : e.key === 'End' ? list[list.length - 1] : list[(i + (e.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length]; showView(n.def.id); $(`[data-fid="vw-${n.def.id}"]`, sw)?.focus()
   } }, h('kbd', {}, String(i + 1)), r.def.label || r.def.id))))
   const centre = () => { const row = $('.lab-row', sw), cur = row && $('[aria-selected=true]', row); if (cur && row.scrollWidth > row.clientWidth) row.scrollLeft = Math.max(0, cur.offsetLeft - (row.clientWidth - cur.offsetWidth) / 2) }
   centre(); requestAnimationFrame(centre)
@@ -548,7 +548,7 @@ function renderInspector() {
     const ex = m.explain
     out.push(h('h4', {}, 'This run'),
       h('dl', {}, h('dt', {}, 'route'), h('dd', {}, ex.route || ''), h('dt', {}, 'why'), h('dd', {}, ex.reason || ''), h('dt', {}, 'total'), h('dd', {}, ms1(ex.total_ms)),
-        ...(ex.embed ? [h('dt', {}, 'embedder'), h('dd', {}, `${ex.embed.model || ''}${ex.embed.ok === false ? ' · failed' : ' · ' + ms1(ex.embed.ms)}`)] : []),
+        ...(ex.embed ? [h('dt', {}, 'embedder'), h('dd', {}, ex.embed.ok === false ? `${ex.embed.model ? ex.embed.model + ' · ' : ''}did not answer` : `${ex.embed.model || 'embedder'} · ${ms1(ex.embed.ms)}`)] : []),
         h('dt', {}, 'candidates'), h('dd', {}, `${(ex.candidates || []).length} before the cut to ${m.hits.length}`)))
     if (state.argv) {
       const cp = h('button', { type: 'button', class: 'tb', style: 'margin:0', onclick: async () => { const ok = await copyText(state.argv); cp.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { cp.textContent = 'Copy' }, 1600) } }, 'Copy')

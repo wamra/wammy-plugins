@@ -242,6 +242,7 @@ const CSS = `
 @media(pointer:coarse){.lm-bar button{min-height:44px}.lm-bar{gap:0 12px}}
 .lm-bar .sp{flex:1}
 .lm-hint{font-size:12.5px;color:var(--mut)}
+@container lv (max-width:600px){.lm-hint{display:none}}
 .lm-main{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:0 22px;align-items:start}
 .lm-stage{position:relative;height:clamp(300px,58vh,640px);border:1px solid var(--rule);background:var(--bg);overflow:hidden;touch-action:none;cursor:grab}
 .lm-stage canvas{position:absolute;left:0;top:0;display:block}
