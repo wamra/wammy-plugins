@@ -394,11 +394,12 @@ function backlogLines(ix) {
   const L = []
   const e = stage(ix, 'embedded'), s = stage(ix, 'summarized')
   const em = (ix.models || []).find(m => m.stage === 'embed' && m.current)
-  const r = rateOf(em?.speed)
+  const r0 = rateOf(em?.speed), r = Number.isFinite(r0) && r0 > 0 ? r0 : 0
+  const sing = (n, u) => `${fmt(n)} ${n === 1 ? u.replace(/s$/, '') : u}`
   if (e && (e.pending || e.failed)) {
     const unit = e.unit || 'chunks'
     const parts = []
-    if (e.pending) parts.push(`${fmt(e.pending)} ${unit} waiting`, r ? `${num3(r)} ${unit}/s, about ${dur(e.pending / r)} to clear` : 'rate unknown')
+    if (e.pending) parts.push(`${sing(e.pending, unit)} waiting`, r ? `${num3(r)} ${unit}/s, ${e.pending / r >= 60 ? `about ${dur(e.pending / r)}` : 'under a minute'} to clear` : 'rate unknown')
     if (e.failed) parts.push(`${fmt(e.failed)} failed`)
     L.push(`embed backlog: ${parts.join(' · ')}`)
   }
@@ -406,7 +407,9 @@ function backlogLines(ix) {
     const m = /^The last embed run \((.*?)\) said: ([\s\S]*)$/.exec(a.text || '')
     if (m) { L.push(`last embed run failed (${m[1]}): ${m[2]}`); break }
   }
-  if (s && s.pending) L.push(`summarize backlog: ${fmt(s.pending)} ${s.unit || 'items'} waiting · lower priority, waits for embedding`)
+  const sumOff = (ix.checks || []).find(c => c.name === 'summaries' && /^off/.test(c.detail || ''))
+  if (sumOff) L.push(`summaries: ${sumOff.detail}`)
+  else if (s && s.pending) L.push(`summarize backlog: ${sing(s.pending, s.unit || 'items')} waiting · lower priority, waits for embedding`)
   const note = /summarize (?:skipped|paused)[\s\S]*/.exec(ix.last_run?.summary || '')
   if (note) L.push(`last run: ${note[0]}`)
   return L

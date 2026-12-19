@@ -290,15 +290,15 @@ test('capacity: a failed embed run is shown next to the embed backlog', t => {
 })
 
 test('capacity: the ETA is computed from the measured rate', t => {
-  // 100 chunks in 20 s of clock time = 5 chunks/s; 100 waiting = 20 s
-  const { dir, args } = setup(t, [['session-index', capDoc({ sp: speed('embed', 'ollama|m|768|x|v1', 100, 20000, 0, 0) })]])
+  // 100 chunks in 100 s of clock time = 1 chunk/s; 100 waiting = 100 s, about 2 min
+  const { dir, args } = setup(t, [['session-index', capDoc({ sp: speed('embed', 'ollama|m|768|x|v1', 100, 100000, 0, 0) })]])
   const a = [...args, '--only', 'session-index']
   const r = run(a, dir)
-  assert.match(r.stdout, /embed backlog: 100 chunks waiting · 5\.00 chunks\/s, about 20 s to clear/)
+  assert.match(r.stdout, /embed backlog: 100 chunks waiting · 1\.00 chunks\/s, about 2 min to clear/)
   assert.match(r.stdout, /summarize backlog: 10 items waiting · lower priority, waits for embedding/)
   const out = path.join(dir, 'page.html')
   assert.equal(run([...a, '--html', '--out', out], dir).status, 0)
-  assert.ok(pageData(out).s.backlog.some(l => /about 20 s to clear/.test(l)))
+  assert.ok(pageData(out).s.backlog.some(l => /about 2 min to clear/.test(l)))
 })
 
 test('capacity: no measured rate gives no ETA, and code-index shows the preset and the skipped summarize', t => {
@@ -314,4 +314,27 @@ test('capacity: no measured rate gives no ETA, and code-index shows the preset a
   assert.match(r.stdout, /embed backlog: 40 chunks waiting · rate unknown/)
   assert.ok(!/about .* to clear/.test(r.stdout))
   assert.match(r.stdout, /last run: summarize skipped: 40 chunks are waiting to be embedded; embedding comes first/)
+})
+
+test('capacity: tiny or zero rates are unknown, short ETAs say under a minute, 1 is singular', t => {
+  const mk = sp => { const d = capDoc({ sp, pending: 1 }); d.indexes[0].stages[1].pending = 1; return d }
+  let c = setup(t, [['session-index', mk(speed('embed', 'ollama|m|768|x|v1', 100, 1283, 0, 0))]])
+  let r = run([...c.args, '--only', 'session-index'], c.dir)
+  assert.match(r.stdout, /embed backlog: 1 chunk waiting · 77\.9 chunks\/s, under a minute to clear/)
+  assert.match(r.stdout, /summarize backlog: 1 item waiting/)
+  c = setup(t, [['session-index', capDoc({ sp: { ...speed('embed', 'ollama|m|768|x|v1', 0, 0, 0, 0) } })]])
+  r = run([...c.args, '--only', 'session-index'], c.dir)
+  assert.match(r.stdout, /100 chunks waiting · rate unknown/)
+})
+
+test('capacity: summaries switched off replace the summarize backlog; absent check keeps it', t => {
+  const off = capDoc(); off.indexes[0].checks.push({ name: 'summaries', status: 'info', detail: 'off (preset lite)' })
+  let c = setup(t, [['session-index', off]])
+  let r = run([...c.args, '--only', 'session-index'], c.dir)
+  assert.match(r.stdout, /summaries: off \(preset lite\)/)
+  assert.ok(!/summarize backlog/.test(r.stdout))
+  const on = capDoc(); on.indexes[0].checks.push({ name: 'summaries', status: 'info', detail: 'on' })
+  c = setup(t, [['session-index', on]])
+  r = run([...c.args, '--only', 'session-index'], c.dir)
+  assert.match(r.stdout, /summarize backlog: 10 items waiting/)
 })
