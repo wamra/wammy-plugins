@@ -194,8 +194,8 @@ const ctl = h('main', { class: 'band', id: 'ctl', hidden: true },
     h('div', { id: 'p-switch', role: 'tabpanel', 'aria-labelledby': 's-switch' }),
     h('div', { id: 'p-config', role: 'tabpanel', 'aria-labelledby': 's-config', hidden: true }),
     h('div', { id: 'p-jobs', role: 'tabpanel', 'aria-labelledby': 's-jobs', hidden: true })))
-const srch = h('main', { class: 'band', id: 'srch', hidden: true },
-  h('div', { class: 'wrap' }, h('div', { style: 'padding-top:34px', class: 'lede' }, h('div', {}, h('p', { class: 'kick' }, 'Search'), h('h1', {}, 'Search arrives with the indexer update.'), h('p', {}, 'This area will run a test query against any index and show where the time and the ranking went.')))))
+const srchWrap = h('div', { class: 'wrap', id: 'srch-wrap' })
+const srch = h('main', { class: 'band', id: 'srch', hidden: true }, srchWrap)
 obsMain.after(ctl, srch)
 
 function fitHeader() { document.documentElement.style.setProperty('--hh', Math.ceil(header.getBoundingClientRect().height) + 'px') }
@@ -221,6 +221,7 @@ function setArea(a, s, quiet) {
   fitHeader()
   if (was !== a) { scrollTo({ top: 0 }); document.dispatchEvent(new Event('ixs-area')) }
   if (a === 'control') { showSub(); tick(true) }
+  if (a === 'search') { if (!DATA || !CAT) loadData().then(() => SHELL.onData?.()); SHELL.onArea?.(a, was) }
 }
 function setSub(s) { sub = s; setArea('control', s); $('#s-' + s)?.focus() }
 function showSub() {
@@ -598,6 +599,7 @@ async function openPalette() {
     setArea('control', 'switch'); sel = c.key; store.set('ixs-sel', c.key)
     if (a.args.some(g => g.required)) { openOpt = c.key + '|' + a.id; renderAll(true); $(`[data-fid="opt-${c.key}-${a.args[0].name}"]`)?.focus() } else await runAction(ix, a.id, {})
   }) }
+  for (const f of SHELL.palette) { try { for (const it of f() || []) items.push(it) } catch (e) { /* a view must not break the bar */ } }
   for (const j of JOBS.filter(x => x.state === 'running')) go(`Stop ${j.action} · ${j.index} (${j.id})`, 'stop', () => stopJob(j.id))
   go('Toggle theme', 'view', toggleTheme)
   const input = h('input', { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'pal-l', 'aria-label': 'Command bar', placeholder: 'Go to, run, stop…', autocomplete: 'off', spellcheck: 'false' })
@@ -608,7 +610,8 @@ async function openPalette() {
   const score = (q, s) => { q = q.toLowerCase(); s = s.toLowerCase(); let i = 0, sc = 0, last = -2; for (let j = 0; j < s.length && i < q.length; j++) if (s[j] === q[i]) { sc += (j === last + 1 ? 3 : 1) + (j === 0 || /[\s·]/.test(s[j - 1]) ? 4 : 0); last = j; i++ } return i === q.length ? sc - s.length * 0.01 : -1 }
   const draw = () => {
     const q = input.value.trim()
-    shown = (q ? items.map(it => ({ it, s: score(q, it.label + ' ' + it.group) })).filter(x => x.s >= 0).sort((a, b) => b.s - a.s).map(x => x.it) : items).slice(0, 60)
+    const extra = q ? SHELL.paletteQuery.flatMap(f => { try { return f(q) || [] } catch (e) { return [] } }) : []
+    shown = [...(q[0] === '?' ? extra : []), ...(q ? items.map(it => ({ it, s: score(q, it.label + ' ' + it.group) })).filter(x => x.s >= 0).sort((a, b) => b.s - a.s).map(x => x.it) : items), ...(q[0] === '?' ? [] : extra)].slice(0, 60)
     at = Math.min(at, Math.max(0, shown.length - 1))
     list.replaceChildren(...(shown.length ? shown.map((it, i) => h('li', { id: 'pal-' + i, role: 'option', 'aria-selected': String(i === at), onclick: () => choose(i), onmousemove: () => { if (at !== i) { at = i; mark() } } }, h('span', {}, it.label), h('span', {}, it.group))) : [h('li', { class: 'none', role: 'presentation' }, 'Nothing matches.')]))
     input.setAttribute('aria-activedescendant', shown.length ? 'pal-' + at : '')
@@ -629,6 +632,15 @@ async function openPalette() {
   draw(); input.focus()
 }
 
+// The Search area (assets/search.js) is a separate script; it mounts into srch-wrap and talks to this one through SHELL.
+const SHELL = window.IXShell = {
+  token: TOKEN, h, $, $$, fmt, short, store, api, say, keyOf, srchWrap, interval: LIVE.interval,
+  area: () => area, setArea, toggleTheme, openPalette: () => openPalette(),
+  data: () => DATA, cat: () => CAT, indexes: () => IXS(), loadData,
+  palette: [],       // functions returning [{label, group, fn}] for the command bar
+  paletteQuery: [],  // functions (typed text) returning command bar items that depend on what was typed
+  onArea: null, onData: null, onDigit: null,
+}
 let gAt = 0
 addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopImmediatePropagation(); if (pal) pal.close(); else openPalette(); return }
@@ -643,6 +655,7 @@ addEventListener('keydown', e => {
   if (area !== 'observe' && /^[1-9]$/.test(e.key)) {
     e.stopImmediatePropagation()
     if (area === 'control' && SUBS[+e.key - 1]) setSub(SUBS[+e.key - 1][0])
+    else if (area === 'search') SHELL.onDigit?.(+e.key)
   }
 }, true)
 addEventListener('hashchange', () => { const [a, s] = parseHash(); if (a !== area || (a === 'control' && s !== sub)) setArea(a, s, true) })
@@ -651,8 +664,12 @@ addEventListener('hashchange', () => { const [a, s] = parseHash(); if (a !== are
 {
   let [a, s] = parseHash()
   if (a === 'observe' && !location.hash) { const saved = store.get('ixs-area'); if (saved === 'control' || saved === 'search') a = saved }
-  fitHeader()
-  setArea(a, s, a === 'observe')
-  timer = setTimeout(tick, LIVE.interval * 1000)
+  const start = () => {
+    fitHeader()
+    setArea(a, s, a === 'observe')
+    timer = setTimeout(tick, LIVE.interval * 1000)
+  }
+  // the search scripts are separate <script> elements after this one: start when the whole page is parsed
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start()
 }
 }

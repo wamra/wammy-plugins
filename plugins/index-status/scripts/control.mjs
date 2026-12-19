@@ -99,6 +99,24 @@ const SETTABLE_BUILTIN = {
 }
 const DB_KEY = /(^|\.)db$/
 
+// ---- the search lab: what a test query may carry ---------------------------------------------------------------------
+const LAB_MODES = { 'session-index': ['auto', 'fts', 'vector', 'hybrid'], 'code-index': ['auto', 'fts', 'vector', 'hybrid'], 'specs-index': ['auto', 'exact', 'fts', 'vector', 'hybrid'] }
+// filters: only these names, each passed as --name=VALUE so a value can never be read as a flag
+const LAB_FILTERS = {
+  'session-index': {
+    project: { hint: 'part of a project name' },
+    since: { re: /^(\d{1,4}[dh]|\d{4}-\d{2}-\d{2})$/, hint: 'use 7d, 24h or YYYY-MM-DD' },
+    role: { re: /^(user|assistant|recap)$/, hint: 'user, assistant or recap' },
+    kind: { re: /^(main|subagent|workflow|plan)$/, hint: 'main, subagent, workflow or plan' },
+  },
+  'code-index': {
+    kind: { re: /^[A-Za-z0-9_ -]{1,40}$/, hint: 'a symbol kind such as function, class, file or text' },
+    lang: { re: /^[A-Za-z0-9_+#.-]{1,40}$/, hint: 'a language name' },
+    path: { hint: 'a path fragment, glob or re:REGEX' },
+  },
+  'specs-index': {},
+}
+
 // ---- small helpers -----------------------------------------------------------------------------------------------
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status } }
@@ -357,6 +375,132 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
     }
   }
 
+  // ---- search lab: /api/search, /api/vectors, /api/search/capabilities ----------------------------------------------
+  const labCaps = new Map() // binary argv joined -> { explain, vectors, at }
+  async function capsOf(plugin) {
+    const bin = binFor(plugin)
+    if (!bin) return { explain: false, vectors: false, available: false }
+    const k = bin.join('\0')
+    const hit = labCaps.get(k)
+    if (hit) return hit
+    const [s, v] = await Promise.all([runCmd([...bin, 'search', '--help'], undefined, 15_000), runCmd([...bin, 'vectors', '--help'], undefined, 15_000)])
+    const sText = s.stdout + s.stderr, vText = v.stdout + v.stderr
+    const caps = { available: true, explain: /(^|\s)-{1,2}explain\b/m.test(sText), vectors: /Usage of vectors/i.test(vText) && /-limit\b/.test(vText) }
+    // a binary that could not even start is not cached: the next call tries again
+    if (!s.spawnError) labCaps.set(k, caps)
+    return caps
+  }
+  const dbStamp = ix => {
+    let best = 0
+    const look = p => { try { const st = fs.statSync(p); if (st.isFile()) best = Math.max(best, st.mtimeMs) } catch { /* none */ } }
+    const root = ix.path || ''
+    try {
+      if (root && fs.statSync(root).isFile()) { look(root); look(root + '-wal') } else if (root) {
+        for (const d of [root, path.join(root, '.index')]) { let names = []; try { names = fs.readdirSync(d) } catch { /* none */ } for (const n of names) if (/\.(db|sqlite3?)(-wal)?$/.test(n)) look(path.join(d, n)) }
+      }
+    } catch { /* none */ }
+    return best
+  }
+  const labCwd = (plugin, ix) => (plugin === 'session-index' ? sessionCwd() : ix.path && isDir(ix.path) ? ix.path : undefined)
+  const labRoot = (plugin, ix) => (plugin === 'specs-index' ? ['--root', ix.path] : [])
+  const labEnv = { SESSION_INDEX_METRICS: 'off', CODE_INDEX_METRICS: 'off', SPECS_INDEX_METRICS: 'off' }
+  const runLab = (argv, cwd, timeoutMs) => new Promise(resolve => {
+    execFile(argv[0], argv.slice(1), { cwd, timeout: timeoutMs, maxBuffer: 256 << 20, windowsHide: true, env: { ...process.env, NO_COLOR: '1', ...labEnv } }, (err, stdout, stderr) => {
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, killed: !!(err && err.killed), stdout: String(stdout || ''), stderr: String(stderr || ''), spawnError: err && typeof err.code === 'string' ? err.code : '' })
+    })
+  })
+  const stderrTail = s => stripAnsi(s).trim().split('\n').slice(-6).join('\n').slice(-1200)
+
+  function labFilters(plugin, raw) {
+    if (raw === undefined || raw === null) return []
+    if (!isObj(raw)) throw bad('filters must be an object')
+    const allowed = LAB_FILTERS[plugin] || {}
+    const out = []
+    for (const [k, v] of Object.entries(raw)) {
+      const rule = allowed[k]
+      if (!rule) throw bad(`filter ${JSON.stringify(k)} is not available for ${plugin}`)
+      if (v === '' || v === null || v === undefined) continue
+      if (typeof v !== 'string' || v.length > 200 || /[\0\r\n]/.test(v)) throw bad(`filter ${k} must be one line of text of at most 200 characters`)
+      if (rule.re && !rule.re.test(v)) throw bad(`filter ${k}: ${rule.hint}`)
+      out.push(`--${k}=${v}`)
+    }
+    return out
+  }
+  async function doSearch(b) {
+    const ix = findIndex(b.plugin, b.index, b.path)
+    const plugin = ix.plugin
+    if (typeof b.query !== 'string') throw bad('query is required')
+    const query = b.query.replace(/\0/g, '').trim()
+    if (!query) throw bad('query is empty')
+    if (query.length > 500) throw bad('query is longer than 500 characters')
+    const mode = b.mode === undefined || b.mode === '' ? 'auto' : b.mode
+    if (typeof mode !== 'string' || !LAB_MODES[plugin].includes(mode)) throw bad(`mode must be one of ${LAB_MODES[plugin].join(', ')}`)
+    const k = b.k === undefined ? 10 : b.k
+    if (typeof k !== 'number' || !Number.isInteger(k) || k < 1 || k > 50) throw bad('k must be a whole number from 1 to 50')
+    if (b.terms !== undefined && typeof b.terms !== 'boolean') throw bad('terms must be true or false')
+    const filters = labFilters(plugin, b.filters)
+    const bin = binFor(plugin)
+    if (!bin) throw new HttpError(409, `${plugin} is not available`)
+    const caps = await capsOf(plugin)
+    if (!caps.explain) return { ok: false, error: 'binary has no --explain', stderr_tail: '' }
+    const flags = ['--json', '--explain', ...(b.terms ? ['--explain-terms'] : []), '--mode', mode, '--k', String(k), ...filters]
+    const rest = [...labRoot(plugin, ix), ...flags, '--', query]
+    const t0 = process.hrtime.bigint()
+    const r = await runLab([...bin, 'search', ...rest], labCwd(plugin, ix), 60_000)
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6
+    const display = `${plugin} search ${[...labRoot(plugin, ix), ...flags].map(q).join(' ')} -- ${q(query)}`
+    // The query text is not logged: only the plugin, the index and the outcome.
+    log(`search on ${plugin} ${ix.id}: ${mode} k=${k} -> exit ${r.code} in ${Math.round(ms)} ms`)
+    if (r.code !== 0) {
+      const err = stderrTail(r.stderr)
+      if (/flag provided but not defined: -{1,2}explain/.test(r.stderr)) { labCaps.delete(bin.join('\0')); return { ok: false, error: 'binary has no --explain', stderr_tail: err } }
+      return { ok: false, error: r.killed ? 'the search did not finish within 60 s' : (err.split('\n').pop() || `exit ${r.code}`), stderr_tail: err }
+    }
+    let result
+    try { result = JSON.parse(r.stdout) } catch { return { ok: false, error: 'the indexer did not print JSON', stderr_tail: stderrTail(r.stderr) } }
+    if (!isObj(result)) return { ok: false, error: 'the indexer printed something other than an object', stderr_tail: '' }
+    return { ok: true, ms_wall: Math.round(ms * 10) / 10, result, argv_display: display }
+  }
+
+  const vecCache = new Map() // key -> JSON text
+  const vecFlight = new Map() // index key -> promise
+  async function doVectors(url) {
+    const ix = findIndex(url.searchParams.get('plugin'), url.searchParams.get('index'), url.searchParams.get('path') || '')
+    const plugin = ix.plugin
+    const intParam = (name, def, lo, hi) => { const s = url.searchParams.get(name); if (s === null || s === '') return def; if (!/^\d{1,7}$/.test(s) || +s < lo || +s > hi) throw bad(`${name} must be a whole number from ${lo} to ${hi}`); return +s }
+    const limit = intParam('limit', 20000, 1, 200000)
+    const dims = intParam('dims', 2, 1, 32)
+    const bin = binFor(plugin)
+    if (!bin) throw new HttpError(409, `${plugin} is not available`)
+    const caps = await capsOf(plugin)
+    if (!caps.vectors) return { status: 200, text: JSON.stringify({ ok: false, error: 'binary has no vectors command' }) }
+    const ck = [bin.join('\0'), keyOf(ix), limit, dims, dbStamp(ix)].join('|')
+    if (vecCache.has(ck)) { const v = vecCache.get(ck); vecCache.delete(ck); vecCache.set(ck, v); return { status: 200, text: v } }
+    const fk = keyOf(ix)
+    if (vecFlight.has(fk)) throw new HttpError(409, `vectors of ${ix.id} are already being computed`)
+    const p = (async () => {
+      const t0 = Date.now()
+      const r = await runLab([...bin, 'vectors', ...labRoot(plugin, ix), '--json', '--limit', String(limit), '--dims', String(dims)], labCwd(plugin, ix), 120_000)
+      log(`vectors on ${plugin} ${ix.id}: limit=${limit} dims=${dims} -> exit ${r.code} in ${Date.now() - t0} ms`)
+      if (r.code !== 0) return JSON.stringify({ ok: false, error: r.killed ? 'the projection did not finish within 120 s' : (stderrTail(r.stderr).split('\n').pop() || `exit ${r.code}`), stderr_tail: stderrTail(r.stderr) })
+      try { JSON.parse(r.stdout) } catch { return JSON.stringify({ ok: false, error: 'the indexer did not print JSON' }) }
+      vecCache.set(ck, r.stdout)
+      while (vecCache.size > 4) vecCache.delete(vecCache.keys().next().value)
+      return r.stdout
+    })()
+    vecFlight.set(fk, p)
+    try { return { status: 200, text: await p } } finally { vecFlight.delete(fk) }
+  }
+
+  async function doCapabilities() {
+    const list = []
+    for (const ix of indexesNow().filter(i => ACTIONS[i.plugin])) {
+      const caps = await capsOf(ix.plugin)
+      list.push({ plugin: ix.plugin, index: ix.id, path: ix.path || '', kind: ix.kind, key: keyOf(ix), available: caps.available !== false, explain: !!caps.explain, vectors: !!caps.vectors, modes: LAB_MODES[ix.plugin], filters: Object.entries(LAB_FILTERS[ix.plugin] || {}).map(([name, r]) => ({ name, hint: r.hint })) })
+    }
+    return { schema: 'index-status-search-capabilities/1', indexes: list }
+  }
+
   // ---- HTTP ------------------------------------------------------------------------------------------------------
   const json = (res, code, body) => {
     res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
@@ -410,6 +554,14 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
       const method = req.method
       const only = m => { if (method !== m) throw new HttpError(405, `${m} only`) }
       if (p === '/api/actions') { only('GET'); return json(res, 200, catalogue()) }
+      if (p === '/api/search/capabilities') { only('GET'); return json(res, 200, await doCapabilities()) }
+      if (p === '/api/search') { only('POST'); return json(res, 200, await doSearch(await jsonBody(req))) }
+      if (p === '/api/vectors') {
+        only('GET')
+        const v = await doVectors(url)
+        res.writeHead(v.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
+        return res.end(v.text)
+      }
       if (p === '/api/jobs') { only('GET'); return json(res, 200, { jobs: jobs.map(pub), now: new Date().toISOString() }) }
       const lm = p.match(/^\/api\/jobs\/([A-Za-z0-9]+)\/log$/)
       if (lm) {
