@@ -548,6 +548,7 @@ const makeView = (el, ctx) => {
   }
   const setLasso = ix => {
     S.lasso = ix
+    foot.textContent = ix ? `Lasso: ${fmt(ix.length)} points, groups listed below the map.` : ''
     side.replaceChildren()
     bClear.hidden = !ix
     if (!ix || !S.prep || !cur) { el.dispatchEvent(new CustomEvent('ixlab:lasso', { bubbles: true, detail: null })); return }

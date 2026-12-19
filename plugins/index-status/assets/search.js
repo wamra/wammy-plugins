@@ -341,7 +341,7 @@ function ensureCss() {
 .lab-help .hr kbd{font-size:12px;color:var(--ink);overflow-wrap:anywhere}
 .lab-help .tb{margin:12px 0 0}
 @media(min-width:1400px){.lab-grid{grid-template-columns:minmax(0,1fr) 280px;gap:0 28px}.lab-insp{padding-left:20px}}
-@media(max-width:900px){.lab-bar{grid-template-columns:minmax(0,1fr) auto}.lab-bar h2{grid-column:1/-1}.lab-grid{grid-template-columns:minmax(0,1fr)}.lab-insp{position:static;max-height:none;overflow:visible;border-left:0;border-top:2px solid var(--ink);padding:14px 0 0;margin-top:20px}.lab-band .vn{margin-left:0;text-align:left;flex-basis:100%}}
+@media(max-width:900px){.lab-q .qw{flex-basis:100%}.lab-q #lab-run{margin-left:auto}.lab-bar{grid-template-columns:minmax(0,1fr) auto}.lab-bar h2{grid-column:1/-1}.lab-grid{grid-template-columns:minmax(0,1fr)}.lab-insp{position:static;max-height:none;overflow:visible;border-left:0;border-top:2px solid var(--ink);padding:14px 0 0;margin-top:20px}.lab-band .vn{margin-left:0;text-align:left;flex-basis:100%}}
 @media(max-width:640px){
 .lab{padding-top:4px}
 .lab-bar{padding-bottom:6px;gap:0 12px}
