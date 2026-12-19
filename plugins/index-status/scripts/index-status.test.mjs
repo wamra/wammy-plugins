@@ -49,6 +49,16 @@ test('console summary lists the index and its attention item, exit 0 without fai
   assert.match(r.stdout, /session-index embed/)
 })
 
+test('runs when started through a symlinked plugin folder (synced or relocated ~/.claude)', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-link-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const link = path.join(dir, 'scripts')
+  fs.symlinkSync(path.dirname(SCRIPT), link, 'dir')
+  const r = spawnSync('node', [path.join(link, 'index-status.mjs'), '--help'], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /^index-status: status of every installed index plugin/)
+})
+
 test('a failing index gives exit 1', t => {
   const bad = structuredClone(sessions)
   bad.indexes[0].state = 'fail'
