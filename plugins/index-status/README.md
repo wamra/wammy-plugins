@@ -38,7 +38,7 @@ Exit code 1 when any index is in the `fail` state, so a script can use it.
 
 ## Control area (serve mode only)
 
-The live page has three areas: **Observe** (the six views above), **Control** and **Search** (a placeholder until the indexers add search explanations). Keys: `g o`, `g c`, `g s` switch area, `1` to `6` (Observe) or `1` to `3` (Control) switch view, Ctrl/Cmd-K opens a command bar (go to a view, run an allowed action on any index, stop a job, toggle the theme).
+The live page has three areas: **Observe** (the six views above), **Control** and **Search** (the search lab, below). Keys: `g o`, `g c`, `g s` switch area, `1` to `6` (Observe), `1` to `3` (Control) or `1` to `7` (Search) switch view, Ctrl/Cmd-K opens a command bar (go to a view, run an allowed action on any index, stop a job, toggle the theme, run a query, switch the search index or view).
 
 Control has three views:
 
@@ -60,8 +60,28 @@ Never run from the dashboard, listed for copy only: session-index `encrypt`, `de
 
 Safety of the control routes: the token is minted at server start and written only into the served page; every `/api/*` request (GET too) needs it in `x-index-status-token`, the Host check of the server and an `Origin` that is absent or this server's own; POST needs `content-type: application/json` and at most 64 KiB. The static `html` file has no token, no control and no network access. Job logs are files in the temp folder, removed when the server stops; the last 50 jobs are kept.
 
+## Search lab (serve mode only)
+
+The Search area runs one test query against one index and shows where the time and the ranking went. It needs indexer builds that have `search --explain` and `vectors`; an index whose binary lacks them is left out of the picker. Nothing else changes: the lab only runs `search` and `vectors`, never an index run, and the searches it makes are not written to the indexers' metrics logs (the server sets `SESSION_INDEX_METRICS`, `CODE_INDEX_METRICS` and `SPECS_INDEX_METRICS` to `off` for them), so they do not skew the Models statistics.
+
+The query bar picks the index (a text list), takes the query, the mode (the ones that index offers), the number of hits and an "Explain terms" switch (each query word is also embedded on its own, for the Cosine view). Filters per index: session-index `project`, `since`, `role`, `kind`; code-index `kind`, `lang`, `path`; specs-index none. Enter or Ctrl/Cmd-Enter runs, `/` jumps to the box.
+
+Seven views, picked with `1` to `7` or the switcher. Each states in one line what it shows and gives the one most important reading of the current run, computed from the data:
+
+1. **Plan**: the stages of the search as a graph (dagre layout); box = stage with its time share as a bar and `rows in -> rows out`, line width ~ rows passed on, the slowest stage marked, a skipped leg (for example vectors when the embedder did not answer) drawn dashed with the reason. Click a stage and Results marks the hits that leg found. A Raw JSON toggle shows the explain block.
+2. **Results**: dense table of the final ranking: title and snippet as the plugin provides them, the rank each leg gave the hit (`fts 3`, `vector 1`; absent legs dashed), the fused score as a bar on this route's own scale (never compare scores across routes) and the cosine to the query. Up and Down move the selection, Enter opens the hit in the inspector.
+3. **Fusion**: bump chart from each leg's rank to the final rank; a filled dot marks the leg that gave the hit its best rank. Only for routes with two or more legs.
+4. **Distribution**: the score-gap strip (all candidates, the cut at k, the gaps after rank 1 and after rank k) and the latency strip (this run's stage times against the typical and slow time recorded for the same route in the page's search statistics).
+5. **Compare**: the same query in a second mode, with rank slopes, the overlap and the hits only one side found.
+6. **Map**: a WebGL scatter plot of a sample of the stored vectors (PCA by the indexer), coloured by group, with the query and the hits marked, lasso filter and a "local UMAP" re-projection of the neighbourhood of the hits.
+7. **Cosine**: hit-by-hit cosine matrix, query-term by hit matrix, and query-to-hit bars.
+
+The inspector column shows the selected hit with every leg's rank and raw number (and how to read it: bm25 and L2 distance are lower-is-better), the full text, the route and why it was chosen, and the command that was run. Selection and hover are shared by all views. From 1400 px wide two views are shown side by side (Results with the Map or the picked view); below 900 px one view at a time.
+
+Routes (all need the token like the Control routes; the page uses them, nothing else should): `POST /api/search` (body `plugin`, `index`, `query` of at most 500 characters, `mode`, `k` 1 to 50, `terms`, `filters`; the query is passed after `--` so it can never be read as a flag, timeout 60 s, the query text is never logged or kept), `GET /api/vectors?plugin=&index=&limit=&dims=` (cached in memory per binary, index, size and database time; one computation per index at a time; 120 s), `GET /api/search/capabilities` (per index: whether the binary has `--explain` and `vectors`, its modes and filters).
+
 Requires Node 18 or newer.
 
 ## Third-party
 
-The dashboard embeds d3 v7.9.0 (ISC licence, Mike Bostock), unmodified, in `assets/d3.min.js`.
+The dashboard embeds d3 v7.9.0 (ISC licence, Mike Bostock), unmodified, in `assets/d3.min.js`. The search lab vendors, in `assets/vendor/` (licence texts and build notes in `assets/vendor/LICENSES.md`): @dagrejs/dagre 3.1.5 (MIT), as published, and umap-js 1.4.0 (declared MIT, licence file is Apache-2.0) bundled once with esbuild together with the small ml-* packages it needs (MIT). The static `html` page contains none of them.

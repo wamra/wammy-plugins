@@ -8,6 +8,6 @@ Show the user the result below, then name the one or two items under NEEDS ATTEN
 
 If the arguments start with `html`, the command wrote the dashboard page and printed its path: give the user that path (it opens in any browser; `html --open` opens it for them).
 
-If the arguments start with `serve`, the command started the live dashboard server in the background (or found it already running) and printed its URL: give the user that URL and say the page keeps itself current while it is open and has a Control area (localhost only, token-protected) that starts a fixed set of safe index commands and edits settable config keys; `/index-status:index-status stop` stops the server. The console summary and `html` never start an index run. If it printed an error instead, show it as is.
+If the arguments start with `serve`, the command started the live dashboard server in the background (or found it already running) and printed its URL: give the user that URL and say the page keeps itself current while it is open and has a Control area (localhost only, token-protected) that starts a fixed set of safe index commands and edits settable config keys, and a Search area (the search lab) that runs a test query and shows where its time and ranking went; `/index-status:index-status stop` stops the server. The console summary and `html` never start an index run. If it printed an error instead, show it as is.
 
 !`node "${CLAUDE_PLUGIN_ROOT}/scripts/index-status.mjs" $ARGUMENTS`
