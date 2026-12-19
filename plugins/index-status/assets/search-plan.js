@@ -62,10 +62,10 @@ L.register({
 
     function draw() {
       const st = L.state, m = L.model(), ex = m?.explain
-      last = { r: st.result, sel: st.focusStage, th: st.theme, v: st.view }
+      last = { ph: L.phase(), r: st.result, sel: st.focusStage, th: st.theme, v: st.view }
       host.replaceChildren()
-      if (!st.result) { f.read.textContent = ''; host.append(h('p', { class: 'empty' }, L.idle('Run a query to see its plan.'))); return }
-      if (!ex || !Array.isArray(ex.stages) || !ex.stages.length) { f.read.textContent = ''; host.append(h('p', { class: 'empty' }, 'This indexer did not send an explain block, so there is no plan to draw.')); return }
+      if (!st.result) { f.read.textContent = ''; host.append(h('p', { class: 'lab-empty' }, L.idle('Run a query to see its plan.'))); return }
+      if (!ex || !Array.isArray(ex.stages) || !ex.stages.length) { f.read.textContent = ''; host.append(h('p', { class: 'lab-empty' }, 'This indexer did not send an explain block, so there is no plan to draw.')); return }
       const C = ctx.colors()
       const stages = ex.stages.map(s => ({ ...s }))
       const total = Number(ex.total_ms) || stages.reduce((a, s) => a + (Number(s.ms) || 0), 0) || 1
@@ -126,12 +126,11 @@ L.register({
       // the one reading
       const sum = stages.reduce((a, s) => a + (Number(s.ms) || 0), 0) || total
       const share = slow ? Math.round((slow.ms / total) * 100) : 0
-      f.read.textContent = embedFailed ? `The embedder did not answer${ex.embed.error ? ' (' + clip(ex.embed.error, 80) + ')' : ''}, so the vector leg was skipped and only text legs ran. ${slow ? slow.label + ' was the slowest stage, ' + share + '% of ' + ms1(total) + '.' : ''}` : slow ? `${slow.label} took ${share}% of the ${ms1(total)}.` : `Total ${ms1(total)}.`
+      f.read.textContent = embedFailed ? `The vector leg was skipped because the embedder did not answer; only the text legs ran.${slow ? ' ' + slow.label + ' was the slowest stage, ' + share + '% of ' + ms1(total) + '.' : ''}` : slow ? `${slow.label} took ${share}% of the ${ms1(total)}.` : `Total ${ms1(total)}.`
       if (st.focusStage) f.read.textContent += ` Hits from ${st.focusStage} are marked in Results; click the stage again to clear.`
-      f.read.style.color = embedFailed ? 'var(--red)' : ''
       void sum
     }
-    return { update(st) { if (!last || last.r !== st.result || last.sel !== st.focusStage || last.th !== st.theme || last.v !== st.view) draw() }, destroy() { host.replaceChildren() } }
+    return { update(st) { if (!last || last.ph !== L.phase() || last.r !== st.result || last.sel !== st.focusStage || last.th !== st.theme || last.v !== st.view) draw() }, destroy() { host.replaceChildren() } }
   },
 })
 }

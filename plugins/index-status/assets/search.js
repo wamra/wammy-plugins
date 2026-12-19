@@ -120,6 +120,7 @@ const IXLab = window.IXLab = {
     el.replaceChildren(h('div', { class: 'vh' }, h('h3', {}, title), inline ? read : whatEl, tools, more), dt, inline ? '' : read, body)
     return { read, body, tools, what: whatEl, detail: dt }
   },
+  phase: () => `${state.busy ? 1 : 0}|${state.error}`,   // views redraw their empty text when this changes
   idle: base => (state.busy ? 'Searching…' : state.error && state.error !== 'cancelled' ? 'The search did not run. The message above says why.' : base),
   onSelect(fn) { return IXLab.on('state', () => fn(state)) },
 }
@@ -234,6 +235,8 @@ function updateStatus() {
   el.replaceChildren(h('p', { class: 'vt' }, text), parts.length ? h('p', { class: 'vn' }, parts.join(' · ')) : '',
     detail ? h('details', { class: 'vd' }, h('summary', {}, 'What the indexer printed'), h('pre', { tabindex: 0, 'aria-label': 'The last lines the indexer printed' }, detail)) : '')
   if (runBtn) { runBtn.setAttribute('aria-disabled', String(state.busy || !usable().length)); runBtn.textContent = state.busy ? 'Searching' : 'Run' }
+  root.classList.toggle('blocked', !!CAPS && !usable().length)
+  if (qin) { qin.disabled = !!CAPS && !usable().length; for (const x of [modeSel, kin, termsBox, filtBtn]) if (x) x.disabled = qin.disabled }
   if (loader) loader.hidden = !state.busy
   if (qrow) qrow.setAttribute('aria-busy', String(state.busy))
 }
@@ -250,7 +253,9 @@ function ensureCss() {
 .lab-ixs{display:flex;gap:0 16px;flex-wrap:wrap;align-items:baseline;min-width:0}
 .lab-ixs button{background:none;border:0;border-bottom:2px solid transparent;cursor:pointer;color:var(--mut);padding:3px 0;min-height:30px;font-size:13.5px;font-weight:500}
 .lab-ixs button[aria-checked=true]{color:var(--ink);border-bottom-color:var(--teal)}
-.lab-ixs button[aria-disabled=true]{color:var(--faint);cursor:not-allowed;text-decoration:line-through;text-decoration-color:var(--rule2)}
+.lab-ixs button[aria-disabled=true]{color:var(--faint);cursor:not-allowed}
+.lab.blocked .lab-sw,.lab.blocked .lab-grid{display:none}
+.lab-q input:disabled,.lab-q select:disabled{opacity:.5;cursor:not-allowed}
 .lab-ixs .none{color:var(--mut);font-size:13.5px}
 .lab-keys{margin:0!important;white-space:nowrap}
 .lab-q{grid-column:1/-1;display:flex;gap:2px 16px;align-items:center;flex-wrap:wrap}
@@ -284,7 +289,7 @@ function ensureCss() {
 .lab-band.warn{border-left-color:var(--ink)}
 .lab-band.err{border-left-color:var(--red)}
 .lab-band.err .vt{color:var(--red);font-weight:500}
-.lab-sw .row{display:flex;flex-wrap:nowrap;gap:0 4px;border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
+.lab-sw .lab-row{display:flex;flex-wrap:nowrap;gap:0 4px;border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
 .lab-sw button{background:none;border:0;border-bottom:2px solid transparent;cursor:pointer;color:var(--mut);padding:5px 12px 4px;min-height:34px;font-size:13.5px;font-weight:500;white-space:nowrap;flex:none}
 .lab-sw button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--teal)}
 .lab-sw kbd{margin-right:6px;font-weight:400}
@@ -303,8 +308,8 @@ function ensureCss() {
 .lab-insp h4 .tb{text-transform:none;letter-spacing:0;font-weight:400}
 .lab-slot{min-width:0}
 .lab-panes{display:grid;grid-template-columns:minmax(0,1fr);gap:0 24px}
-.lab-panes.two{grid-template-columns:minmax(330px,32%) minmax(0,1fr)}
-.lab-panes.two .lm-stage,.lab-panes.two .lmap.stack .lm-stage{height:clamp(560px,70vh,760px)}
+.lab-panes.lab-two{grid-template-columns:minmax(330px,32%) minmax(0,1fr)}
+.lab-panes.lab-two .lm-stage,.lab-panes.lab-two .lmap.lm-stack .lm-stage{height:clamp(560px,70vh,760px)}
 .lab-view{min-width:0;padding:8px 0 4px;container:lv/inline-size}
 .lab-view .vh{display:flex;align-items:baseline;gap:0 14px;flex-wrap:wrap;margin:0 0 2px;min-width:0}
 .lab-view .vh h3{font-size:18px;font-weight:700;flex:none}
@@ -317,7 +322,7 @@ function ensureCss() {
 .lab-view .more{background:none;border:0;color:var(--teal);font:12.5px Inter,system-ui,sans-serif;padding:0;min-height:24px;cursor:pointer;white-space:nowrap;flex:none;text-decoration:underline;text-decoration-color:var(--rule2);text-underline-offset:3px}
 .lab-view .read{font-size:14px;font-weight:500;margin:0 0 6px;max-width:78ch;line-height:1.4}
 .lab-view .read:empty{display:none}
-.lab-view .empty{color:var(--mut);font-size:14px;padding:12px 0;max-width:70ch}
+.lab-view .lab-empty{color:var(--mut);font-size:14px;padding:12px 0;max-width:70ch}
 .lab-view svg{display:block;width:100%;overflow:visible}
 .lab-view svg text{font:11.5px Inter,system-ui,sans-serif;fill:var(--mut)}
 .lab-view svg text.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
@@ -327,7 +332,7 @@ function ensureCss() {
 .lab-view svg g[role=button]:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .lab-view .tb[aria-pressed=true]{border-bottom-color:var(--teal);border-bottom-width:2px}
 [data-slot=plan] .lab-view{padding-bottom:0}
-[data-slot=plan]:not(.big) .lab-view svg{max-height:104px}
+[data-slot=plan]:not(.lab-big) .lab-view svg{max-height:104px}
 .lab-raw{font:12px/1.45 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;border-top:1px solid var(--rule2);border-bottom:1px solid var(--rule2);padding:8px 2px;margin:8px 0}
 .lab-help-wrap{position:fixed;inset:0;z-index:30;background:color-mix(in srgb,var(--bg) 72%,transparent);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px}
 .lab-help{background:var(--bg);border:1px solid var(--ink);padding:18px 22px 14px;width:min(560px,100%);max-height:76vh;overflow:auto}
@@ -344,7 +349,7 @@ function ensureCss() {
 .lab-q{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 12px;align-items:center}
 .lab-q .qw{grid-column:1/-1;flex:none}
 .lab-q .lq-m{order:1}.lab-q .lq-k{order:2}.lab-q #lab-run{order:3}
-.lab-q .optb{display:block;order:4;grid-column:1/-1;justify-self:start;text-align:left;font-size:13px;color:var(--mut)}
+.lab-q .optb{display:inline-block;order:4;grid-column:1/-1;justify-self:start;text-align:left;font-size:13px;color:var(--mut);margin:0 0 2px}
 .lab-q .qopts{display:none;order:5;grid-column:1/-1;gap:6px 20px;align-items:center;flex-wrap:wrap}
 .lab-q.open .qopts{display:flex}
 .lab-q select{max-width:140px}
@@ -408,13 +413,14 @@ function buildModes() {
 function buildPicker() {
   const list = usable()
   const all = (CAPS?.indexes || []).filter(c => c.available)
-  if (!list.length) { picker.replaceChildren(h('span', { class: 'none' }, CAPS ? 'No index can explain a search yet.' : 'Reading the indexes…')); updateStatus(); return }
+  if (!all.length) { picker.replaceChildren(h('span', { class: 'none' }, CAPS ? 'No index to search.' : 'Reading the indexes…')); updateStatus(); return }
   const name = c => (c.plugin === 'session-index' ? `sessions · ${c.index}` : `${c.plugin.replace('-index', '')} · ${c.index}`)
   picker.replaceChildren(...all.map(c => {
     const ok = !!c.explain
     return h('button', { type: 'button', role: 'radio', 'aria-checked': String(state.index?.key === c.key), 'aria-disabled': ok ? null : 'true', 'data-fid': 'ix-' + c.key, title: ok ? c.path || '' : `${c.plugin} has no --explain option: update the plugin to search it here`, tabindex: state.index?.key === c.key ? 0 : -1, onclick: () => { if (ok && state.index?.key !== c.key) { setIndex(c); updateStatus(); renderInspector() } }, onkeydown: e => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
       e.preventDefault()
+      if (!list.length) return
       const i = list.findIndex(x => x.key === state.index?.key), n = list[(i + (e.key === 'ArrowRight' ? 1 : list.length - 1) + list.length) % list.length]
       setIndex(n); $(`[data-fid="ix-${CSS.escape(n.key)}"]`, picker)?.focus()
     } }, name(c))
@@ -434,11 +440,11 @@ function buildFilters() {
 const orderedRegs = () => [...regs.values()].sort((a, b) => a.order - b.order)
 function buildSwitch() {
   const list = orderedRegs()
-  sw.replaceChildren(h('div', { class: 'row', role: 'tablist', 'aria-label': 'Views' }, ...list.map((r, i) => h('button', { role: 'tab', 'data-fid': 'vw-' + r.def.id, 'aria-selected': String(activeView === r.def.id), tabindex: activeView === r.def.id ? 0 : -1, onclick: () => showView(r.def.id), onkeydown: e => {
+  sw.replaceChildren(h('div', { class: 'lab-row', role: 'tablist', 'aria-label': 'Views' }, ...list.map((r, i) => h('button', { role: 'tab', 'data-fid': 'vw-' + r.def.id, 'aria-selected': String(activeView === r.def.id), tabindex: activeView === r.def.id ? 0 : -1, onclick: () => showView(r.def.id), onkeydown: e => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
     e.preventDefault(); const n = list[(i + (e.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length]; showView(n.def.id); $(`[data-fid="vw-${n.def.id}"]`, sw)?.focus()
   } }, h('kbd', {}, String(i + 1)), r.def.label || r.def.id))))
-  const centre = () => { const row = $('.row', sw), cur = row && $('[aria-selected=true]', row); if (cur && row.scrollWidth > row.clientWidth) row.scrollLeft = Math.max(0, cur.offsetLeft - (row.clientWidth - cur.offsetWidth) / 2) }
+  const centre = () => { const row = $('.lab-row', sw), cur = row && $('[aria-selected=true]', row); if (cur && row.scrollWidth > row.clientWidth) row.scrollLeft = Math.max(0, cur.offsetLeft - (row.clientWidth - cur.offsetWidth) / 2) }
   centre(); requestAnimationFrame(centre)
 }
 function showView(id) {
@@ -472,11 +478,11 @@ function layout() {
   }
   const rp = p.plan ? put(slotPlan, 'plan') : (slotPlan.hidden = true, null)
   const ra = put(slotA, p.a), rb = put(slotB, p.b)
-  panes.classList.toggle('two', !!rb)
-  slotPlan.classList.toggle('big', activeView === 'plan')
+  panes.classList.toggle('lab-two', !!rb)
+  slotPlan.classList.toggle('lab-big', activeView === 'plan')
   const vis = [rp, ra, rb].filter(Boolean)
   for (const r of vis) {
-    if (!r.mounted) { r.mounted = true; try { r.inst = r.def.mount(r.el, ctx) || {} } catch (e) { r.inst = {}; r.el.replaceChildren(h('p', { class: 'empty red' }, `The ${r.def.label || r.def.id} view failed to start: ${e.message}`)); console.error(e) } }
+    if (!r.mounted) { r.mounted = true; try { r.inst = r.def.mount(r.el, ctx) || {} } catch (e) { r.inst = {}; r.el.replaceChildren(h('p', { class: 'lab-empty red' }, `The ${r.def.label || r.def.id} view failed to start: ${e.message}`)); console.error(e) } }
   }
   const sig = vis.map(r => r.def.id).join()
   for (const r of vis) updateView(r)

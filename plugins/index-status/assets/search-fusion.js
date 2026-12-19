@@ -17,10 +17,10 @@ L.register({
     new ResizeObserver(() => { const w = Math.round(el.clientWidth); if (w && Math.abs(w - width) > 8) { width = w; draw() } }).observe(el)
     function draw() {
       const st = L.state, m = L.model()
-      drawn = { r: st.result, sel: st.selected, hov: st.hover, th: st.theme, w: width }
+      drawn = { ph: L.phase(), r: st.result, sel: st.selected, hov: st.hover, th: st.theme, w: width }
       f.body.replaceChildren(); f.read.textContent = ''
-      if (!st.result) { f.body.append(h('p', { class: 'empty' }, L.idle('Run a query to see how the legs were fused.'))); return }
-      if (!m.explain || m.legs.length < 2) { f.body.append(h('p', { class: 'empty' }, m.explain ? `This route used one leg (${m.legs[0]?.id || m.route}), so there is nothing to fuse. Run it in hybrid or auto mode to see two legs side by side.` : 'This indexer did not send an explain block.')); return }
+      if (!st.result) { f.body.append(h('p', { class: 'lab-empty' }, L.idle('Run a query to see how the legs were fused.'))); return }
+      if (!m.explain || m.legs.length < 2) { f.body.append(h('p', { class: 'lab-empty' }, m.explain ? `This route used one leg (${m.legs[0]?.id || m.route}), so there is nothing to fuse. Run it in hybrid or auto mode to see two legs side by side.` : 'This indexer did not send an explain block.')); return }
       const C = ctx.colors()
       const legs = m.legs.map(l => l.id)
       const hits = m.hits
@@ -75,7 +75,7 @@ L.register({
         f.read.textContent = missing.length ? `Rank 1 came from ${best} alone (${own.join(', ')}); ${missing.join(' and ')} did not find it.` : tied.length === legs.length ? `Rank 1 was agreed by all legs (${own.join(', ')}).` : `Rank 1 was earned by ${best} (${own.join(', ')}).`
       }
     }
-    return { update(st) { if (!drawn || drawn.r !== st.result || drawn.sel !== st.selected || drawn.hov !== st.hover || drawn.th !== st.theme) draw() }, destroy() { f.body.replaceChildren() } }
+    return { update(st) { if (!drawn || drawn.ph !== L.phase() || drawn.r !== st.result || drawn.sel !== st.selected || drawn.hov !== st.hover || drawn.th !== st.theme) draw() }, destroy() { f.body.replaceChildren() } }
   },
 })
 }

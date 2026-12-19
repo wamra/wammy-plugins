@@ -52,13 +52,13 @@ L.register({
     function draw() {
       const st = L.state
       syncOptions()
-      drawn = { r: st.result, sel: st.selected, hov: st.hover, th: st.theme, w: width, b: bKey, busy, err, o: other }
+      drawn = { ph: L.phase(), r: st.result, sel: st.selected, hov: st.hover, th: st.theme, w: width, b: bKey, busy, err, o: other }
       f.body.replaceChildren(); f.read.textContent = ''
-      if (!st.result) { f.body.append(h('p', { class: 'empty' }, L.idle('Run a query first; the comparison then runs the same query in the second mode.'))); return }
-      if (!other) { f.body.append(h('p', { class: 'empty' }, 'This index offers only one mode, so there is nothing to compare.')); return }
-      if (busy) { f.body.append(h('p', { class: 'empty' }, `Running the same query in ${other}…`)); return }
-      if (err) { f.body.append(h('p', { class: 'empty red' }, `The ${other} run failed: ${err}`)); return }
-      if (!B) { f.body.append(h('p', { class: 'empty' }, `Waiting to run ${other}.`)); return }
+      if (!st.result) { f.body.append(h('p', { class: 'lab-empty' }, L.idle('Run a query first; the comparison then runs the same query in the second mode.'))); return }
+      if (!other) { f.body.append(h('p', { class: 'lab-empty' }, 'This index offers only one mode, so there is nothing to compare.')); return }
+      if (busy) { f.body.append(h('p', { class: 'lab-empty' }, `Running the same query in ${other}…`)); return }
+      if (err) { f.body.append(h('p', { class: 'lab-empty red' }, `The ${other} run failed: ${err}`)); return }
+      if (!B) { f.body.append(h('p', { class: 'lab-empty' }, `Waiting to run ${other}.`)); return }
       const C = ctx.colors()
       const A = listOf(st.result), Bl = listOf(B)
       const nameA = L.model()?.route || st.mode, nameB = B.explain?.route || other
@@ -99,7 +99,7 @@ L.register({
       update(st) {
         syncOptions()
         if (st.result && other && bKey !== `${st.ran_at}|${other}` && !busy) { maybeRun(); return }
-        if (!drawn || drawn.r !== st.result || drawn.sel !== st.selected || drawn.hov !== st.hover || drawn.th !== st.theme || drawn.b !== bKey || drawn.busy !== busy || drawn.o !== other) draw()
+        if (!drawn || drawn.ph !== L.phase() || drawn.r !== st.result || drawn.sel !== st.selected || drawn.hov !== st.hover || drawn.th !== st.theme || drawn.b !== bKey || drawn.busy !== busy || drawn.o !== other) draw()
       },
       destroy() { f.body.replaceChildren() },
     }

@@ -607,7 +607,7 @@ function fakeLab(t) {
       legacy ? '' : [
         `if [ "$1" = search ]; then`,
         `  { echo "CALL ${name} search"; for a in "$@"; do printf 'ARG[%s]\\n' "$a"; done; echo "ENV s=$SESSION_INDEX_METRICS c=$CODE_INDEX_METRICS p=$SPECS_INDEX_METRICS"; } >> "${log}"`,
-        `  case "$*" in *FAIL*) echo "boom: database is locked" >&2; exit 1;; *NOJSON*) echo "plain text"; exit 0;; esac`,
+        `  case "$*" in *FAIL*) echo "boom: database is locked" >&2; exit 1;; *NOJSON*) echo "plain text"; exit 0;; *SLOWRUN*) exec sleep 30;; esac`,
         `  echo '{"route":"hybrid","hits":[{"key":"k1","title":"One"}],"explain":{"schema":"search-explain/1","route":"hybrid","total_ms":4,"stages":[],"edges":[],"legs":[],"hits":[{"key":"k1","rank":1,"score":0.03,"legs":{}}]}}'; exit 0`,
         `fi`,
         `if [ "$1" = vectors ]; then echo "CALL ${name} vectors $*" >> "${log}"; echo '{"schema":"vectors/1","count":1,"total":1,"points":[{"key":"k1","v":[0,0],"g":0,"k":0,"t":"x","ts":""}],"groups":["g"],"kinds":["k"]}'; exit 0; fi`,
@@ -710,6 +710,22 @@ test('search lab: caps and bad input are 400 and run nothing', async t => {
   assert.equal((await c.post('api/search', { plugin: 'session-index', index: 'archive', query: 'x' }, { 'content-type': 'application/json' })).status, 403, 'token')
   assert.equal((await request('GET', c.url + 'api/search', { headers: c.H })).status, 405)
   assert.ok(!/CALL/.test(c.calls()), 'nothing was run')
+})
+
+test('search lab: a page that drops the connection stops the indexer it started', async t => {
+  const c = await labSetup(t)
+  const u = new URL(c.url + 'api/search')
+  const req = http.request({ host: u.hostname, port: u.port, path: u.pathname, method: 'POST', headers: c.J })
+  req.on('error', () => {})
+  req.end(JSON.stringify({ plugin: 'session-index', index: 'archive', query: 'SLOWRUN' }))
+  const t0 = Date.now()
+  while (!/CALL session-index search/.test(c.calls()) && Date.now() - t0 < 5000) await new Promise(r => setTimeout(r, 50))
+  assert.match(c.calls(), /SLOWRUN/, 'the indexer started')
+  req.destroy()
+  const t1 = Date.now()
+  while (!/search on session-index archive: auto k=10 -> exit -1/.test(c.stderr()) && Date.now() - t1 < 5000) await new Promise(r => setTimeout(r, 50))
+  assert.match(c.stderr(), /search on session-index archive: auto k=10 -> exit -1 in \d+ ms/, 'the child was killed long before its 30 s sleep')
+  assert.ok(Date.now() - t1 < 4000)
 })
 
 test('search lab: a failing or silent indexer is reported with its stderr tail', async t => {
@@ -862,6 +878,11 @@ test('options summary and the Esc order', () => {
   assert.equal(e({}), 'none')
   const keys = logic.SHORTCUTS.map(r => r[0]).join(' ')
   for (const k of ['g o', '1 to 7', '/', 'Enter', 'K', 'Up and Down', 'Esc', '?']) assert.ok(keys.includes(k), k)
+})
+
+test('css: no class of the search lab is styled by the dashboard stylesheet, and no lab rule restyles a dashboard element', async () => {
+  const { collisions } = await import('./css-collisions.mjs')
+  assert.deepEqual(collisions(), [])
 })
 
 test('names: path-like names keep their last two segments, other text is untouched', () => {

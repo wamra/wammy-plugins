@@ -26,11 +26,11 @@ L.register({
     new ResizeObserver(() => { const w = Math.round(el.clientWidth); if (w && Math.abs(w - width) > 8) { width = w; draw() } }).observe(el)
     function draw() {
       const st = L.state, m = L.model()
-      drawn = { r: st.result, sel: st.selected, th: st.theme, w: width }
+      drawn = { ph: L.phase(), r: st.result, sel: st.selected, th: st.theme, w: width }
       f.body.replaceChildren(); f.read.textContent = ''
-      if (!st.result) { f.body.append(h('p', { class: 'empty' }, L.idle('Run a query to see its score and time distribution.'))); return }
+      if (!st.result) { f.body.append(h('p', { class: 'lab-empty' }, L.idle('Run a query to see its score and time distribution.'))); return }
       const ex = m.explain
-      if (!ex) { f.body.append(h('p', { class: 'empty' }, 'This indexer did not send an explain block.')); return }
+      if (!ex) { f.body.append(h('p', { class: 'lab-empty' }, 'This indexer did not send an explain block.')); return }
       const C = ctx.colors()
       const W = Math.max(320, width || 600)
       const out = []
@@ -58,7 +58,7 @@ L.register({
         out.push(h('div', { class: 'lab4', style: 'margin:6px 0 2px;font:600 11.5px Inter,sans-serif;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)' }, 'Score gaps'), svg)
         parts.push(g1 < 3 ? `Rank 1 leads rank 2 by only ${fp(g1)} of the score spread: the order at the top is nearly a tie.` : `Rank 1 leads rank 2 by ${fp(g1)} of the score spread.`)
         if (gk != null && k > 1) parts.push(gk < 3 ? `The cut after rank ${k} falls inside a plateau (${fp(gk)}), so hit ${k} and the first miss are interchangeable.` : `A real step (${fp(gk)}) separates the last hit from the first miss.`)
-      } else out.push(h('p', { class: 'empty' }, 'Fewer than two candidates, so there is no gap to show.'))
+      } else out.push(h('p', { class: 'lab-empty' }, 'Fewer than two candidates, so there is no gap to show.'))
 
       // ---- latency ----
       const stages = (ex.stages || []).filter(s => Number(s.ms) > 0)
@@ -96,7 +96,7 @@ L.register({
       f.body.append(...out)
       f.read.textContent = parts.join(' ')
     }
-    return { update(st) { if (!drawn || drawn.r !== st.result || drawn.sel !== st.selected || drawn.th !== st.theme) draw() }, destroy() { f.body.replaceChildren() } }
+    return { update(st) { if (!drawn || drawn.ph !== L.phase() || drawn.r !== st.result || drawn.sel !== st.selected || drawn.th !== st.theme) draw() }, destroy() { f.body.replaceChildren() } }
   },
 })
 }

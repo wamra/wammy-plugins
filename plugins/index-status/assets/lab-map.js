@@ -258,13 +258,13 @@ const CSS = `
 .lm-leg button{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:0 8px;align-items:center;width:100%;text-align:left;color:var(--ink);border:0;border-bottom:1px solid var(--rule);padding:5px 2px;min-height:30px}
 .lm-leg button[aria-pressed=true]{background:var(--panel);font-weight:600}
 .lm-leg button[aria-pressed=false]{opacity:.5}
-.lm-leg .sw{width:11px;height:11px;border-radius:50%;display:block}
+.lm-leg .lm-sw{width:11px;height:11px;border-radius:50%;display:block}
 .lm-leg .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lm-leg .n,.lm-side .n{font:11.5px "JetBrains Mono",ui-monospace,monospace;color:var(--mut)}
 .lm-side{margin-top:16px;font-size:13px}
 .lm-side div.r{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--rule);padding:4px 0}
 .lm-foot{font-size:12.5px;color:var(--mut);margin-top:8px;min-height:20px}
-.lmap.stack .lm-main{grid-template-columns:minmax(0,1fr)}.lmap.stack .lm-leg{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0 18px}.lmap.stack .lm-leg h4{grid-column:1/-1}.lmap.stack .lm-stage{height:clamp(300px,56vh,560px)}
+.lmap.lm-stack .lm-main{grid-template-columns:minmax(0,1fr)}.lmap.lm-stack .lm-leg{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0 18px}.lmap.lm-stack .lm-leg h4{grid-column:1/-1}.lmap.lm-stack .lm-stage{height:clamp(300px,56vh,560px)}
 @media (prefers-reduced-motion:reduce){.lm-tip,.lm-prog i{transition:none}}
 `
 let cssDone = false
@@ -577,7 +577,7 @@ const makeView = (el, ctx) => {
       leg.append(h('button', {
         type: 'button', 'aria-pressed': on ? 'true' : 'false', title: names.join('\n'),
         onclick: ev => { if (ev.shiftKey || ev.metaKey) { S.legendSel.has(c) ? S.legendSel.delete(c) : S.legendSel.add(c) } else { S.legendSel = S.legendSel.size === 1 && S.legendSel.has(c) ? new Set() : new Set([c]) } applyFilter(); drawLegend() }
-      }, h('i', { class: 'sw', style: `background:${pal[c]}` }), h('span', { class: 'nm' }, label), h('span', { class: 'n' }, fmt(P.classCount[c]))))
+      }, h('i', { class: 'lm-sw', style: `background:${pal[c]}` }), h('span', { class: 'nm' }, label), h('span', { class: 'n' }, fmt(P.classCount[c]))))
     }
   }
 
@@ -597,7 +597,7 @@ const makeView = (el, ctx) => {
     long.textContent = `${fmt(v.count)} of ${fmt(v.total)} stored vectors, projected to two axes by PCA (together ${pct(varr, 0)} of the variance), coloured by ${v.groups.length > 1 ? 'group' : 'index'}. Dots near the hits are bright. Nearby dots are close in meaning; the two axes keep only part of the variance, so distances are indicative, not exact.`
     const ex = explain()
     if (!ex) { read.textContent = 'Run a search to see where the query and its hits land.'; return }
-    if (!S.hits.length) { read.textContent = ex.embed && ex.embed.ok === false ? 'The query was not embedded (' + (ex.embed.error || 'embedder unavailable') + '), so it has no position on the map.' : 'This route returned no hit positions: build the map, then run the search again.'; return }
+    if (!S.hits.length) { read.textContent = !(ex.hits || []).length ? 'The search found no hit, so nothing is placed on the map.' : ex.embed && ex.embed.ok === false ? 'The query was not embedded (' + (ex.embed.error || 'embedder unavailable') + '), so it has no position on the map.' : 'This route returned no hit positions: build the map, then run the search again.'; return }
     // typical distance between any two sample points vs between the hits
     const rnd = mulberry32(7), m = Math.min(400, P.n)
     const d = []
@@ -791,7 +791,7 @@ const makeView = (el, ctx) => {
 
   // ---- resize and theme
   const ro = new ResizeObserver(() => {
-    lmEl.classList.toggle('stack', sh.body.clientWidth < 820)
+    lmEl.classList.toggle('lm-stack', sh.body.clientWidth < 820)
     if (S.renderer) { S.renderer.resize(stage.clientWidth, stage.clientHeight); scheduleOverlay() }
     if (!S.vec && !S.loading && !S.err && S.st && visible()) load(false)
   })
@@ -811,7 +811,7 @@ const makeView = (el, ctx) => {
         // another index: forget the old map
         backToGlobal(); S.vec = null; S.prep = null; S.vecKey = ''; S.full = null; S.err = ''; S.hits = []; S.query = null; cur = null
         if (S.renderer) S.renderer.setPoints({ x: new Float32Array(0), y: new Float32Array(0), cat: new Uint8Array(0), prox: new Float32Array(0) })
-        leg.replaceChildren(); showMsg('Loading the map for this index…')
+        leg.replaceChildren(); showMsg('Building the map for this index.')
       }
       if (!S.vec && !S.loading && key && visible() && !S.err) load(false)
       if (S.prep && state.result !== prevResult) {

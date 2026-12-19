@@ -38,9 +38,9 @@ const DIV = { light: { lo: [140, 81, 10], hi: [1, 102, 94] }, dark: { lo: [223, 
 
 const CSS = `
 .lc .grid2{display:grid;grid-template-columns:minmax(0,1fr);gap:26px 40px}
-@media (min-width:1100px){.lc .grid2.two{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+@media (min-width:1100px){.lc .grid2.lc-two{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
 .lc h4{font:600 11.5px/1.2 Inter,system-ui,sans-serif;letter-spacing:.07em;text-transform:uppercase;color:var(--mut);margin:0 0 4px}
-.lc .sub{font-size:13px;color:var(--mut);margin:0 0 8px;max-width:64ch}
+.lc .lc-sub{font-size:13px;color:var(--mut);margin:0 0 8px;max-width:64ch}
 .lc .sec{border-top:1px solid var(--rule);padding-top:12px;min-width:0}
 .lc .ctl{display:flex;gap:4px 16px;flex-wrap:wrap;align-items:center;margin:0 0 8px}
 .lc .ctl button{background:none;border:0;border-bottom:1px solid var(--rule2);color:var(--teal);padding:2px 1px;font:inherit;font-size:13.5px;min-height:30px;cursor:pointer}
@@ -51,10 +51,10 @@ const CSS = `
 .lc svg g.cell:focus-visible rect.bx,.lc svg rect.sel{stroke:var(--teal);stroke-width:2}
 .lc .key{display:flex;align-items:center;gap:8px;font:11.5px "JetBrains Mono",ui-monospace,monospace;color:var(--mut);margin-top:8px}
 .lc .key i{display:block;width:150px;height:8px}
-.lc .tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;line-height:1.4;padding:6px 9px;border-radius:3px;max-width:300px;z-index:30;opacity:0;transition:opacity .1s;overflow-wrap:anywhere}
-.lc .tip small{display:block;font:11.5px "JetBrains Mono",ui-monospace,monospace;opacity:.85}
+.lc .lc-tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;line-height:1.4;padding:6px 9px;border-radius:3px;max-width:300px;z-index:30;opacity:0;transition:opacity .1s;overflow-wrap:anywhere}
+.lc .lc-tip small{display:block;font:11.5px "JetBrains Mono",ui-monospace,monospace;opacity:.85}
 .lc .wide{overflow-x:auto}
-@media (prefers-reduced-motion:reduce){.lc .tip{transition:none}}
+@media (prefers-reduced-motion:reduce){.lc .lc-tip{transition:none}}
 `
 let cssDone = false
 
@@ -82,7 +82,7 @@ const make = (el, ctx) => {
   const IX = window.IXLab
   const sh = IX.shell(el, { title: 'Cosine', what: 'Cosine: 1 is the same direction, 0 unrelated.', detail: 'Cosine is the angle between two stored vectors: 1 means the same direction, 0 unrelated. Three views of it: hit against hit, query word against hit, and query against hit.' })
   el.classList.add('lc')
-  const tip = h('div', { class: 'tip' })
+  const tip = h('div', { class: 'lc-tip' })
   document.body.append(tip)
   const S = { order: 'cluster', st: null, w: 600 }
   const bClust = h('button', { type: 'button', class: 'tb', 'aria-pressed': 'true', onclick: () => setOrder('cluster') }, 'Alike hits together')
@@ -166,11 +166,11 @@ const make = (el, ctx) => {
     const M = IX.model && IX.model()
     const I = info(M)
     for (const s of [secA, secB, secC]) s.replaceChildren()
-    g2.classList.remove('two')
+    g2.classList.remove('lc-two')
     const sel = st.selected != null ? String(st.selected) : null
     if (!I) {
       const why = !st.result ? 'Run a search first.' : M && M.explain && M.explain.embed && M.explain.embed.ok === false ? 'The query could not be embedded, so there are no cosines to show.' : 'This answer carries no cosines: they exist for routes that use vectors, once the map has been built.'
-      secA.append(h('p', { class: 'empty' }, why)); sh.read.textContent = ''
+      secA.append(h('p', { class: 'lab-empty' }, why)); sh.read.textContent = ''
       secB.hidden = secC.hidden = true
       return
     }
@@ -195,17 +195,17 @@ const make = (el, ctx) => {
     const rowsA = order.map(i => ({ label: `${I.items[i].rank}  ${clip(I.items[i].title, Math.max(6, Math.floor((left - 14) / 6.3) - 4))}`, full: I.items[i].full, key: I.items[i].key }))
     const colsA = order.map(i => ({ label: String(I.items[i].rank), full: I.items[i].full, key: I.items[i].key }))
     secA.append(h('h4', {}, 'Hit against hit'),
-      h('p', { class: 'sub' }, 'Each cell is the cosine between two hits. Teal is more alike than the average pair, brown less alike; the middle is the mean.'),
+      h('p', { class: 'lc-sub' }, 'Each cell is the cosine between two hits. Teal is more alike than the average pair, brown less alike; the middle is the mean.'),
       h('div', { class: 'wide' }, matrixSvg({
         rows: rowsA, cols: colsA, val: (r, c) => Mx[order[r]][order[c]], colour: divCol, cell: cellA, left, top: 24, fmt: v => v.toFixed(2).replace(/^0/, ''),
         aria: 'Cosine between every pair of hits', selKey: sel
       })),
       legend(css(D.lo), css(D.hi), f2(lo), f2(hi), css(mid)),
-      h('p', { class: 'sub', style: 'margin-top:4px' }, `Mean of the pairs ${f2(mean)}; centre colour = ${f2(mean)}.`))
+      h('p', { class: 'lc-sub', style: 'margin-top:4px' }, `Mean of the pairs ${f2(mean)}; centre colour = ${f2(mean)}.`))
     // ---- (b) term by hit
     const T = I.terms
     if (T && Array.isArray(T.terms) && T.terms.length && Array.isArray(T.matrix)) {
-      g2.classList.toggle('two', twoCol)
+      g2.classList.toggle('lc-two', twoCol)
       let tlo = Infinity, thi = -Infinity
       for (const r of T.matrix) for (const v of r) { tlo = Math.min(tlo, v); thi = Math.max(thi, v) }
       const seq = v => mix(mid, D.hi, (v - tlo) / Math.max(thi - tlo, 1e-6))
@@ -214,17 +214,17 @@ const make = (el, ctx) => {
       const cellB = clamp(Math.floor(((twoCol ? S.w * 0.4 : Math.min(S.w, 640)) - 100) / n), 14, 52)
       const rowsB = T.terms.map((t, i) => ({ label: clip(t, 16), full: t }))
       secB.append(h('h4', {}, 'Query word against hit'),
-        h('p', { class: 'sub' }, `Each word of the query embedded on its own (${Math.round(T.ms || 0)} ms), against each hit. The darker the teal, the harder the word pulls toward that hit. The bold row pulls hardest.`),
+        h('p', { class: 'lc-sub' }, `Each word of the query embedded on its own (${Math.round(T.ms || 0)} ms), against each hit. The darker the teal, the harder the word pulls toward that hit. The bold row pulls hardest.`),
         h('div', { class: 'wide' }, matrixSvg({
           rows: rowsB, cols: colsA, val: (r, c) => T.matrix[r][order[c]], colour: seq, cell: cellB, left: 100, top: 24, fmt: v => v.toFixed(2).replace(/^0/, ''),
           aria: 'Cosine between each query word and each hit', rowMark: top, selKey: sel
         })),
         legend(css(mid), css(D.hi), f2(tlo), f2(thi)),
-        h('p', { class: 'sub', style: 'margin-top:4px' }, T.terms.length > 1 ? `"${T.terms[top]}" averages ${f2(means[top])}, "${T.terms[low]}" only ${f2(means[low])}.` : ''))
+        h('p', { class: 'lc-sub', style: 'margin-top:4px' }, T.terms.length > 1 ? `"${T.terms[top]}" averages ${f2(means[top])}, "${T.terms[low]}" only ${f2(means[low])}.` : ''))
       I.termTop = [T.terms[top], means[top]]
     } else {
       secB.append(h('h4', {}, 'Query word against hit'),
-        h('p', { class: 'sub' }, 'Not computed. Tick "Explain terms" in the query bar and run the search again: every word of the query is embedded on its own and compared with each hit.'),
+        h('p', { class: 'lc-sub' }, 'Not computed. Tick "Explain terms" in the query bar and run the search again: every word of the query is embedded on its own and compared with each hit.'),
         h('div', { class: 'ctl' }, h('button', { type: 'button', onclick: () => { if (typeof IX.run === 'function') { IX.state.terms = true; const b = document.getElementById('lab-terms'); if (b) b.checked = true; IX.run() } } }, 'Run again with terms')))
     }
     // ---- (c) query against hit
@@ -248,8 +248,8 @@ const make = (el, ctx) => {
         svg.append(g)
       })
       // the bars are on the rank order of the matrix above, so the order switch moves them too
-      secC.append(h('h4', {}, 'Query against hit'), h('p', { class: 'sub' }, 'Cosine between the query vector and each hit, bar length from 0 to the largest. The score the ranking used may differ: this is the plain angle.'), h('div', { class: 'wide' }, svg))
-    } else secC.append(h('h4', {}, 'Query against hit'), h('p', { class: 'sub' }, 'The query vector is not available for this answer.'))
+      secC.append(h('h4', {}, 'Query against hit'), h('p', { class: 'lc-sub' }, 'Cosine between the query vector and each hit, bar length from 0 to the largest. The score the ranking used may differ: this is the plain angle.'), h('div', { class: 'wide' }, svg))
+    } else secC.append(h('h4', {}, 'Query against hit'), h('p', { class: 'lc-sub' }, 'The query vector is not available for this answer.'))
     // ---- the reading
     const qMean = q.length ? q.reduce((a, b) => a + b, 0) / q.length : null
     let r = pairs90 ? `${inv.size} of ${n} hits are above 0.90 similar to another hit: they say much the same thing.` : `No two hits are above 0.90 similar (closest pair ${f2(mx)}, ranks ${I.items[mxp[0]].rank} and ${I.items[mxp[1]].rank}), so the hits are not redundant.`

@@ -404,9 +404,9 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
   const labCwd = (plugin, ix) => (plugin === 'session-index' ? sessionCwd() : ix.path && isDir(ix.path) ? ix.path : undefined)
   const labRoot = (plugin, ix) => (plugin === 'specs-index' ? ['--root', ix.path] : [])
   const labEnv = { SESSION_INDEX_METRICS: 'off', CODE_INDEX_METRICS: 'off', SPECS_INDEX_METRICS: 'off' }
-  const runLab = (argv, cwd, timeoutMs) => new Promise(resolve => {
-    execFile(argv[0], argv.slice(1), { cwd, timeout: timeoutMs, maxBuffer: 256 << 20, windowsHide: true, env: { ...process.env, NO_COLOR: '1', ...labEnv } }, (err, stdout, stderr) => {
-      resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, killed: !!(err && err.killed), stdout: String(stdout || ''), stderr: String(stderr || ''), spawnError: err && typeof err.code === 'string' ? err.code : '' })
+  const runLab = (argv, cwd, timeoutMs, signal) => new Promise(resolve => {
+    execFile(argv[0], argv.slice(1), { cwd, timeout: timeoutMs, signal, maxBuffer: 256 << 20, windowsHide: true, env: { ...process.env, NO_COLOR: '1', ...labEnv } }, (err, stdout, stderr) => {
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, killed: !!(err && err.killed), aborted: !!(err && err.name === 'AbortError'), stdout: String(stdout || ''), stderr: String(stderr || ''), spawnError: err && typeof err.code === 'string' ? err.code : '' })
     })
   })
   const stderrTail = s => stripAnsi(s).trim().split('\n').slice(-6).join('\n').slice(-1200)
@@ -426,7 +426,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
     }
     return out
   }
-  async function doSearch(b) {
+  async function doSearch(b, signal) {
     const ix = findIndex(b.plugin, b.index, b.path)
     const plugin = ix.plugin
     if (typeof b.query !== 'string') throw bad('query is required')
@@ -446,11 +446,12 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
     const flags = ['--json', '--explain', ...(b.terms ? ['--explain-terms'] : []), '--mode', mode, '--k', String(k), ...filters]
     const rest = [...labRoot(plugin, ix), ...flags, '--', query]
     const t0 = process.hrtime.bigint()
-    const r = await runLab([...bin, 'search', ...rest], labCwd(plugin, ix), 60_000)
+    const r = await runLab([...bin, 'search', ...rest], labCwd(plugin, ix), 60_000, signal)
     const ms = Number(process.hrtime.bigint() - t0) / 1e6
     const display = `${plugin} search ${[...labRoot(plugin, ix), ...flags].map(q).join(' ')} -- ${q(query)}`
     // The query text is not logged: only the plugin, the index and the outcome.
     log(`search on ${plugin} ${ix.id}: ${mode} k=${k} -> exit ${r.code} in ${Math.round(ms)} ms`)
+    if (r.aborted) return { ok: false, error: 'cancelled', stderr_tail: '' }   // the page went away or pressed Esc: the indexer was stopped
     if (r.code !== 0) {
       const err = stderrTail(r.stderr)
       if (/flag provided but not defined: -{1,2}explain/.test(r.stderr)) { labCaps.delete(bin.join('\0')); return { ok: false, error: 'binary has no --explain', stderr_tail: err } }
@@ -555,7 +556,13 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
       const only = m => { if (method !== m) throw new HttpError(405, `${m} only`) }
       if (p === '/api/actions') { only('GET'); return json(res, 200, catalogue()) }
       if (p === '/api/search/capabilities') { only('GET'); return json(res, 200, await doCapabilities()) }
-      if (p === '/api/search') { only('POST'); return json(res, 200, await doSearch(await jsonBody(req))) }
+      if (p === '/api/search') {
+        only('POST')
+        // a page that cancels (Esc) or closes drops the connection: stop the indexer instead of letting it run to its timeout
+        const ac = new AbortController()
+        res.on('close', () => { if (!res.writableEnded) ac.abort() })
+        return json(res, 200, await doSearch(await jsonBody(req), ac.signal))
+      }
       if (p === '/api/vectors') {
         only('GET')
         const v = await doVectors(url)

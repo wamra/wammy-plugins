@@ -23,11 +23,11 @@ const css = `
 .chip{font:11.5px "JetBrains Mono",ui-monospace,monospace;border:1px solid var(--rule2);padding:0 5px;line-height:19px;white-space:nowrap}
 .chip.top{border-color:var(--teal);color:var(--teal)}
 .chip.no{color:var(--mut);border-style:dashed}
-.chip.mk{background:var(--teal);color:var(--bg);border-color:var(--teal)}
+.chip.rs-mk{background:var(--teal);color:var(--bg);border-color:var(--teal)}
 .rr .sc{font:11.5px "JetBrains Mono",ui-monospace,monospace;text-align:right}
 .rr .sc .bar2{height:5px;background:var(--rule);margin:3px 0 2px}
 .rr .sc .bar2 i{display:block;height:100%;background:var(--teal)}
-.rr .sc .cs{color:var(--mut)}
+.rr .sc .rs-cs{color:var(--mut)}
 .rs-w{container-type:inline-size}
 @container (max-width:600px){.rr .sn{-webkit-line-clamp:1}.rr{grid-template-columns:22px minmax(0,1fr) 76px;gap:4px 10px}.rr .lg2{grid-column:2/4;justify-content:flex-start;max-width:none;order:3}.rr.hd .lgh{display:none}}
 `
@@ -40,15 +40,15 @@ L.register({
     const f = L.shell(el, { title: 'Results', what: 'The final ranking: chips are leg ranks, bars the score.', detail: 'The final ranking: chips are each leg’s rank, the bar is the score on this route’s own scale.' })
     const list = h('div', { class: 'rs', role: 'listbox', tabindex: '0', 'aria-label': 'Ranked hits', 'aria-activedescendant': '' })
     f.body.classList.add('rs-w'); f.body.append(list)
-    let rows = [], ranFor = undefined
+    let rows = [], ranFor = undefined, phase = ''
     const idOf = k => 'rs-' + String(k).replace(/[^A-Za-z0-9_-]/g, '_')
     function build() {
       const st = L.state, m = L.model()
-      list.replaceChildren(); rows = []; ranFor = st.result
+      list.replaceChildren(); rows = []; ranFor = st.result; phase = L.phase()
       f.read.textContent = ''
-      if (!st.result) { list.className = ''; list.replaceChildren(h('p', { class: 'empty' }, L.idle('No query yet. Type one above and press Enter.'))); return }
+      if (!st.result) { list.className = ''; list.replaceChildren(h('p', { class: 'lab-empty' }, L.idle('No query yet. Type one above and press Enter.'))); return }
       list.className = 'rs'
-      if (!m.hits.length) { list.replaceChildren(h('p', { class: 'empty' }, 'No hit. Try other words or another mode.')); f.read.textContent = ''; return }
+      if (!m.hits.length) { list.replaceChildren(h('p', { class: 'lab-empty' }, 'No hit. Try other words or another mode.')); f.read.textContent = ''; return }
       const cos = m.explain?.cosine, cmap = new Map(cos ? cos.keys.map((k, i) => [String(k), cos.query?.[i]]).filter(([, v]) => v != null) : [])
       const legIds = m.legs.map(l => l.id)
       const sc = L.logic.scoreScale(m.explain, m.hits)
@@ -64,7 +64,7 @@ L.register({
           h('span', { class: 'rk' }, String(x.rank)),
           h('div', {}, h('div', { class: 'tt', title: lab.full }, lab.title), lab.sub || dups.has(x.key) ? h('div', { class: 'sb' }, h('span', { title: lab.subFull }, lab.sub), dups.has(x.key) ? h('span', { class: 'dup', title: `cosine ${dups.get(x.key).cos.toFixed(3)} to hit ${dups.get(x.key).rank}` }, `same text as #${dups.get(x.key).rank}`) : '') : '', lab.body ? h('div', { class: 'sn' }, clip(lab.body, 220)) : ''),
           h('div', { class: 'lg2' }, ...chips),
-          h('div', { class: 'sc' }, h('div', { title: `${sc.label} ${x.score}` }, sg(x.score)), h('div', { class: 'bar2', 'aria-hidden': 'true' }, h('i', { style: `width:${sc.bar(x.score).toFixed(1)}%` })), cmap.has(x.key) ? h('div', { class: 'cs' }, `cos ${Number(cmap.get(x.key)).toFixed(3)}`) : ''))
+          h('div', { class: 'sc' }, h('div', { title: `${sc.label} ${x.score}` }, sg(x.score)), h('div', { class: 'bar2', 'aria-hidden': 'true' }, h('i', { style: `width:${sc.bar(x.score).toFixed(1)}%` })), cmap.has(x.key) ? h('div', { class: 'rs-cs' }, `cos ${Number(cmap.get(x.key)).toFixed(3)}`) : ''))
         list.append(row); rows.push({ x, row })
       }
       // the one reading: how many hits only one leg found
@@ -86,7 +86,7 @@ L.register({
         row.classList.toggle('hov', st.hover === x.key)
         const from = fs ? !!x.legs?.[fs] : null
         row.classList.toggle('dim', fs != null && !from)
-        for (const c of row.querySelectorAll('.chip')) c.classList.toggle('mk', fs != null && c.dataset.leg === fs && from)
+        for (const c of row.querySelectorAll('.chip')) c.classList.toggle('rs-mk', fs != null && c.dataset.leg === fs && from)
       }
       list.setAttribute('aria-activedescendant', st.selected ? idOf(st.selected) : '')
       if (st.selected) { const r = rows.find(r => r.x.key === st.selected); if (r && !list.matches(':hover')) r.row.scrollIntoView({ block: 'nearest' }) }
@@ -99,7 +99,7 @@ L.register({
       else if (e.key === 'End') { e.preventDefault(); L.select(rows[rows.length - 1].x.key) }
       else if (e.key === 'Enter') { e.preventDefault(); if (i < 0) L.select(rows[0].x.key); $('.lab-insp')?.setAttribute('tabindex', '-1'); $('.lab-insp')?.focus({ preventScroll: false }) }
     })
-    return { update(st) { if (ranFor !== st.result) build(); else mark() }, destroy() { list.replaceChildren() } }
+    return { update(st) { if (ranFor !== st.result || phase !== L.phase()) build(); else mark() }, destroy() { list.replaceChildren() } }
   },
 })
 }
