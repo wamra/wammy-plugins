@@ -761,24 +761,37 @@ test('search lab: vectors are cached per index, size, dims and database time', a
   for (const q of ['limit=0', 'limit=200001', 'dims=0', 'dims=33', 'limit=abc', 'dims=2.5']) assert.equal((await c.api(`api/vectors?plugin=specs-index&index=proj&${q}`)).status, 400, q)
 })
 
-test('search lab: the live page inlines vendored libraries, the host and every lab view, and allows blob workers', async t => {
+test('search lab: the live page carries none of the lab, GET /api/lab.js hands its scripts out in order to a page with the token', async t => {
   const c = await labSetup(t)
+  const assets = path.join(path.dirname(SCRIPT), '..', 'assets')
   assert.match(c.page, /worker-src blob:/)
-  assert.ok(c.page.includes('window.IXLab'))
-  for (const id of ["id: 'plan'", "id: 'results'", "id: 'fusion'", "id: 'dist'", "id: 'compare'"]) assert.ok(c.page.includes(id), id)
-  for (const f of fs.readdirSync(path.join(path.dirname(SCRIPT), '..', 'assets')).filter(x => /^lab-.*\.js$/.test(x))) assert.ok(c.page.includes(fs.readFileSync(path.join(path.dirname(SCRIPT), '..', 'assets', f), 'utf8').slice(0, 80).replace(/<\/script/gi, '<\\/script')), `${f} is inlined`)
+  assert.ok(!c.page.includes('IXLab.register') && !c.page.includes('dagre') && !c.page.includes('UMAPLib'), 'Observe and Control load no lab code')
+  assert.ok(c.page.includes('/api/lab.js'), 'control.js knows where to fetch it')
+  assert.equal((await c.api('api/lab.js', {})).status, 403, 'token required')
+  const r = await c.api('api/lab.js')
+  assert.equal(r.status, 200)
+  const names = r.json.files.map(f => f.name)
+  assert.deepEqual(names.filter(n => n.startsWith('vendor/')), fs.readdirSync(path.join(assets, 'vendor')).filter(n => n.endsWith('.js')).sort().map(n => 'vendor/' + n))
+  assert.ok(names.indexOf('search.js') > names.findLastIndex(n => n.startsWith('vendor/')), 'vendored libraries first, then the host')
+  for (const id of ['search-plan.js', 'search-results.js', 'search-fusion.js', 'search-dist.js', 'search-compare.js', 'search-logic.js', 'lab-map.js', 'lab-cosine.js']) assert.ok(names.indexOf(id) > names.indexOf('search.js'), `${id} after the host`)
+  assert.ok(names.indexOf('lab-map.js') > names.indexOf('search-results.js'), 'lab-*.js views last')
+  const vm = await import('node:vm')
+  for (const f of r.json.files) {
+    assert.equal(f.text, fs.readFileSync(path.join(assets, f.name), 'utf8'), `${f.name} is served as it is on disk`)
+    assert.doesNotThrow(() => new vm.Script(f.text, { filename: f.name }), f.name)
+  }
   const { dir, args } = setup(t, [['session-index', sessions]])
   const out = path.join(dir, 'page.html')
   assert.equal(run([...args, '--only', 'session-index', '--html', '--out', out], dir).status, 0)
   const html = fs.readFileSync(out, 'utf8')
-  assert.ok(!html.includes('IXLab') && !html.includes('/api/search'), 'the static page has no search lab')
+  assert.ok(!html.includes('IXLab') && !html.includes('/api/search') && !html.includes('/api/lab.js'), 'the static page has no search lab')
 })
 
 test('search lab: every inline script of the live page parses', async t => {
   const c = await labSetup(t)
   const vm = await import('node:vm')
   const blocks = [...c.page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1])
-  assert.ok(blocks.length >= 6, `scripts found: ${blocks.length}`)
+  assert.ok(blocks.length >= 3, `scripts found: ${blocks.length}`)
   blocks.forEach((b, i) => assert.doesNotThrow(() => new vm.Script(b, { filename: `inline-${i}.js` }), `inline script ${i}`))
 })
 

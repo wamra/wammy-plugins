@@ -10,6 +10,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const MAX_BODY = 64 * 1024
 const MAX_LOG_CHUNK = 256 * 1024
@@ -118,6 +119,16 @@ const LAB_FILTERS = {
 }
 
 // ---- small helpers -----------------------------------------------------------------------------------------------
+
+// The search lab's scripts, in load order: vendored libraries, the host (search.js), its views (search-*.js), then the lab-*.js views.
+// They are not part of the page: the page asks for them the first time the Search area opens (GET /api/lab.js), so Observe and
+// Control load exactly what they loaded before the lab existed.
+const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets')
+export function labFiles() {
+  const part = dir => { try { return fs.readdirSync(dir).filter(f => f.endsWith('.js')).sort() } catch { return [] } }
+  return [...part(path.join(ASSETS, 'vendor')).map(f => `vendor/${f}`), 'search.js', ...part(ASSETS).filter(f => /^search-.*\.js$/.test(f)), ...part(ASSETS).filter(f => /^lab-.*\.js$/.test(f))]
+}
+const labBundle = () => ({ schema: 'index-status-lab/1', files: labFiles().map(name => ({ name, text: fs.readFileSync(path.join(ASSETS, name), 'utf8') })) })
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status } }
 const bad = m => new HttpError(400, m)
@@ -555,6 +566,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
       const method = req.method
       const only = m => { if (method !== m) throw new HttpError(405, `${m} only`) }
       if (p === '/api/actions') { only('GET'); return json(res, 200, catalogue()) }
+      if (p === '/api/lab.js') { only('GET'); return json(res, 200, labBundle()) }
       if (p === '/api/search/capabilities') { only('GET'); return json(res, 200, await doCapabilities()) }
       if (p === '/api/search') {
         only('POST')

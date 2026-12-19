@@ -570,15 +570,11 @@ function renderHtml(b, live = null) {
     const assets = path.join(HERE, '..', 'assets')
     const read = f => fs.readFileSync(path.join(assets, f), 'utf8').replace(/<\/script/gi, '<\\/script')
     const js = ['live.js', 'control.js'].map(read).join('\n')
-    // The search lab: vendored libraries first, then the host (search.js) and its views (search-*.js), then every lab-*.js view. Each file is its
-    // own <script>, so a vendored library cannot trip over the names of the host; they talk through window.IXLab.
-    const part = dir => { try { return fs.readdirSync(dir).filter(f => f.endsWith('.js')).sort() } catch { return [] } }
-    const labFiles = [...part(path.join(assets, 'vendor')).map(f => `vendor/${f}`), 'search.js', ...part(assets).filter(f => /^search-.*\.js$/.test(f)), ...part(assets).filter(f => /^lab-.*\.js$/.test(f))]
-    const lab = labFiles.map(f => `<script>${read(f)}</script>`).join('\n')
+    // The search lab's scripts are not in the page: control.js fetches them from /api/lab.js when the Search area first opens.
     const cfg = JSON.stringify(live).replace(/</g, '\\u003c')
     page = page.replace(csp, () => `${csp} connect-src 'self'; worker-src blob:;`)
       .replace('</head>', () => '<link rel="icon" href="data:,">\n</head>') // or the browser asks for /favicon.ico, which the policy refuses
-      .replace('</body>', () => `<script>const LIVE=${cfg};\n${js}</script>\n${lab}\n</body>`)
+      .replace('</body>', () => `<script>const LIVE=${cfg};\n${js}</script>\n</body>`)
   }
   // A function replacer, so "$" sequences in the data are never read as replacement patterns.
   return page.replace('/*D3*/', () => d3.replace(/<\/script/gi, '<\\/script')).replace('/*DATA*/null', () => data)

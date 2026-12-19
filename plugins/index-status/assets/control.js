@@ -222,7 +222,7 @@ function setArea(a, s, quiet) {
   fitHeader()
   if (was !== a) { scrollTo({ top: 0 }); document.dispatchEvent(new Event('ixs-area')) }
   if (a === 'control') { showSub(); tick(true) }
-  if (a === 'search') { if (!DATA || !CAT) loadData().then(() => SHELL.onData?.()); SHELL.onArea?.(a, was) }
+  if (a === 'search') { if (!DATA || !CAT) loadData().then(() => SHELL.onData?.()); ensureLab().then(() => SHELL.onArea?.(a, was), e => labFailed(e)) }
 }
 function setSub(s) { sub = s; setArea('control', s); $('#s-' + s)?.focus() }
 function showSub() {
@@ -633,7 +633,20 @@ async function openPalette() {
   draw(); input.focus()
 }
 
-// The Search area (assets/search.js) is a separate script; it mounts into srch-wrap and talks to this one through SHELL.
+// The Search area (assets/search.js and its views) is not part of this page: the first time the area opens, its scripts are fetched from
+// /api/lab.js and run in order (each as its own script, so a vendored library cannot trip over the names of the host). Nothing of it
+// runs, is parsed or is styled before that, so Observe and Control cost what they cost without the lab.
+let labP = null
+function ensureLab() {
+  if (window.IXLab) return Promise.resolve()
+  return (labP ||= (async () => {
+    const r = await api('/api/lab.js')
+    if (!r.ok || !Array.isArray(r.body.files)) throw new Error(r.body.error || `HTTP ${r.status}`)
+    for (const f of r.body.files) { const s = document.createElement('script'); s.textContent = f.text; document.head.append(s); s.remove() }
+  })().catch(e => { labP = null; throw e }))
+}
+const labFailed = e => srchWrap.replaceChildren(h('p', { class: 'stat err', role: 'alert' }, `The search lab could not be loaded (${e.message || e}). Reload the page; if it stays like this, the dashboard server log has the reason.`))
+// The Search area mounts into srch-wrap and talks to this script through SHELL.
 const SHELL = window.IXShell = {
   token: TOKEN, h, $, $$, fmt, short, store, api, say, keyOf, srchWrap, interval: LIVE.interval,
   area: () => area, setArea, toggleTheme, openPalette: () => openPalette(),
