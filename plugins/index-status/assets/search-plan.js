@@ -61,7 +61,7 @@ L.register({
 
     function draw() {
       const st = L.state, m = L.model(), ex = m?.explain
-      last = { r: st.result, sel: st.focusStage, th: st.theme }
+      last = { r: st.result, sel: st.focusStage, th: st.theme, v: st.view }
       host.replaceChildren()
       if (!st.result) { f.read.textContent = ''; host.append(h('p', { class: 'empty' }, st.busy ? 'Searching…' : 'Run a query to see its plan.')); return }
       if (!ex || !Array.isArray(ex.stages) || !ex.stages.length) { f.read.textContent = ''; host.append(h('p', { class: 'empty' }, 'This indexer did not send an explain block, so there is no plan to draw.')); return }
@@ -84,7 +84,7 @@ L.register({
       const g = layoutGraph(nodes, edges, dir)
       const slow = stages.filter(s => s.id !== 'route').reduce((a, s) => (!a || s.ms > a.ms ? s : a), null)
       const maxRows = Math.max(1, ...stages.map(s => Number(s.rows_out) || 0))
-      const svg = sv('svg', { viewBox: `0 0 ${Math.ceil(g.w)} ${Math.ceil(g.h + 16)}`, role: 'group', 'aria-label': `Plan: ${stages.map(s => `${s.label} ${ms1(s.ms)}`).join(', ')}`, style: `max-width:${Math.max(360, Math.ceil(g.w) * (wide ? 1.15 : 1.6))}px` })
+      const svg = sv('svg', { viewBox: `0 0 ${Math.ceil(g.w)} ${Math.ceil(g.h + 16)}`, role: 'group', 'aria-label': `Plan: ${stages.map(s => `${s.label} ${ms1(s.ms)}`).join(', ')}`, style: `max-width:${Math.max(360, Math.ceil(g.w) * (st.view === 'plan' ? 1.7 : wide ? 1.15 : 1.6))}px` })
       const defs = sv('defs', {}, sv('marker', { id: 'pl-arr', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' }, sv('path', { d: 'M0,0 L8,4 L0,8 z', fill: C.rule2 })))
       svg.append(defs)
       const line = d3.line().x(p => p.x).y(p => p.y).curve(d3.curveBasis)
@@ -130,7 +130,7 @@ L.register({
       f.read.style.color = embedFailed ? 'var(--red)' : ''
       void sum
     }
-    return { update(st) { if (!last || last.r !== st.result || last.sel !== st.focusStage || last.th !== st.theme) draw() }, destroy() { host.replaceChildren() } }
+    return { update(st) { if (!last || last.r !== st.result || last.sel !== st.focusStage || last.th !== st.theme || last.v !== st.view) draw() }, destroy() { host.replaceChildren() } }
   },
 })
 }

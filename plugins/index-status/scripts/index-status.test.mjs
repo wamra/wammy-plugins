@@ -582,3 +582,186 @@ test('control: config reports the active preset and the source of preset values,
   assert.equal(g.sources['summarize.enabled'], 'preset lite')
   assert.equal(g.preset_values['summarize budget (manual)'], '10m0s (preset lite)')
 })
+// ---- search lab: /api/search, /api/vectors, /api/search/capabilities -----------------------------------------------------
+
+// Fake indexers that record argv and the metrics variables of every search and vectors call. `new` ones know
+// --explain and vectors; the `old` one prints no such option in its help and refuses the flag.
+function fakeLab(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-lab-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const root = path.join(dir, 'proj')
+  fs.mkdirSync(path.join(root, '.index'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.index', 'x.db'), 'db')
+  const log = path.join(dir, 'calls.log')
+  const mk = (name, env, { legacy = false } = {}) => {
+    const f = path.join(dir, name)
+    const envFile = path.join(dir, name + '.json')
+    fs.writeFileSync(envFile, JSON.stringify(env))
+    fs.writeFileSync(f, [
+      '#!/bin/sh',
+      `if [ "$1" = version ]; then echo "${name} v9.9.9"; exit 0; fi`,
+      `if [ "$1" = status ]; then cat "${envFile}"; exit 0; fi`,
+      legacy
+        ? `if [ "$1" = search ] && [ "$2" = --help ]; then echo "Usage of search:" >&2; echo "  -json" >&2; exit 0; fi\nif [ "$1" = vectors ]; then echo "unknown command vectors" >&2; exit 2; fi\nif [ "$1" = search ]; then echo "flag provided but not defined: -explain" >&2; exit 2; fi`
+        : `if [ "$1" = search ] && [ "$2" = --help ]; then echo "Usage of search:" >&2; echo "  -explain" >&2; echo "  -json" >&2; exit 0; fi\nif [ "$1" = vectors ] && [ "$2" = --help ]; then echo "Usage of vectors:" >&2; echo "  -limit int" >&2; exit 0; fi`,
+      legacy ? '' : [
+        `if [ "$1" = search ]; then`,
+        `  { echo "CALL ${name} search"; for a in "$@"; do printf 'ARG[%s]\\n' "$a"; done; echo "ENV s=$SESSION_INDEX_METRICS c=$CODE_INDEX_METRICS p=$SPECS_INDEX_METRICS"; } >> "${log}"`,
+        `  case "$*" in *FAIL*) echo "boom: database is locked" >&2; exit 1;; *NOJSON*) echo "plain text"; exit 0;; esac`,
+        `  echo '{"route":"hybrid","hits":[{"key":"k1","title":"One"}],"explain":{"schema":"search-explain/1","route":"hybrid","total_ms":4,"stages":[],"edges":[],"legs":[],"hits":[{"key":"k1","rank":1,"score":0.03,"legs":{}}]}}'; exit 0`,
+        `fi`,
+        `if [ "$1" = vectors ]; then echo "CALL ${name} vectors $*" >> "${log}"; echo '{"schema":"vectors/1","count":1,"total":1,"points":[{"key":"k1","v":[0,0],"g":0,"k":0,"t":"x","ts":""}],"groups":["g"],"kinds":["k"]}'; exit 0; fi`,
+      ].join('\n'),
+      'exit 0', '',
+    ].join('\n'), { mode: 0o755 })
+    return f
+  }
+  const specs = envelope('specs-index', [{ id: 'proj', kind: 'specs', path: root, state: 'ok', stages: [stage('documents', 'Documents', 1, 1)], counts: {}, attention: [], checks: [] }])
+  const oldDoc = envelope('code-index', [{ id: 'old', kind: 'code', path: root, state: 'ok', stages: [stage('files', 'Files', 1, 1)], counts: {}, attention: [], checks: [] }])
+  const sessionBin = mk('session-index', sessions)
+  const specsBin = mk('specs-index', specs)
+  const codeBin = mk('code-index', oldDoc, { legacy: true })
+  return { dir, root, log, args: ['--only', 'session-index,specs-index,code-index', '--root', root, '--bin', `session-index=${sessionBin}`, '--bin', `specs-index=${specsBin}`, '--bin', `code-index=${codeBin}`] }
+}
+
+async function labSetup(t) {
+  const f = fakeLab(t)
+  const child = spawn('node', [SCRIPT, 'serve', '--foreground', '--port', '0', '--interval', '5', ...f.args], { cwd: f.dir, env })
+  t.after(() => child.kill())
+  let stderr = ''
+  child.stderr.on('data', c => { stderr += c })
+  const url = await new Promise((resolve, reject) => {
+    let out = ''
+    child.stdout.on('data', c => { out += c; const m = out.match(/serving (http:\/\/127\.0\.0\.1:\d+\/)/); if (m) resolve(m[1]) })
+    child.on('exit', code => reject(new Error(`server exited ${code}`)))
+  })
+  const page = (await get(url)).body
+  const token = page.match(/"token":"([0-9a-f]{64})"/)[1]
+  const H = { 'x-index-status-token': token }
+  const J = { ...H, 'content-type': 'application/json' }
+  const post = (p, o, headers = J) => request('POST', url + p, { headers, body: JSON.stringify(o) })
+  const calls = () => (fs.existsSync(f.log) ? fs.readFileSync(f.log, 'utf8') : '')
+  return { ...f, url, page, H, J, post, stderr: () => stderr, calls, api: (p, headers = H) => request('GET', url + p, { headers }) }
+}
+const sq = (c, o) => c.post('api/search', { plugin: 'session-index', index: 'archive', ...o })
+
+test('search lab: capabilities per index, and a binary without --explain is reported, not run', async t => {
+  const c = await labSetup(t)
+  assert.equal((await c.api('api/search/capabilities', {})).status, 403, 'token required')
+  const caps = (await c.api('api/search/capabilities')).json.indexes
+  const by = Object.fromEntries(caps.map(x => [x.plugin, x]))
+  assert.equal(by['session-index'].explain, true)
+  assert.equal(by['session-index'].vectors, true)
+  assert.deepEqual(by['session-index'].filters.map(f => f.name), ['project', 'since', 'role', 'kind'])
+  assert.deepEqual(by['specs-index'].filters, [])
+  assert.equal(by['code-index'].explain, false)
+  assert.equal(by['code-index'].vectors, false)
+  const r = await c.post('api/search', { plugin: 'code-index', index: 'old', query: 'x' })
+  assert.equal(r.json.ok, false)
+  assert.equal(r.json.error, 'binary has no --explain')
+  assert.ok(!/search/.test(c.calls()), 'the old binary was never asked to search')
+  const v = await c.api('api/vectors?plugin=code-index&index=old')
+  assert.equal(v.json.ok, false)
+})
+
+test('search lab: argv hygiene, the query goes after --, the metrics log is off, filters are whitelisted', async t => {
+  const c = await labSetup(t)
+  const r = await sq(c, { query: '--evil -x "$(rm -rf)"', mode: 'hybrid', k: 7, terms: true, filters: { project: 'dev', since: '7d', role: 'user' } })
+  assert.equal(r.status, 200)
+  assert.equal(r.json.ok, true)
+  assert.equal(r.json.result.explain.schema, 'search-explain/1', 'the indexer JSON comes back verbatim')
+  assert.ok(r.json.ms_wall >= 0)
+  const args = [...c.calls().matchAll(/^ARG\[(.*)\]$/gm)].map(m => m[1])
+  assert.deepEqual(args, ['search', '--json', '--explain', '--explain-terms', '--mode', 'hybrid', '--k', '7', '--project=dev', '--since=7d', '--role=user', '--', '--evil -x "$(rm -rf)"'])
+  assert.match(c.calls(), /ENV s=off c=off p=off/)
+  assert.ok(r.json.argv_display.endsWith(`-- '--evil -x "$(rm -rf)"'`))
+  // the query text is not in the server's log
+  await new Promise(r => setTimeout(r, 200))
+  assert.ok(!c.stderr().includes('evil'), 'query text is never logged')
+  assert.match(c.stderr(), /search on session-index archive: hybrid k=7 -> exit 0/)
+  // a NUL is stripped, not passed on
+  await sq(c, { query: 'a\u0000b' })
+  assert.ok(/ARG\[ab\]/.test(c.calls()))
+  // specs-index gets --root before the flags
+  await c.post('api/search', { plugin: 'specs-index', index: 'proj', query: 'q' })
+  assert.match(c.calls(), new RegExp(`ARG\\[search\\]\\nARG\\[--root\\]\\nARG\\[${c.root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]\\nARG\\[--json\\]`))
+})
+
+test('search lab: caps and bad input are 400 and run nothing', async t => {
+  const c = await labSetup(t)
+  const bad = async (o, re) => { const r = await sq(c, o); assert.equal(r.status, 400, JSON.stringify(o)); assert.match(r.json.error, re) }
+  await bad({}, /query is required/)
+  await bad({ query: '   ' }, /empty/)
+  await bad({ query: 'x'.repeat(501) }, /500/)
+  await bad({ query: 'x', k: 0 }, /k must be/)
+  await bad({ query: 'x', k: 51 }, /k must be/)
+  await bad({ query: 'x', k: 2.5 }, /k must be/)
+  await bad({ query: 'x', mode: 'exact' }, /mode must be one of auto, fts, vector, hybrid/)
+  await bad({ query: 'x', mode: '--db=/x' }, /mode must be/)
+  await bad({ query: 'x', terms: 'yes' }, /terms/)
+  await bad({ query: 'x', filters: { db: '/etc/passwd' } }, /not available/)
+  await bad({ query: 'x', filters: { since: '--help' } }, /since/)
+  await bad({ query: 'x', filters: { project: 'a\nb' } }, /one line/)
+  await bad({ query: 'x', filters: { project: 'p'.repeat(201) } }, /200/)
+  await bad({ query: 'x', filters: [] }, /object/)
+  assert.equal((await c.post('api/search', { plugin: 'specs-index', index: 'proj', query: 'x', filters: { project: 'a' } })).status, 400, 'specs-index has no filters')
+  assert.equal((await c.post('api/search', { plugin: 'session-index', index: 'nope', query: 'x' })).status, 400)
+  assert.equal((await c.post('api/search', { plugin: 'x', index: 'archive', query: 'x' })).status, 400)
+  assert.equal((await c.post('api/search', { plugin: 'session-index', index: 'archive', query: 'x' }, { 'content-type': 'application/json' })).status, 403, 'token')
+  assert.equal((await request('GET', c.url + 'api/search', { headers: c.H })).status, 405)
+  assert.ok(!/CALL/.test(c.calls()), 'nothing was run')
+})
+
+test('search lab: a failing or silent indexer is reported with its stderr tail', async t => {
+  const c = await labSetup(t)
+  const a = await sq(c, { query: 'FAIL please' })
+  assert.equal(a.status, 200)
+  assert.equal(a.json.ok, false)
+  assert.match(a.json.error, /database is locked/)
+  assert.match(a.json.stderr_tail, /boom/)
+  const b = await sq(c, { query: 'NOJSON' })
+  assert.equal(b.json.ok, false)
+  assert.match(b.json.error, /did not print JSON/)
+})
+
+test('search lab: vectors are cached per index, size, dims and database time', async t => {
+  const c = await labSetup(t)
+  const url = 'api/vectors?plugin=specs-index&index=proj&limit=100&dims=2'
+  const n = () => (c.calls().match(/CALL specs-index vectors/g) || []).length
+  assert.equal((await c.api('api/vectors?plugin=specs-index&index=proj', {})).status, 403)
+  const a = await c.api(url)
+  assert.equal(a.json.schema, 'vectors/1')
+  assert.equal(n(), 1)
+  assert.match(c.calls(), /CALL specs-index vectors vectors --root \S+ --json --limit 100 --dims 2/)
+  await c.api(url)
+  assert.equal(n(), 1, 'served from memory')
+  await c.api('api/vectors?plugin=specs-index&index=proj&limit=200&dims=2')
+  assert.equal(n(), 2, 'another limit is another entry')
+  const db = path.join(c.root, '.index', 'x.db')
+  const later = new Date(Date.now() + 5000)
+  fs.utimesSync(db, later, later)
+  await c.api(url)
+  assert.equal(n(), 3, 'a newer database recomputes')
+  for (const q of ['limit=0', 'limit=200001', 'dims=0', 'dims=33', 'limit=abc', 'dims=2.5']) assert.equal((await c.api(`api/vectors?plugin=specs-index&index=proj&${q}`)).status, 400, q)
+})
+
+test('search lab: the live page inlines vendored libraries, the host and every lab view, and allows blob workers', async t => {
+  const c = await labSetup(t)
+  assert.match(c.page, /worker-src blob:/)
+  assert.ok(c.page.includes('window.IXLab'))
+  for (const id of ["id: 'plan'", "id: 'results'", "id: 'fusion'", "id: 'dist'", "id: 'compare'"]) assert.ok(c.page.includes(id), id)
+  for (const f of fs.readdirSync(path.join(path.dirname(SCRIPT), '..', 'assets')).filter(x => /^lab-.*\.js$/.test(x))) assert.ok(c.page.includes(fs.readFileSync(path.join(path.dirname(SCRIPT), '..', 'assets', f), 'utf8').slice(0, 80).replace(/<\/script/gi, '<\\/script')), `${f} is inlined`)
+  const { dir, args } = setup(t, [['session-index', sessions]])
+  const out = path.join(dir, 'page.html')
+  assert.equal(run([...args, '--only', 'session-index', '--html', '--out', out], dir).status, 0)
+  const html = fs.readFileSync(out, 'utf8')
+  assert.ok(!html.includes('IXLab') && !html.includes('/api/search'), 'the static page has no search lab')
+})
+
+test('search lab: every inline script of the live page parses', async t => {
+  const c = await labSetup(t)
+  const vm = await import('node:vm')
+  const blocks = [...c.page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1])
+  assert.ok(blocks.length >= 6, `scripts found: ${blocks.length}`)
+  blocks.forEach((b, i) => assert.doesNotThrow(() => new vm.Script(b, { filename: `inline-${i}.js` }), `inline script ${i}`))
+})

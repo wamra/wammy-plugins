@@ -68,7 +68,8 @@ L.register({
       if (multi) {
         const only = m.hits.filter(x => Object.keys(x.legs || {}).length === 1)
         const by = {}; for (const x of only) { const id = Object.keys(x.legs)[0]; by[id] = (by[id] || 0) + 1 }
-        f.read.textContent = only.length ? `${only.length} of ${m.hits.length} hits were found by one leg only (${Object.entries(by).map(([k, v]) => `${k} ${v}`).join(', ')}); the rest were confirmed by both.` : `All ${m.hits.length} hits were found by every leg: the legs agree.`
+        const split = Object.entries(by).map(([k, v]) => `${k} ${v}`).join(', ')
+        f.read.textContent = only.length === m.hits.length ? `No hit was found by more than one leg (${split}): the legs disagree completely on these ${m.hits.length}.` : only.length ? `${only.length} of ${m.hits.length} hits were found by one leg only (${split}); the rest were confirmed by more than one.` : `All ${m.hits.length} hits were found by every leg: the legs agree.`
       } else f.read.textContent = `${m.hits.length} hits from one leg (${legIds[0] || m.route}); there is no second opinion to compare it with.`
       mark()
     }

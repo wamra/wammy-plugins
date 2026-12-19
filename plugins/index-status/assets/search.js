@@ -24,6 +24,7 @@ const state = {
   query: '', mode: 'auto', k: 10, terms: false, filters: {},
   result: null,                // the last /api/search `result`: the indexer's JSON, verbatim (hits, route, explain)
   selected: null, hover: null, focusStage: null,
+  view: 'results',             // the view the reader picked (the others may be on screen too)
   theme: 'light',
   busy: false, error: '', ms_wall: 0, argv: '', ran_at: 0,
 }
@@ -198,7 +199,7 @@ function updateStatus() {
     if (ex && ex.embed && ex.embed.ok === false) { text = `The embedder did not answer${ex.embed.error ? ': ' + clip(ex.embed.error, 120) : ''}. This ran without vectors.`; err = true }
     else text = bits.filter(Boolean).join(' · ')
     if (!ex) { text = 'This indexer answered without an explain block.'; err = true }
-  } else text = 'Type a query and press Enter. Each stage of the search is timed and every leg shows its own rank.'
+  } else text = `Type a query and press Enter (${/Mac|iP/.test(navigator.platform) ? '⌘' : 'Ctrl '}↵ runs from anywhere, / jumps to the box, 1 to 7 switch views). Each stage is timed and every leg shows its own rank.`
   el.textContent = text; el.className = 'stat' + (err ? ' err' : '')
 }
 
@@ -294,7 +295,7 @@ function buildBar() {
     h('label', { class: 'sm1', for: 'lab-mode' }, 'Mode', modeSel),
     h('label', { class: 'sm1', for: 'lab-k' }, 'Hits', kin),
     h('label', { class: 'chk', for: 'lab-terms', title: 'Embed each query word on its own and show how hard it pulls on each hit' }, termsBox, 'Explain terms'),
-    filtBtn, runBtn, h('span', { class: 'lab-hint' }, h('kbd', {}, /Mac|iP/.test(navigator.platform) ? '⌘↵' : 'Ctrl ↵')))
+    filtBtn, runBtn)
   bar.replaceChildren(h('h2', {}, 'Search lab'), picker, qrow, frow)
 }
 function buildModes() {
@@ -335,6 +336,7 @@ function buildSwitch() {
 function showView(id) {
   if (!regs.has(id)) return
   activeView = id
+  set({ view: id })
   store.set('ixs-lab-view', id)
   buildSwitch(); layout()
 }
@@ -459,7 +461,7 @@ function build() {
   built = true
   buildBar(); buildPicker(); buildFilters(); buildSwitch()
   S.srchWrap.replaceChildren(root)
-  const saved = store.get('ixs-lab-view'); if (saved && regs.has(saved)) activeView = saved
+  const saved = store.get('ixs-lab-view'); if (saved && regs.has(saved)) { activeView = saved; state.view = saved }
   buildSwitch(); layout(); updateStatus(); renderInspector()
   new ResizeObserver(() => { const k = (narrow() ? 'n' : '') + (wide() ? 'w' : ''); if (k !== sizeKey) { sizeKey = k; layout() } }).observe(root)
 }
