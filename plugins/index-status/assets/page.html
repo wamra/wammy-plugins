@@ -256,7 +256,7 @@ footer ol{padding-left:18px}
 </section>
 
 <section role="tabpanel" id="sessions" aria-labelledby="t-sessions" hidden>
- <div class="lede"><div><p class="kick">session-index · one archive, every profile</p><h1 id="s-head"></h1><p id="s-sub"></p></div></div>
+ <div class="lede"><div><p class="kick">session-index · one archive, every profile</p><h1 id="s-head"></h1><p id="s-sub"></p><p id="s-cap" class="sm mut"></p></div></div>
  <div class="two">
   <div>
    <div class="secthead"><h2>Lines archived per day</h2><span id="s-filter"></span></div>
@@ -277,7 +277,7 @@ footer ol{padding-left:18px}
 </section>
 
 <section role="tabpanel" id="code" aria-labelledby="t-code" hidden>
- <div class="lede"><div><p class="kick">code-index · one index per repository</p><h1 id="c-head"></h1><p id="c-sub"></p></div></div>
+ <div class="lede"><div><p class="kick">code-index · one index per repository</p><h1 id="c-head"></h1><p id="c-sub"></p><p id="c-cap" class="sm mut"></p></div></div>
  <div class="secthead"><h2>Repositories</h2><span class="mut">Click a column to sort, a row to open it. Arrow keys move through rows.</span></div>
  <div class="scroll"><table id="repos"><thead></thead><tbody></tbody></table></div>
  <div class="mini" id="rdetail"></div>
@@ -463,6 +463,10 @@ $('store').innerHTML=`<div class="rows" style="gap:12px">
 $('c-head').textContent=!R.length?'No code index was found.':`${R.length} ${R.length===1?'repository':'repositories'} indexed${cChunks&&!cEmb?'; search matches names and text only':''}.`;
 $('c-sub').textContent=`${fmt(tot('files'))} files, ${fmt(tot('symbols'))} symbols and ${fmt(tot('edges'))} call edges, ${p1(pct(R.reduce((a,r)=>a+(r.edge_conf?.exact||0),0),tot('edges')))}% of them resolved exactly. ${fmt(changedTot)} source files in ${stale.length} repositories changed after their last index.`;
 $('s-head').textContent=D.have.sessions?`${fmt(S.counts.sessions)} sessions archived, ${fmt(S.counts.records)} lines.`:'';$('s-sub').textContent=D.have.sessions?`${p1(pct(S.embedded,S.counts.chunks))}% of ${fmt(S.counts.chunks)} chunks are embedded and ${p1(pct(S.sums.done,sumT))}% of items are summarized. ${gib(S.db_bytes)} on disk.`:'';
+/* capacity: the preset in one place, then the backlog lines the console shows (computed once, by the script) */
+$('s-cap').innerHTML=D.have.sessions?[S.preset?`Preset: ${esc(S.preset)}`:'',...(S.backlog||[]).map(esc)].filter(Boolean).join('<br>'):'';
+{const ps=[...new Set(R.map(r=>r.preset).filter(Boolean))],bl=R.filter(r=>(r.backlog||[]).length);
+ $('c-cap').innerHTML=[ps.length?`Preset: ${ps.map(esc).join('; ')}`:'',...bl.slice(0,6).map(r=>`${esc(r.repo)}: ${r.backlog.map(esc).join(' · ')}`),bl.length>6?`and ${bl.length-6} more repositories with a backlog`:''].filter(Boolean).join('<br>')}
 const cols=[['repo','Repository','s'],['files','Files'],['symbols','Symbols'],['edges','Edges'],['chunks','Chunks waiting for meaning'],['changed','Changed since index'],['last_index','Last indexed'],['db_kib','Size'],['run_ms','Last run']];
 
 let sortK='symbols',sortAsc=false,repoSel=R.slice().sort((a,b)=>b.symbols-a.symbols)[0]?.repo;

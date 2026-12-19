@@ -382,25 +382,59 @@ const pad = (s, n) => String(s).padEnd(n)
 const lp = (s, n) => String(s).padStart(n)
 const stageLine = (s, w) => `${pad(s.label, w)} ${bar(s.total ? s.done / s.total : 0)} ${lp(p1(pct(s.done, s.total)), 5)}%  ${fmt(s.done)} of ${fmt(s.total)}${s.pending ? `, ${fmt(s.pending)} waiting` : ''}${s.failed ? `, ${fmt(s.failed)} failed` : ''}`
 
+// ---- capacity: the preset, the embed backlog with its rate and ETA, the summarize backlog -------------------------
+
+const dur = s => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} days`)
+// Absent in documents from tools that predate the capacity presets: then nothing is shown.
+const presetOf = ix => (ix.checks || []).find(c => c.name === 'preset' && c.detail)?.detail || ''
+
+// The backlog lines of one index (the automatic run appends its summarize note last, so it runs to the end of the summary). The rate is the measured speed of the current embedding model (the same figure
+// the Models tab shows); without one there is no ETA, only "rate unknown".
+function backlogLines(ix) {
+  const L = []
+  const e = stage(ix, 'embedded'), s = stage(ix, 'summarized')
+  const em = (ix.models || []).find(m => m.stage === 'embed' && m.current)
+  const r = rateOf(em?.speed)
+  if (e && (e.pending || e.failed)) {
+    const unit = e.unit || 'chunks'
+    const parts = []
+    if (e.pending) parts.push(`${fmt(e.pending)} ${unit} waiting`, r ? `${num3(r)} ${unit}/s, about ${dur(e.pending / r)} to clear` : 'rate unknown')
+    if (e.failed) parts.push(`${fmt(e.failed)} failed`)
+    L.push(`embed backlog: ${parts.join(' · ')}`)
+  }
+  for (const a of ix.attention || []) {
+    const m = /^The last embed run \((.*?)\) said: ([\s\S]*)$/.exec(a.text || '')
+    if (m) { L.push(`last embed run failed (${m[1]}): ${m[2]}`); break }
+  }
+  if (s && s.pending) L.push(`summarize backlog: ${fmt(s.pending)} ${s.unit || 'items'} waiting · lower priority, waits for embedding`)
+  const note = /summarize (?:skipped|paused)[\s\S]*/.exec(ix.last_run?.summary || '')
+  if (note) L.push(`last run: ${note[0]}`)
+  return L
+}
+
 function renderText(b, opts = {}) {
   const L = []
   const when = new Date(b.taken)
   L.push(`INDEX STATUS  ${b.host} · ${when.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`, '')
   const group = k => b.indexes.filter(i => i.kind === k)
   for (const ix of group('sessions')) {
-    L.push(`${MARK[ix.state] || '?'} sessions  ${ix.id}${ix.size_bytes ? ` · ${gib(ix.size_bytes)}` : ''}${ix.last_run?.finished ? ` · last ingest ${ago(ix.last_run.finished)}` : ''}`)
+    L.push(`${MARK[ix.state] || '?'} sessions  ${ix.id}${ix.size_bytes ? ` · ${gib(ix.size_bytes)}` : ''}${ix.last_run?.finished ? ` · last ingest ${ago(ix.last_run.finished)}` : ''}${presetOf(ix) ? ` · preset ${presetOf(ix)}` : ''}`)
     const w = Math.max(...(ix.stages || []).map(s => s.label.length), 8)
     for (const s of ix.stages || []) L.push(`    ${stageLine(s, w)}`)
+    for (const t of backlogLines(ix)) L.push(`    ${t}`)
     L.push('')
   }
   const code = group('code')
   if (code.length) {
     const wn = Math.max(...code.map(i => i.id.length), 10)
-    L.push(`${code.some(i => i.state === 'fail') ? '✕' : code.some(i => i.state === 'warn') ? '▲' : '●'} code  ${code.length} ${code.length === 1 ? 'repository' : 'repositories'}`)
+    const presets = [...new Set(code.map(presetOf).filter(Boolean))]
+    L.push(`${code.some(i => i.state === 'fail') ? '✕' : code.some(i => i.state === 'warn') ? '▲' : '●'} code  ${code.length} ${code.length === 1 ? 'repository' : 'repositories'}${presets.length === 1 ? ` · preset ${presets[0]}` : ''}`)
     for (const ix of code) {
       const emb = stage(ix, 'embedded'), files = stage(ix, 'files'), sym = stage(ix, 'symbols')
       const changed = (ix.counts?.files_modified || 0) + (ix.counts?.files_deleted || 0)
       L.push(`    ${MARK[ix.state] || '?'} ${pad(ix.id, wn)} ${lp(fmt(files?.total), 6)} ${files?.total === 1 ? 'file ' : 'files'} ${lp(fmt(sym?.total), 7)} ${sym?.total === 1 ? 'symbol ' : 'symbols'}  embedded ${bar(emb?.total ? emb.done / emb.total : 0, 10)} ${lp(p1(pct(emb?.done || 0, emb?.total || 0)), 4)}%${changed ? `  ${changed} changed on disk` : ''}`)
+      if (presets.length > 1 && presetOf(ix)) L.push(`      preset ${presetOf(ix)}`)
+      for (const t of backlogLines(ix)) L.push(`      ${t}`)
     }
     L.push('')
   }
@@ -469,7 +503,7 @@ function toPage(b) {
       version: sess.version || b.plugins.find(p => p.name === 'session-index')?.version || '',
       counts: c, embedded: c.chunks_embedded || 0, db_bytes: sess.size_bytes || 0, free_bytes: c.free_bytes || 0,
       sums: { done: c.summaries_done || 0, failed: c.summaries_failed || 0, pending: c.summaries_pending || 0 },
-      checks: sess.checks || [], last_ingest: sess.last_run?.finished || '', last_run: sess.last_run || null,
+      checks: sess.checks || [], preset: presetOf(sess), backlog: backlogLines(sess), last_ingest: sess.last_run?.finished || '', last_run: sess.last_run || null,
       by_kind: d.sessions_by_kind || [], by_profile: d.sessions_by_profile || [], chunk_kinds: d.chunks_by_kind || [],
       projects: top.map(p => [names[p[0]], p[1], p[2], p[3], p[4]]),
       days: Object.entries(days).sort().map(([k, v]) => [k, ...v]), hours: d.records_by_hour || [], pdays,
@@ -489,6 +523,7 @@ function toPage(b) {
           last_index: ix.last_index || ix.last_run?.finished || '', db_kib: (ix.size_bytes || 0) / 1024,
           changed: (ix.counts?.files_modified || 0) + (ix.counts?.files_deleted || 0), changed_files: dt.changed || [],
           edge_conf: dt.edge_conf || {}, langs: dt.langs || {}, kinds: dt.symbol_kinds || {},
+          preset: presetOf(ix), backlog: backlogLines(ix),
           run: ix.last_run?.summary || '', run_ms: ix.last_run?.millis || 0,
         }
       }),

@@ -247,3 +247,71 @@ test('an index that reports no models leaves the console and the Models tab out'
   assert.equal(D.have.models, false)
   assert.equal(D.m[0].reported, false)
 })
+
+// ---- capacity: preset, embed backlog with rate and ETA, summarize backlog ---------------------------------------
+
+// A session-index document with an embed backlog of `pending` chunks; `sp` is the measured speed (or null).
+const capDoc = ({ preset = true, err = false, sp = null, pending = 100 } = {}) => envelope('session-index', [{
+  id: 'archive', kind: 'sessions', path: '/x', state: 'warn', size_bytes: 1 << 20,
+  stages: [{ ...stage('embedded', 'Embedded', 1000, 1000 - pending, pending), unit: 'chunks' }, stage('summarized', 'Summarized', 50, 40, 10)],
+  counts: {}, last_run: { finished: new Date().toISOString(), outcome: 'ok', summary: 'ok' },
+  checks: preset ? [{ name: 'preset', status: 'info', detail: 'auto -> lite (8 GiB RAM, 8 CPUs)' }] : [],
+  attention: err ? [{ severity: 'medium', text: `${pending} chunks are not embedded yet, 0 failed.`, command: 'session-index embed' }, { severity: 'medium', text: 'The last embed run (2026-12-18T10:00:00Z) said: ollama: connection refused', command: 'session-index embed' }] : [],
+  models: sp ? [{ stage: 'embed', label: 'Embedding', model: 'ollama|m|768|x|v1', current: true, unit: 'chunks', items: { total: 1000, done: 1000 - pending, pending, failed: 0 }, speed: sp }] : [],
+}])
+const pageData = f => JSON.parse(fs.readFileSync(f, 'utf8').match(/const D=(\{.*\});\n/)[1])
+
+test('capacity: the preset shows in the console and in the page data', t => {
+  const { dir, args } = setup(t, [['session-index', capDoc()]])
+  const a = [...args, '--only', 'session-index']
+  const r = run(a, dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /sessions {2}archive.* · preset auto -> lite \(8 GiB RAM, 8 CPUs\)/)
+  const out = path.join(dir, 'page.html')
+  assert.equal(run([...a, '--html', '--out', out], dir).status, 0)
+  assert.equal(pageData(out).s.preset, 'auto -> lite (8 GiB RAM, 8 CPUs)')
+})
+
+test('capacity: a document from an older tool without the preset check shows none and does not fail', t => {
+  const { dir, args } = setup(t, [['session-index', capDoc({ preset: false })]])
+  const a = [...args, '--only', 'session-index']
+  const r = run(a, dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.ok(!/preset/.test(r.stdout))
+  const out = path.join(dir, 'page.html')
+  assert.equal(run([...a, '--html', '--out', out], dir).status, 0)
+  assert.equal(pageData(out).s.preset, '')
+})
+
+test('capacity: a failed embed run is shown next to the embed backlog', t => {
+  const { dir, args } = setup(t, [['session-index', capDoc({ err: true })]])
+  const r = run([...args, '--only', 'session-index'], dir)
+  assert.match(r.stdout, /embed backlog: 100 chunks waiting · rate unknown\n {4}last embed run failed \(2026-12-18T10:00:00Z\): ollama: connection refused/)
+})
+
+test('capacity: the ETA is computed from the measured rate', t => {
+  // 100 chunks in 20 s of clock time = 5 chunks/s; 100 waiting = 20 s
+  const { dir, args } = setup(t, [['session-index', capDoc({ sp: speed('embed', 'ollama|m|768|x|v1', 100, 20000, 0, 0) })]])
+  const a = [...args, '--only', 'session-index']
+  const r = run(a, dir)
+  assert.match(r.stdout, /embed backlog: 100 chunks waiting · 5\.00 chunks\/s, about 20 s to clear/)
+  assert.match(r.stdout, /summarize backlog: 10 items waiting · lower priority, waits for embedding/)
+  const out = path.join(dir, 'page.html')
+  assert.equal(run([...a, '--html', '--out', out], dir).status, 0)
+  assert.ok(pageData(out).s.backlog.some(l => /about 20 s to clear/.test(l)))
+})
+
+test('capacity: no measured rate gives no ETA, and code-index shows the preset and the skipped summarize', t => {
+  const repo = codeRepo('a', 100, null)
+  repo.checks = [{ name: 'preset', status: 'info', detail: 'lite' }]
+  repo.stages = [{ ...stage('embedded', 'Embedded', 100, 60, 40), unit: 'chunks' }, stage('summarized', 'Summarized', 10, 0, 10)]
+  repo.last_run = { finished: new Date().toISOString(), outcome: 'ok', summary: 'indexed 3 files; summarize skipped: 40 chunks are waiting to be embedded; embedding comes first' }
+  const { dir, args } = setup(t, [['code-index', envelope('code-index', [repo])]])
+  fs.mkdirSync(path.join(dir, 'a', '.index'), { recursive: true })
+  const r = run([...args, '--only', 'code-index', '--root', path.join(dir, 'a')], dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /code {2}1 repository · preset lite/)
+  assert.match(r.stdout, /embed backlog: 40 chunks waiting · rate unknown/)
+  assert.ok(!/about .* to clear/.test(r.stdout))
+  assert.match(r.stdout, /last run: summarize skipped: 40 chunks are waiting to be embedded; embedding comes first/)
+})
