@@ -102,6 +102,14 @@ const IXLab = window.IXLab = {
   on(ev, fn) { (listeners[ev] ||= []).push(fn); return () => { listeners[ev] = listeners[ev].filter(f => f !== fn) } },
   caps: () => CAPS,
   label: labelOf,
+  util: { ms1, clip, shortKey, projName, day, isObj },
+  // the frame every host view uses: title, one plain sentence about what it shows, the computed reading, a body
+  shell(el, { title, what }) {
+    const read = h('p', { class: 'read', role: 'status' }), body = h('div', { class: 'vb' }), tools = h('div', { class: 'tools' })
+    el.replaceChildren(h('div', { class: 'vh' }, h('h3', {}, title), tools), h('p', { class: 'what' }, what), read, body)
+    return { read, body, tools }
+  },
+  onSelect(fn) { return IXLab.on('state', () => fn(state)) },
 }
 
 // ---- how a hit is shown (what each plugin's hits provide) -------------------------------------------------------------
