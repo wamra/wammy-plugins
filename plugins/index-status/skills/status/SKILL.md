@@ -5,7 +5,7 @@ description: Report the state of the session-index, code-index and specs-index i
 
 # Index status
 
-`scripts/index-status.mjs` under the plugin root runs each installed index plugin's read-only `status --json` and prints one summary. It never indexes, writes to a database or calls a model.
+`scripts/index-status.mjs` under the plugin root runs each installed index plugin's read-only `status --json` and prints one summary. The console summary and the static html never index, write to a database or call a model. Only the live `serve` page has a Control area that can start a fixed set of safe index commands when the user presses a button; do not start those yourself.
 
 ```bash
 node "<plugin-root>/scripts/index-status.mjs"                    # console summary; exit 1 if an index is failing
@@ -20,5 +20,5 @@ node "<plugin-root>/scripts/index-status.mjs" stop              # stops that ser
 - A plugin that is missing or too old to have `status` is listed as such, with the command to install or update it.
 - The MODELS block (and the dashboard's Models tab) gives, per model, what it made, its measured speed and tokens, and for search the share of each route, empty results and opened results. "speed not measured yet" means no embed or summarize run happened since the index plugin began measuring; "had a result opened" counts only results opened through the index, so it is a lower bound.
 - Report the NEEDS ATTENTION list in order, each with its command. Do not run a fix unless the user asks.
-- The `--html` page is one self-contained file and makes no network request.
-- `serve` starts a small local server (127.0.0.1 only, no dependencies) and prints its URL; a second `serve` reuses the running one. While the page is open and visible it re-reads the indexes every 30 s (`--interval`) and reloads only when something changed, keeping the tab, scroll position and selected repository. A failed read or a stopped server shows in red in the page header. Log: `index-status-<port>.log` in the temp folder.
+- The `--html` page is one self-contained file and makes no network request; it has no Control or Search area.
+- `serve` starts a small local server (127.0.0.1 only, no dependencies) and prints its URL; a second `serve` reuses the running one. While the page is open and visible it re-reads the indexes every 30 s (`--interval`) and reloads only when something changed, keeping the tab, scroll position and selected repository. A failed read or a stopped server shows in red in the page header. Log: `index-status-<port>.log` in the temp folder. The page's Control area (localhost, per-start token) runs `sweep`, `embed`, `summarize`, `doctor`, `status` (session-index), `index`, `sweep`, `summarize`, `doctor` (code-index) and `index`, `work`, `doctor`, `add`, `remove` (specs-index), edits settable config keys, and lists destructive commands for copy only.

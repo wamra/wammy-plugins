@@ -160,11 +160,12 @@ test('serve: the page is live, and the change signature moves only when the data
   assert.notEqual(s3.sig, s1.sig, 'changed data, new signature')
 })
 
-test('serve: refuses a foreign Host header and anything but GET', async t => {
+test('serve: refuses a foreign Host header; POST to a page route is still 405', async t => {
   const { dir, args } = fakeLive(t)
   const url = await startServer(t, args, dir)
   assert.equal((await get(url + 'health', { host: 'example.com' })).status, 403)
   assert.equal((await fetch(url + 'state', { method: 'POST' })).status, 405)
+  assert.equal((await fetch(url + 'page-data', { method: 'POST' })).status, 405)
   assert.equal(JSON.parse((await get(url + 'health')).body).app, 'index-status')
 })
 
@@ -337,4 +338,247 @@ test('capacity: summaries switched off replace the summarize backlog; absent che
   c = setup(t, [['session-index', on]])
   r = run([...c.args, '--only', 'session-index'], c.dir)
   assert.match(r.stdout, /summarize backlog: 10 items waiting/)
+})
+
+// ---- control plane ----------------------------------------------------------------------------------------------
+
+const request = (method, url, { headers = {}, body } = {}) => new Promise((resolve, reject) => {
+  const req = http.request(url, { method, headers }, res => { let b = ''; res.setEncoding('utf8'); res.on('data', c => { b += c }); res.on('end', () => { let j = null; try { j = JSON.parse(b) } catch { /* not JSON */ } resolve({ status: res.statusCode, body: b, json: j }) }) })
+  req.on('error', reject)
+  req.end(body)
+})
+
+// A fake session-index and specs-index that record their argv; `embed` runs until it is stopped.
+function fakeControl(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-ctl-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const root = path.join(dir, 'proj')
+  fs.mkdirSync(path.join(root, '.index'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'docs'))
+  const argvLog = path.join(dir, 'argv.log')
+  const mk = (name, env, extra) => {
+    const f = path.join(dir, name)
+    const envFile = path.join(dir, name + '.json')
+    fs.writeFileSync(envFile, JSON.stringify(env))
+    fs.writeFileSync(f, [
+      '#!/bin/sh',
+      `if [ "$1" = version ]; then echo "${name} v9.9.9"; exit 0; fi`,
+      `if [ "$1" = status ]; then cat "${envFile}"; exit 0; fi`,
+      `echo "${name} $*" >> "${argvLog}"`,
+      extra,
+      'exit 0',
+      '',
+    ].join('\n'), { mode: 0o755 })
+    return f
+  }
+  const specs = envelope('specs-index', [{ id: 'proj', kind: 'specs', path: root, state: 'ok', stages: [stage('documents', 'Documents', 1, 1)], counts: {}, attention: [], checks: [], running: [{ job: 'work', since: '2026-12-19T20:00:00Z' }] }])
+  const sessionBin = mk('session-index', sessions, [
+    'if [ "$1" = config ] && [ "$2" = --json ]; then exit 2; fi',
+    'if [ "$1" = config ] && [ "$2" = set ]; then exit 0; fi',
+    `if [ "$1" = config ]; then echo '{"_source":"/x/config.json","embed":{"model":"m","api_key_env":"MYKEY"},"publish":{"idle_minutes":30},"paths":{"db":"/x/a.db"},"summarize":{"max_tokens":120},"_preset":"auto -> lite","_preset_values":{"summarize.enabled":"false (preset lite)","summarize budget (manual)":"10m0s (preset lite)"}}'; exit 0; fi`,
+    `if [ "$1" = embed ]; then trap 'echo stopping; exit 130' TERM; echo started; while :; do echo tick; sleep 0.1; done; fi`,
+    'if [ "$1" = doctor ]; then echo "doctor ok"; fi',
+  ].join('\n'))
+  const specsBin = mk('specs-index', specs, 'if [ "$1" = config ]; then echo "plain text config"; exit 0; fi')
+  return { dir, root, argvLog, args: ['--only', 'session-index,specs-index', '--root', root, '--bin', `session-index=${sessionBin}`, '--bin', `specs-index=${specsBin}`] }
+}
+
+async function controlSetup(t) {
+  const f = fakeControl(t)
+  const url = await startServer(t, f.args, f.dir)
+  const page = (await get(url)).body
+  const token = page.match(/"token":"([0-9a-f]{64})"/)[1]
+  const H = { 'x-index-status-token': token }
+  const J = { ...H, 'content-type': 'application/json' }
+  const post = (p, o, headers = J) => request('POST', url + p, { headers, body: JSON.stringify(o) })
+  return { ...f, url, page, token, H, J, post, api: (p, headers = H) => request('GET', url + p, { headers }) }
+}
+const waitFor = async (fn, ms = 8000) => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise(r => setTimeout(r, 80)) } }
+const jobDone = (c, id) => waitFor(async () => { const j = (await c.api('api/jobs')).json.jobs.find(x => x.id === id); return j.state !== 'running' ? j : null })
+
+test('control: every /api route needs the token, a local Origin and the Host check', async t => {
+  const c = await controlSetup(t)
+  assert.equal((await c.api('api/actions', {})).status, 403, 'no token')
+  assert.equal((await c.api('api/actions', { 'x-index-status-token': 'nope' })).status, 403, 'wrong token')
+  assert.equal((await c.api('api/jobs', {})).status, 403, 'GET needs it too')
+  assert.equal((await c.api('api/actions', { ...c.H, origin: 'http://evil.example' })).status, 403, 'foreign Origin')
+  assert.equal((await c.api('api/actions', { ...c.H, origin: 'null' })).status, 403)
+  assert.equal((await c.api('api/actions', { ...c.H, host: 'example.com' })).status, 403, 'foreign Host')
+  const port = new URL(c.url).port
+  assert.equal((await c.api('api/actions', { ...c.H, origin: `http://127.0.0.1:${port}` })).status, 200)
+  assert.equal((await c.api('api/actions', { ...c.H, origin: `http://localhost:${port}` })).status, 200)
+  assert.equal((await c.api('api/actions')).status, 200)
+})
+
+test('control: content-type, size and JSON are checked on POST', async t => {
+  const c = await controlSetup(t)
+  const body = JSON.stringify({ plugin: 'session-index', index: 'archive', action: 'doctor' })
+  assert.equal((await request('POST', c.url + 'api/run', { headers: { ...c.H, 'content-type': 'text/plain' }, body })).status, 415)
+  assert.equal((await request('POST', c.url + 'api/run', { headers: c.H, body })).status, 415)
+  assert.equal((await request('POST', c.url + 'api/run', { headers: c.J, body: 'x'.repeat(70 * 1024) })).status, 413)
+  assert.equal((await request('POST', c.url + 'api/run', { headers: c.J, body: '{nope' })).status, 400)
+  assert.equal((await request('POST', c.url + 'api/run', { headers: c.J, body: '[]' })).status, 400)
+  assert.equal((await request('PUT', c.url + 'api/run', { headers: c.J, body })).status, 405)
+})
+
+test('control: the catalogue lists safe actions and the refused commands for copy', async t => {
+  const c = await controlSetup(t)
+  const cat = (await c.api('api/actions')).json
+  const s = cat.indexes.find(i => i.plugin === 'session-index')
+  assert.deepEqual(s.actions.map(a => a.id), ['sweep', 'embed', 'summarize', 'doctor', 'status'])
+  assert.ok(s.refused.some(r => r.command === 'session-index encrypt'))
+  const p = cat.indexes.find(i => i.plugin === 'specs-index')
+  assert.ok(p.refused.some(r => r.command.includes('--reembed') && r.command.includes(c.root)))
+  assert.ok(!JSON.stringify(cat).includes(c.token))
+})
+
+test('control: unknown action, unknown index, bad args and refused commands are all 400 and run nothing', async t => {
+  const c = await controlSetup(t)
+  const bad = async o => assert.equal((await c.post('api/run', o)).status, 400, JSON.stringify(o))
+  await bad({ plugin: 'session-index', index: 'archive', action: 'nope' })
+  await bad({ plugin: 'session-index', index: 'nope', action: 'doctor' })
+  await bad({ plugin: 'other-index', index: 'archive', action: 'doctor' })
+  await bad({ plugin: 'session-index', index: 'archive', action: 'embed', args: { max: 'ten' } })
+  await bad({ plugin: 'session-index', index: 'archive', action: 'embed', args: { max: 0 } })
+  await bad({ plugin: 'session-index', index: 'archive', action: 'embed', args: { max: 1.5 } })
+  await bad({ plugin: 'session-index', index: 'archive', action: 'embed', args: { flag: '--x' } })
+  await bad({ plugin: 'session-index', index: 'archive', action: 'doctor', args: { max: 1 } })
+  await bad({ plugin: 'session-index', index: 'archive', action: 'summarize', args: { retry_failed: 'yes' } })
+  for (const action of ['encrypt', 'decrypt', 'lock', 'unlock', 'restore', 'repair', 'rebuild-derived', 'rebuild-extras', 'vacuum', 'publish', 'backfill', 'config', 'embed --max 1', '../embed', '', 'index --force', 'index-force'])
+    await bad({ plugin: 'session-index', index: 'archive', action })
+  await bad({ plugin: 'specs-index', index: 'proj', action: 'index', args: { reembed: true } })
+  await bad({ plugin: 'specs-index', index: 'proj', action: 'index', args: { allow_cloud: true } })
+  await bad({ plugin: 'specs-index', index: 'proj', action: 'ledger' })
+  await new Promise(r => setTimeout(r, 300))
+  assert.ok(!fs.existsSync(c.argvLog) || fs.readFileSync(c.argvLog, 'utf8').trim() === '', 'no command was started')
+  assert.deepEqual((await c.api('api/jobs')).json.jobs, [])
+})
+
+test('control: run, log, stop lifecycle, and one job per index', async t => {
+  const c = await controlSetup(t)
+  const r = await c.post('api/run', { plugin: 'session-index', index: 'archive', action: 'embed', args: { max: 5 } })
+  assert.equal(r.status, 200, r.body)
+  const job = r.json.job
+  assert.equal(job.state, 'running')
+  assert.equal(job.argv, 'session-index embed --max 5')
+  assert.ok(job.pid > 0)
+  assert.equal((await c.post('api/run', { plugin: 'session-index', index: 'archive', action: 'doctor' })).status, 409)
+  const log = await waitFor(async () => { const l = (await c.api(`api/jobs/${job.id}/log?from=0`)).json; return l.text.includes('tick') ? l : null })
+  assert.ok(log.text.startsWith('started'))
+  const more = (await c.api(`api/jobs/${job.id}/log?from=${log.next}`)).json
+  assert.ok(more.next >= log.next)
+  assert.equal((await c.api(`api/jobs/${job.id}/log?from=-1`)).status, 400)
+  assert.equal((await c.api('api/jobs/j999/log')).status, 404)
+  assert.equal((await c.post('api/stop', { job: 'j999' })).status, 404)
+  assert.equal((await c.post('api/stop', { job: job.id })).status, 200)
+  const done = await jobDone(c, job.id)
+  assert.equal(done.state, 'stopped')
+  assert.equal(done.exit, 130)
+  assert.ok(done.finished)
+  assert.equal((await c.post('api/stop', { job: job.id })).status, 409)
+  assert.ok((await c.api(`api/jobs/${job.id}/log`)).json.text.includes('stopping'))
+  const d = (await c.post('api/run', { plugin: 'session-index', index: 'archive', action: 'doctor' })).json.job
+  assert.equal((await jobDone(c, d.id)).state, 'ok')
+  assert.match((await c.api(`api/jobs/${d.id}/log`)).json.text, /doctor ok/)
+})
+
+test('control: page data merges running arrays from status with the dashboard jobs; no token needed', async t => {
+  const c = await controlSetup(t)
+  const noToken = await get(c.url + 'page-data')
+  assert.equal(noToken.status, 200)
+  assert.ok(!noToken.body.includes(c.token))
+  const d = JSON.parse(noToken.body)
+  assert.ok(d.busy.some(b => b.plugin === 'specs-index' && b.job === 'work' && b.source === 'status'))
+  const j = (await c.post('api/run', { plugin: 'session-index', index: 'archive', action: 'embed' })).json.job
+  const d2 = JSON.parse((await get(c.url + 'page-data')).body)
+  assert.ok(d2.busy.some(b => b.source === 'dashboard' && b.id === j.id))
+  await c.post('api/stop', { job: j.id })
+  await jobDone(c, j.id)
+})
+
+test('control: specs add and remove only inside the project root', async t => {
+  const c = await controlSetup(t)
+  const run = (action, p) => c.post('api/run', { plugin: 'specs-index', index: 'proj', action, args: { path: p } })
+  for (const p of ['../outside', 'docs/../../x', '/etc/passwd', path.dirname(c.root), '..', 'a\0b']) assert.equal((await run('add', p)).status, 400, String(p))
+  assert.equal((await c.post('api/run', { plugin: 'specs-index', index: 'proj', action: 'add', args: {} })).status, 400, 'path is required')
+  fs.symlinkSync(os.tmpdir(), path.join(c.root, 'link'))
+  assert.equal((await run('add', 'link')).status, 400, 'a symlink out of the root')
+  const ok = await run('add', 'docs')
+  assert.equal(ok.status, 200, ok.body)
+  await jobDone(c, ok.json.job.id)
+  const line = fs.readFileSync(c.argvLog, 'utf8').split('\n').find(l => l.startsWith('specs-index add'))
+  assert.equal(line, `specs-index add --root ${c.root} ./docs`)
+  const rm = await run('remove', path.join(c.root, 'docs'))
+  assert.equal(rm.status, 200, 'an absolute path inside the root')
+  await jobDone(c, rm.json.job.id)
+})
+
+test('control: config get falls back to plain config, masks secrets, and set passes through', async t => {
+  const c = await controlSetup(t)
+  const g = await c.api('api/config?plugin=session-index&index=archive')
+  assert.equal(g.status, 200, g.body)
+  assert.equal(g.json.supported, true)
+  assert.equal(g.json.effective.embed.api_key_env, 'set', 'a key name that ends in key is not shown')
+  assert.equal(g.json.effective.summarize.max_tokens, 120, 'max_tokens is a number, not a secret')
+  assert.ok(!g.body.includes('MYKEY'))
+  assert.ok(g.json.settable.some(s => s.key === 'embed.model'))
+  assert.ok(!g.json.settable.some(s => s.key === 'paths.db'))
+  assert.ok(g.json.refused_keys.some(s => s.key === 'paths.db'))
+  assert.equal(g.json.file, '/x/config.json')
+  const s = await c.post('api/config', { plugin: 'session-index', index: 'archive', set: { 'embed.model': 'other', 'publish.enabled': true, 'publish.idle_minutes': 15 } })
+  assert.equal(s.status, 200, s.body)
+  assert.equal(s.json.ok, true)
+  const line = fs.readFileSync(c.argvLog, 'utf8').split('\n').find(l => l.startsWith('session-index config set'))
+  assert.equal(line, 'session-index config set embed.model=other publish.enabled=true publish.idle_minutes=15')
+  for (const set of [{ 'paths.db': '/tmp/x.db' }, { 'embed.api_key_env': 'X' }, { 'nope.key': '1' }, { 'publish.idle_minutes': '-1' }, { 'publish.enabled': 'maybe' }, { 'embed.model': 'a\nb' }, {}])
+    assert.equal((await c.post('api/config', { plugin: 'session-index', index: 'archive', set })).status, 400, JSON.stringify(set))
+  assert.equal((await c.post('api/config', { plugin: 'session-index', index: 'archive', set: 'x' })).status, 400)
+})
+
+test('control: an index that reports no settable keys is read-only', async t => {
+  const c = await controlSetup(t)
+  const g = await c.api('api/config?plugin=specs-index&index=proj')
+  assert.equal(g.status, 200, g.body)
+  assert.equal(g.json.supported, false)
+  assert.match(g.json.text, /plain text config/)
+  const s = await c.post('api/config', { plugin: 'specs-index', index: 'proj', set: { 'embed.model': 'x' } })
+  assert.equal(s.json.supported, false)
+  assert.ok(!fs.readFileSync(c.argvLog, 'utf8').includes('config set'))
+})
+
+test('the live page carries the token and the control script; the static html carries neither', async t => {
+  const c = await controlSetup(t)
+  assert.match(c.page, /"token":"[0-9a-f]{64}"/)
+  assert.ok(c.page.includes("connect-src 'self'"))
+  assert.ok(c.page.includes('x-index-status-token'))
+  const { dir, args } = setup(t, [['session-index', sessions]])
+  const out = path.join(dir, 'page.html')
+  assert.equal(run([...args, '--only', 'session-index', '--html', '--out', out], dir).status, 0)
+  const html = fs.readFileSync(out, 'utf8')
+  for (const needle of ['x-index-status-token', '/api/', 'page-data', 'connect-src', 'LIVE.token']) assert.ok(!html.includes(needle), `static page mentions ${needle}`)
+})
+
+test('control: summarize is blocked while embed chunks wait, unless overridden; budget is optional', async t => {
+  const c = await controlSetup(t)
+  const sum = args => c.post('api/run', { plugin: 'session-index', index: 'archive', action: 'summarize', args })
+  const blocked = await sum({})
+  assert.equal(blocked.status, 409)
+  assert.match(blocked.json.error, /10 chunks wait to be embedded/)
+  assert.equal((await sum({ budget_minutes: 5 })).status, 409, 'a budget is no override')
+  const ok = await sum({ ignore_backlog: true, budget_minutes: 0, max: 3 })
+  assert.equal(ok.status, 200, ok.body)
+  assert.equal(ok.json.job.argv, 'session-index summarize --max 3 --budget 0 --ignore-backlog')
+  await jobDone(c, ok.json.job.id)
+  const ok2 = await sum({ ignore_backlog: true, budget_minutes: 20 })
+  assert.equal(ok2.json.job.argv, 'session-index summarize --budget 20m --ignore-backlog')
+  await jobDone(c, ok2.json.job.id)
+  assert.equal((await sum({ ignore_backlog: true, budget_minutes: -1 })).status, 400)
+})
+
+test('control: config reports the active preset and the source of preset values, when the indexer says so', async t => {
+  const c = await controlSetup(t)
+  const g = (await c.api('api/config?plugin=session-index&index=archive')).json
+  assert.equal(g.preset, 'auto -> lite')
+  assert.equal(g.sources['summarize.enabled'], 'preset lite')
+  assert.equal(g.preset_values['summarize budget (manual)'], '10m0s (preset lite)')
 })

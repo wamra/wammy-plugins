@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // index-status: one summary of every installed index plugin (session-index, code-index, specs-index).
 //
-// It only runs each plugin's read-only `status --json` command and reads what comes back (schema
-// index-status/1). It never opens a database, never indexes, and never calls a model.
+// The console summary and the static html only run each plugin's read-only `status --json` command and read
+// what comes back (schema index-status/1): they never open a database, index or call a model. Only the live
+// server (`serve`) has a Control area that can start a fixed set of safe commands (see control.mjs).
 //
 //   index-status.mjs                      console summary (exit 1 when an index is in the "fail" state)
 //   index-status.mjs --json               the collected data as JSON
@@ -18,6 +19,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createControl } from './control.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PLUGINS = ['session-index', 'code-index', 'specs-index']
@@ -36,7 +38,9 @@ Usage: index-status.mjs [options]
   --out FILE        with --html: where to write it (default: a file in the temp folder)
   serve             start the live dashboard on http://127.0.0.1:PORT in the background and print the URL;
                     reuses a server already running there. The page re-reads the indexes while it is open
-                    and reloads itself when they change (also --serve)
+                    and reloads itself when they change (also --serve). Its Control area can start a fixed
+                    set of safe index commands and change settable config keys; it needs the token that
+                    only the served page carries
   stop              stop the server on PORT (also --stop)
   --port N          with serve or stop (default ${DEFAULT_PORT}; also INDEX_STATUS_PORT)
   --interval SEC    with serve: how often an open page re-reads the indexes (default 30, minimum 5)
@@ -563,7 +567,7 @@ function renderHtml(b, live = null) {
   if (live) {
     const csp = "default-src 'none';"
     if (!page.includes(csp) || !page.includes('</body>')) throw new Error('assets/page.html has no Content-Security-Policy or </body>: cannot build the live page')
-    const js = fs.readFileSync(path.join(HERE, '..', 'assets', 'live.js'), 'utf8')
+    const js = ['live.js', 'control.js'].map(f => fs.readFileSync(path.join(HERE, '..', 'assets', f), 'utf8')).join('\n')
     const cfg = JSON.stringify(live).replace(/</g, '\\u003c')
     page = page.replace(csp, () => `${csp} connect-src 'self';`)
       .replace('</head>', () => '<link rel="icon" href="data:,">\n</head>') // or the browser asks for /favicon.ico, which the policy refuses
@@ -590,6 +594,7 @@ const scopeOf = (args, cwd = process.cwd()) => JSON.stringify({ cwd, roots: args
 // (the code map's modularity) differ in the last digits from one run to the next.
 function signature(b) {
   const { taken, console: _c, ...rest } = toPage(b)
+  rest.indexes = rest.indexes.map(({ running: _r, ...ix }) => ix) // the Observe views do not draw it, and it flips with every run
   const round = (_k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Number(v.toPrecision(6)) : v)
   return crypto.createHash('sha256').update(JSON.stringify(rest, round)).digest('hex').slice(0, 16)
 }
@@ -617,9 +622,17 @@ function serveForeground(args) {
   const snap = { b: null, sig: '', at: 0, error: '', error_at: '' }
   let inflight = null
   let port = args.port
+  const binFor = name => {
+    const rec = snap.b?.plugins.find(p => p.name === name && p.state === 'ok')
+    const c = rec && candidates(name, args).find(x => x.label === rec.launcher)
+    return c ? c.argv : null
+  }
+  const control = createControl({ getBundle: () => snap.b, binFor, refresh: () => refresh(true), getPort: () => port, log })
 
   // One read at a time, shared by every page and request that asks for it.
-  const refresh = () => inflight || (inflight = (async () => {
+  let again = false
+  const refresh = (force = false) => { if (inflight) { if (force) again = true; return inflight } return start() }
+  const start = () => (inflight = (async () => {
     const t0 = Date.now()
     try {
       const b = await collect(args)
@@ -629,7 +642,7 @@ function serveForeground(args) {
     } catch (e) {
       Object.assign(snap, { at: Date.now(), error: String(e && e.message || e).split('\n')[0], error_at: new Date().toISOString() })
       log(`ERROR reading the indexes: ${e && e.stack || e}`)
-    } finally { inflight = null }
+    } finally { inflight = null; if (again) { again = false; refresh() } }
   })())
   const fresh = () => (Date.now() - snap.at >= ttl ? refresh() : inflight || Promise.resolve())
 
@@ -642,8 +655,9 @@ function serveForeground(args) {
       // Only this machine's own browser, by name: refuses pages elsewhere that point a hostname at 127.0.0.1.
       const host = String(req.headers.host || '')
       if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return send(res, 403, 'text/plain', 'index-status: wrong Host header\n')
-      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'index-status: GET only\n')
       const url = new URL(req.url, `http://${host}`)
+      if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return control.handle(req, res, url)
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'index-status: GET only\n')
       if (url.pathname === '/health') return send(res, 200, 'application/json', JSON.stringify({ app: 'index-status', version: VERSION, pid: process.pid, port, started, scope: scopeOf(args), interval: args.interval }))
       if (url.pathname === '/state') {
         await fresh()
@@ -652,7 +666,12 @@ function serveForeground(args) {
       if (url.pathname === '/' || url.pathname === '/index.html') {
         await fresh()
         if (!snap.b) return send(res, 503, 'text/plain; charset=utf-8', `index-status: could not read the indexes: ${snap.error || 'no data yet'}\nLog: ${logPath(port)}\n`)
-        return send(res, 200, 'text/html; charset=utf-8', renderHtml(snap.b, { sig: snap.sig, taken: snap.b.taken, interval: args.interval, error: snap.error }))
+        return send(res, 200, 'text/html; charset=utf-8', renderHtml(snap.b, { sig: snap.sig, taken: snap.b.taken, interval: args.interval, error: snap.error, token: control.token }))
+      }
+      if (url.pathname === '/page-data') {
+        await fresh()
+        if (!snap.b) return send(res, 503, 'application/json', JSON.stringify({ error: snap.error || 'no data yet' }))
+        return send(res, 200, 'application/json', JSON.stringify({ ...toPage(snap.b), sig: snap.sig, busy: control.busy(), error: snap.error, error_at: snap.error_at }))
       }
       if (url.pathname === '/json') { await fresh(); return send(res, snap.b ? 200 : 503, 'application/json', JSON.stringify(snap.b)) }
       return send(res, 404, 'text/plain', 'index-status: not found\n')
@@ -673,7 +692,7 @@ function serveForeground(args) {
     refresh() // the first page should not wait for a full read
     if (args.open) openFile(url)
   })
-  const quit = sig => { log(`stopping on ${sig}`); server.close(); process.exit(0) }
+  const quit = sig => { log(`stopping on ${sig}`); control.shutdown(); server.close(); process.exit(0) }
   process.on('SIGTERM', () => quit('SIGTERM'))
   process.on('SIGINT', () => quit('SIGINT'))
 }

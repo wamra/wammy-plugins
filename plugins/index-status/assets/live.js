@@ -1,7 +1,9 @@
 // Live mode, added only to the page that `index-status serve` hands out (LIVE is set just above this script).
 // While the page is visible it asks its server every LIVE.interval seconds whether the indexes changed; when
-// they did, it reloads, keeping the tab, the scroll position and the selected repository. A failing re-read
-// or a server that stopped answering is shown in the header, never hidden behind the last good snapshot.
+// they did, it reloads, keeping the tab, the scroll position and the selected repository. It never reloads
+// while the Control or Search area is open (control.js owns the page then): it remembers that the data moved
+// and reloads when the reader goes back to Observe. A failing re-read or a server that stopped answering is
+// shown in the header, never hidden behind the last good snapshot.
 {
   const hm = d => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   const taken = new Date(LIVE.taken)
@@ -24,7 +26,8 @@
     requestAnimationFrame(() => scrollTo(0, st.y || 0))
   }
 
-  let lastInput = 0, pressed = false, pending = false, failSince = 0
+  let lastInput = 0, pressed = false, pending = false, failSince = 0, stale = false
+  const inObserve = () => !window.ixsArea || window.ixsArea() === 'observe'
   for (const e of ['keydown', 'wheel', 'touchstart', 'pointerdown']) addEventListener(e, () => { lastInput = Date.now() }, { passive: true, capture: true })
   addEventListener('pointerdown', () => { pressed = true }, { capture: true })
   addEventListener('pointerup', () => { pressed = false }, { capture: true })
@@ -43,7 +46,11 @@
       if (!r.ok) throw new Error(`HTTP ${r.status}`)
       const s = await r.json()
       failSince = 0
-      if (s.sig && s.sig !== LIVE.sig) { pending = true; reloadWhenIdle(); return }
+      if (s.sig && s.sig !== LIVE.sig) {
+        if (!inObserve()) { stale = true; show('ok', `● Live · new data waits for Observe · checked ${hm(new Date())}`); return }
+        pending = true; reloadWhenIdle(); return
+      }
+      stale = false
       if (s.error) show('bad', `✕ Re-reading the indexes failed at ${hm(new Date(s.error_at))}: ${s.error}`)
       else show('ok', `● Live · checked ${hm(new Date())}`)
     } catch (e) {
@@ -55,4 +62,6 @@
   show(LIVE.error ? 'bad' : 'ok', LIVE.error ? `✕ Re-reading the indexes failed: ${LIVE.error}` : `● Live · every ${LIVE.interval} s`)
   setInterval(poll, LIVE.interval * 1000)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll() })
+  // Back in Observe: if the data moved while the reader was elsewhere, show it now.
+  document.addEventListener('ixs-area', () => { if (inObserve() && stale) { pending = true; lastInput = 0; reloadWhenIdle() } else if (inObserve()) poll() })
 }

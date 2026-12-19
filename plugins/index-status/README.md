@@ -10,7 +10,7 @@ One status view of the index plugins: **session-index**, **code-index** and **sp
 
 Claude Code names a plugin command after the plugin and the file, so the full name is typed; arguments go after it (`html`, `serve`, `stop`, `--scan DIR`, `--port N`).
 
-It reads only the `status --json` output (schema `index-status/1`) of each plugin, so each plugin needs a version that has the `status` command. It never opens a database, starts an index run or calls a model.
+The console summary and the static `html` page read only the `status --json` output (schema `index-status/1`) of each plugin, so each plugin needs a version that has the `status` command. They never open a database, start an index run or call a model. Only the live server has a Control area (below), and it starts a run only when you press a button there.
 
 ## Install
 
@@ -29,12 +29,36 @@ Exit code 1 when any index is in the `fail` state, so a script can use it.
 
 ## Live dashboard
 
-`serve` runs a small HTTP server from the same script (Node's own `http` module, nothing to install). It listens on 127.0.0.1 only, answers GET only, and refuses requests whose Host is not `127.0.0.1` or `localhost`.
+`serve` runs a small HTTP server from the same script (Node's own `http` module, nothing to install). It listens on 127.0.0.1 only, refuses requests whose Host is not `127.0.0.1` or `localhost`, and answers only GET and HEAD outside `/api/` (see Control area).
 
 - `serve` starts it as a background process, waits until it answers and prints the URL; if one already runs on the port it prints that URL instead, and says so if it was started with other options or another version. A port held by another program is an error, not a silent fallback.
-- The server reads the indexes only when an open page asks, at most once per interval, so an idle server runs nothing. The page polls while it is visible and reloads only when the data changed; it waits for you to stop scrolling or clicking first.
+- The server reads the indexes only when an open page asks, at most once per interval, so an idle server runs nothing. The page polls while it is visible and reloads only when the data changed; it waits for you to stop scrolling or clicking first, and never reloads while Control or Search is open (it reloads when you go back to Observe).
 - Failures are visible: a failed read shows in red in the page header with the error, and so does a server that stopped answering, with the time of the snapshot you are looking at. The server logs to `index-status-<port>.log` in the temp folder.
 - `--foreground` runs it in the terminal instead; `--port` (default 7391, or `INDEX_STATUS_PORT`) and `--interval` (seconds, default 30) apply to both. It does not start at login. code-index and specs-index keep one index per repository: the current folder is used unless `--root` or `--scan` say otherwise.
+
+## Control area (serve mode only)
+
+The live page has three areas: **Observe** (the six views above), **Control** and **Search** (a placeholder until the indexers add search explanations). Keys: `g o`, `g c`, `g s` switch area, `1` to `6` (Observe) or `1` to `3` (Control) switch view, Ctrl/Cmd-K opens a command bar (go to a view, run an allowed action on any index, stop a job, toggle the theme).
+
+Control has three views:
+
+- **Switchboard**: one row per index with its stages, last run, the live job (elapsed time, last log line, Stop) and the allowed actions. Options of an action open inline. The side column shows the selected index's attention items, embedding backlog and last embed complaint, the log of its latest job and the commands the dashboard refuses to run, with copy buttons.
+- **Config**: the effective config of one index, grouped by section. Keys the indexer lists as settable are edited in place; edits collect in a change set that shows the exact `config set` command before Apply. Keys whose name has a word ending in key, token, secret or password show only "set" or "not set". The active capacity preset and the source of each value are shown when the indexer reports them.
+- **Jobs**: a timeline of this server session's jobs, one lane per index, and a table; click a job for its log.
+
+What it can run (always an argv array, never a shell string; arguments are typed and range-checked):
+
+| plugin | actions |
+|---|---|
+| session-index | `sweep`, `embed [--max N]`, `summarize [--max N] [--budget Nm] [--retry-failed] [--ignore-backlog]`, `doctor`, `status` |
+| code-index (in the repository) | `index [--embed or --no-embed] [--summarize]`, `sweep`, `summarize [--limit N]`, `doctor` |
+| specs-index (`--root`) | `index [--no-embed]`, `work`, `doctor`, `add PATH`, `remove PATH` (PATH inside the project root) |
+
+`summarize` is refused while the status reports chunks waiting to be embedded, unless the override is set. One job runs per index at a time. Jobs are children of the server: stopping the server stops them (SIGTERM; a job of code-index or specs-index that ignores it for 10 seconds is killed). The dashboard only ever signals processes it started.
+
+Never run from the dashboard, listed for copy only: session-index `encrypt`, `decrypt`, `lock`, `unlock`, `restore`, `repair`, `rebuild-derived`, `rebuild-extras`, `vacuum`, `publish`, `backfill` and any `paths.db` change; code-index `index --force` and `vacuum`; specs-index `index --reembed`, `--allow-cloud` and `ledger import`.
+
+Safety of the control routes: the token is minted at server start and written only into the served page; every `/api/*` request (GET too) needs it in `x-index-status-token`, the Host check of the server and an `Origin` that is absent or this server's own; POST needs `content-type: application/json` and at most 64 KiB. The static `html` file has no token, no control and no network access. Job logs are files in the temp folder, removed when the server stops; the last 50 jobs are kept.
 
 Requires Node 18 or newer.
 
