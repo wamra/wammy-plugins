@@ -15,6 +15,8 @@ const ms1 = v => (v == null || !isFinite(v) ? '–' : v < 10 ? v.toFixed(1) + ' 
 const projName = p => String(p || '').replace(/^-Users-[^-]+-?/, '') || 'home'
 const day = ts => String(ts || '').slice(0, 10)
 const clip = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
+const LG = () => window.IXLogic || {}
+const shortName = v => (LG().shortName ? LG().shortName(v) : String(v ?? ''))
 const shortKey = k => (String(k).length > 34 ? '…' + String(k).slice(-33) : String(k))
 
 // ---- the bus -----------------------------------------------------------------------------------------------------------
@@ -103,21 +105,33 @@ const IXLab = window.IXLab = {
   on(ev, fn) { (listeners[ev] ||= []).push(fn); return () => { listeners[ev] = listeners[ev].filter(f => f !== fn) } },
   caps: () => CAPS,
   label: labelOf,
-  util: { ms1, clip, shortKey, projName, day, isObj },
+  util: { ms1, clip, shortKey, projName, day, isObj, shortName },
+  verdict: inp => (LG().verdict ? LG().verdict(inp) : null),
   // the frame every host view uses: title, one plain sentence about what it shows, the computed reading, a body
-  shell(el, { title, what }) {
+  shell(el, { title, what, inline }) {
     const read = h('p', { class: 'read', role: 'status' }), body = h('div', { class: 'vb' }), tools = h('div', { class: 'tools' })
-    el.replaceChildren(h('div', { class: 'vh' }, h('h3', {}, title), tools), h('p', { class: 'what' }, what), read, body)
+    const more = h('button', { type: 'button', class: 'more', 'aria-expanded': 'false', onclick: () => { const o = wr.classList.toggle('open'); more.setAttribute('aria-expanded', String(o)) } }, 'What is this?')
+    const wr = h('div', { class: 'whatrow' + (inline ? ' collapsed' : '') }, h('p', { class: 'what' }, what), inline ? '' : more)
+    if (inline) tools.append(more)
+    el.replaceChildren(h('div', { class: 'vh' }, h('h3', {}, title), inline ? read : '', tools), wr, inline ? '' : read, body)
     return { read, body, tools }
   },
   onSelect(fn) { return IXLab.on('state', () => fn(state)) },
 }
 
+Object.defineProperty(IXLab, 'logic', { get: () => window.IXLogic })
+
 // ---- how a hit is shown (what each plugin's hits provide) -------------------------------------------------------------
+// `title` and `sub` are the short forms (long folder-like names shortened); `full` and `subFull` keep the whole text for title and aria-label.
 function labelOf(top, plugin, key) {
+  const l = labelRaw(top, plugin, key)
+  const sub = (plugin || state.index?.plugin) === 'session-index' ? l.sub.split(' · ').map(shortName).join(' · ') : l.sub
+  return { ...l, full: l.title, subFull: l.sub, title: clip(shortName(l.title), 90), sub }
+}
+function labelRaw(top, plugin, key) {
   const t = top || {}
   plugin = plugin || state.index?.plugin
-  if (plugin === 'session-index') return { title: clip(t.title || projName(t.project) || key, 90), sub: [projName(t.project), t.kind || t.role, day(t.ts)].filter(Boolean).join(' · '), body: String(t.chunk || '') }
+  if (plugin === 'session-index') return { title: clip(t.title || projName(t.project) || key, 200), sub: [projName(t.project), t.kind || t.role, day(t.ts)].filter(Boolean).join(' · '), body: String(t.chunk || '') }
   if (plugin === 'code-index') return { title: clip(t.qualified_name || t.name || t.path || key, 90), sub: [t.path ? `${t.path}${t.line ? ':' + t.line : ''}` : '', t.kind].filter(Boolean).join(' · '), body: String(t.signature || '') }
   if (plugin === 'specs-index') return { title: clip(t.title || key, 90), sub: [t.type, t.path ? `${t.path}${t.start_line ? ':' + t.start_line : ''}` : '', t.status].filter(Boolean).join(' · '), body: String(t.snippet || '') }
   return { title: clip(t.title || t.name || key, 90), sub: '', body: String(t.snippet || t.chunk || '') }
@@ -182,85 +196,122 @@ async function run() {
   updateStatus(); renderInspector()
 }
 let errTail = ''
-const say = (text, err) => { const el = $('#lab-stat'); if (el) { el.textContent = text; el.className = 'stat' + (err ? ' err' : '') } }
+const say = (text, err) => { const el = $('#lab-stat'); if (el) { el.replaceChildren(h('p', { class: 'vt' }, text)); el.className = 'lab-band' + (err ? ' err' : '') } }
 
 function updateStatus() {
   const el = $('#lab-stat'); if (!el) return
-  let text = '', err = false
+  let text = '', err = false, tone = '', parts = []
   const m = model()
   if (!CAPS) text = 'Checking which indexes can explain a search…'
   else if (CAPS.error) { text = `Could not read the search capabilities: ${CAPS.error}`; err = true }
-  else if (!usable().length) { text = 'No installed index can explain a search yet: the indexer binaries need the --explain option.' ; err = true }
+  else if (!usable().length) { text = 'No installed index can explain a search yet: the indexer binaries need the --explain option.'; err = true }
   else if (state.busy) text = 'Searching…'
   else if (state.error) { text = state.error + (errTail ? ` (${clip(errTail, 140)})` : ''); err = true }
   else if (m) {
-    const ex = m.explain
-    const bits = [`${m.hits.length} ${m.hits.length === 1 ? 'hit' : 'hits'}`, ex ? `route ${m.route}` : '', ex ? `${ms1(ex.total_ms)} in the indexer` : '', `${ms1(state.ms_wall)} wall`]
-    if (ex && ex.embed && ex.embed.ok === false) { text = `The embedder did not answer${ex.embed.error ? ': ' + clip(ex.embed.error, 120) : ''}. This ran without vectors.`; err = true }
-    else text = bits.filter(Boolean).join(' · ')
-    if (!ex) { text = 'This indexer answered without an explain block.'; err = true }
+    const v = IXLab.verdict({ ex: m.explain, hits: m.hits, ms_wall: state.ms_wall, route: m.route })
+    if (v) { text = v.text; parts = v.parts; tone = v.tone; err = v.tone === 'fail' } else text = `${m.hits.length} hits on route ${m.route}.`
   } else text = `Type a query and press Enter (${/Mac|iP/.test(navigator.platform) ? '⌘' : 'Ctrl '}↵ runs from anywhere, / jumps to the box, 1 to 7 switch views). Each stage is timed and every leg shows its own rank.`
-  el.textContent = text; el.className = 'stat' + (err ? ' err' : '')
+  el.className = 'lab-band' + (err ? ' err' : '') + (tone === 'warn' ? ' warn' : '') + (m && !state.busy && !state.error ? ' has' : '')
+  el.replaceChildren(h('p', { class: 'vt' }, text), parts.length ? h('p', { class: 'vn' }, parts.join(' · ')) : '')
 }
 
 // ---- style ----------------------------------------------------------------------------------------------------------
 document.head.append(h('style', {}, `
-.lab{padding-top:14px}
-.lab-bar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 22px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:12px}
+.lab{padding-top:16px;font-variant-numeric:tabular-nums}
+.lab-bar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 24px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:16px}
 .lab-bar h2{font-size:21px}
-.lab-ixs{display:flex;gap:2px 14px;flex-wrap:wrap;align-items:baseline}
-.lab-ixs button{background:none;border:0;border-bottom:2px solid transparent;cursor:pointer;color:var(--mut);padding:5px 1px 4px;min-height:34px;font-size:13.5px;font-weight:500}
+.lab-ixs{display:flex;gap:0 16px;flex-wrap:wrap;align-items:baseline}
+.lab-ixs button{background:none;border:0;border-bottom:2px solid transparent;cursor:pointer;color:var(--mut);padding:4px 0;min-height:32px;font-size:13.5px;font-weight:500}
 .lab-ixs button[aria-checked=true]{color:var(--ink);border-bottom-color:var(--teal)}
 .lab-ixs .none{color:var(--mut);font-size:13.5px}
-.lab-q{grid-column:1/-1;display:flex;gap:10px 16px;align-items:flex-end;flex-wrap:wrap}
+.lab-q{grid-column:1/-1;display:flex;gap:8px 16px;align-items:flex-end;flex-wrap:wrap}
 .lab-q .qw{flex:1 1 360px;min-width:0;position:relative}
-.lab-q input[type=text]{width:100%;background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--rule2);font:17px Inter,system-ui,sans-serif;padding:7px 2px 6px;min-height:42px;border-radius:0}
+.lab-q input[type=text]{width:100%;background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--rule2);font:17px Inter,system-ui,sans-serif;padding:8px 2px 6px;min-height:44px;border-radius:0}
 .lab-q input[type=text]:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.lab-q label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mut)}
-.lab-q select,.lab-q input[type=number],.lab-f input{background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--rule2);font:13px "JetBrains Mono",ui-monospace,monospace;padding:5px 2px;min-height:34px;border-radius:0}
+.lab-q label{display:flex;flex-direction:column;gap:0;font-size:12px;color:var(--mut)}
+.lab-q select,.lab-q input[type=number],.lab-f input{background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--rule2);font:13px "JetBrains Mono",ui-monospace,monospace;padding:4px 2px;min-height:32px;border-radius:0}
 .lab-q input[type=number]{width:56px}
-.lab-q label.chk{flex-direction:row;align-items:center;gap:7px;color:var(--ink);font-size:13.5px;min-height:34px}
+.lab-q label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:13.5px;min-height:32px}
 .lab-q input[type=checkbox]{accent-color:var(--teal);width:16px;height:16px}
+.lab-q .qopts{display:contents}
+.lab-q .optb{display:none}
 .lab-q kbd,.lab-hint kbd{font:11px "JetBrains Mono",ui-monospace,monospace;color:var(--mut)}
-.lab-f{grid-column:1/-1;display:flex;gap:6px 18px;flex-wrap:wrap;align-items:flex-end}
-.lab-f label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mut)}
-.lab-f input{width:150px}
+.lab-q .tb{margin:0 0 4px}
+.lab-f{grid-column:1/-1;display:flex;gap:8px 16px;flex-wrap:wrap;align-items:flex-end}
+.lab-f label{display:flex;flex-direction:column;gap:0;font-size:12px;color:var(--mut)}
+.lab-f input{width:152px}
 .lab-hint{grid-column:1/-1;font-size:12.5px;color:var(--mut)}
-.lab-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:"main sw" "main insp";gap:0 36px;align-items:start;margin-top:4px}
-.lab-sw{grid-area:sw;padding-top:10px}
-.lab-sw .row{display:flex;flex-wrap:wrap;gap:0 2px;border-bottom:1px solid var(--rule)}
-.lab-sw button{background:none;border:0;border-bottom:2px solid transparent;cursor:pointer;color:var(--mut);padding:8px 9px 7px;min-height:40px;font-size:13.5px;font-weight:500;white-space:nowrap}
+.lab-band{margin:16px 0 8px;padding:0 0 0 16px;border-left:3px solid var(--teal);min-height:48px}
+.lab-band .vt{font:500 19px/1.35 Inter,system-ui,sans-serif;margin:0;max-width:96ch;letter-spacing:-.005em}
+.lab-band .vn{font:12px/1.5 "JetBrains Mono",ui-monospace,monospace;color:var(--mut);margin:4px 0 0}
+.lab-band:not(.has){border-left-color:var(--rule2)}
+.lab-band:not(.has) .vt{font-size:15px;font-weight:400;color:var(--mut)}
+.lab-band.warn{border-left-color:var(--ink)}
+.lab-band.err{border-left-color:var(--red)}
+.lab-band.err .vt{color:var(--red)}
+.lab-sw{margin:0 0 0}
+.lab-sw .row{display:flex;flex-wrap:nowrap;gap:0 4px;border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
+.lab-sw button{background:none;border:0;border-bottom:2px solid transparent;cursor:pointer;color:var(--mut);padding:8px 12px 6px;min-height:40px;font-size:13.5px;font-weight:500;white-space:nowrap;flex:none}
 .lab-sw button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--teal)}
-.lab-sw kbd{font:11px "JetBrains Mono",ui-monospace,monospace;color:var(--mut);margin-right:5px;font-weight:400}
-.lab-main{grid-area:main;min-width:0}
-.lab-insp{grid-area:insp;border-left:1px solid var(--rule);padding:4px 0 24px 22px;margin-top:10px;position:sticky;top:var(--hh,120px);max-height:calc(100vh - var(--hh,120px) - 12px);overflow:auto}
-.lab-insp h3{font-size:19px;margin:0 0 2px;overflow-wrap:anywhere}
-.lab-insp h4{font:600 11.5px/1.2 Inter,system-ui,sans-serif;letter-spacing:.07em;text-transform:uppercase;color:var(--mut);margin:20px 0 8px}
-.lab-insp h4:first-child{margin-top:6px}
-.lab-insp dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;font-size:13px}
+.lab-sw kbd{font:11px "JetBrains Mono",ui-monospace,monospace;color:var(--mut);margin-right:6px;font-weight:400}
+.lab-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:0 32px;align-items:start}
+.lab-main{min-width:0}
+.lab-insp{border-left:1px solid var(--rule);padding:8px 0 24px 24px;margin-top:8px;position:sticky;top:var(--hh,120px);max-height:calc(100vh - var(--hh,120px) - 16px);overflow:auto}
+.lab-insp h3{font-size:19px;margin:0 0 4px;overflow-wrap:anywhere;line-height:1.25}
+.lab-insp h4{font:600 11.5px/1.2 Inter,system-ui,sans-serif;letter-spacing:.07em;text-transform:uppercase;color:var(--mut);margin:24px 0 8px;display:flex;align-items:baseline;gap:8px;justify-content:space-between}
+.lab-insp h4:first-child{margin-top:0;justify-content:flex-start}
+.lab-insp h4 .tag{font:11px "JetBrains Mono",ui-monospace,monospace;letter-spacing:0;text-transform:none;color:var(--teal);border:1px solid var(--teal);padding:0 6px;line-height:17px}
+.lab-insp dl{margin:8px 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px}
 .lab-insp dt{color:var(--mut)}
 .lab-insp dd{margin:0;font:12.5px "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}
-.lab-insp .snip{font-size:13px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:8px 0;margin:6px 0}
+.lab-insp .snip{font-size:13px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:8px 0;margin:8px 0}
 .lab-insp .cmd{font:12px/1.45 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere;color:var(--mut)}
+.lab-insp h4 .tb{text-transform:none;letter-spacing:0;font-weight:400}
 .lab-slot{min-width:0}
-.lab-panes{display:grid;grid-template-columns:minmax(0,1fr);gap:0 32px}
-.lab-panes.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.lab-view{min-width:0;padding:12px 0 6px}
-.lab-view .vh{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap;margin:0 0 2px}
-.lab-view .vh h3{font-size:19px}
-.lab-view .vh .tools{margin-left:auto;display:flex;gap:4px 14px;flex-wrap:wrap}
-.lab-view .what{font-size:13px;color:var(--mut);margin:0 0 3px;max-width:78ch}
-.lab-view .read{font-size:14.5px;font-weight:500;margin:0 0 10px;max-width:78ch;line-height:1.4}
-.lab-view .empty{color:var(--mut);font-size:14px;padding:14px 0}
+.lab-panes{display:grid;grid-template-columns:minmax(0,1fr);gap:0 24px}
+.lab-panes.two{grid-template-columns:minmax(330px,32%) minmax(0,1fr)}
+.lab-panes.two .lm-stage,.lab-panes.two .lm.stack .lm-stage{height:clamp(560px,70vh,760px)}
+.lab-view{min-width:0;padding:16px 0 8px}
+.lab-view .vh{display:flex;align-items:baseline;gap:4px 16px;flex-wrap:wrap;margin:0 0 4px}
+.lab-view .vh h3{font-size:19px;font-weight:700}
+.lab-view .vh .tools{margin-left:auto;display:flex;gap:4px 16px;flex-wrap:wrap}
+.lab-view .vh .read{flex:1 1 280px;margin:0}
+.lab-view .whatrow{display:flex;gap:16px;align-items:baseline;margin:0 0 8px;min-width:0}
+.lab-view{container:lv/inline-size}
+.lab-view .what{font-size:13px;color:var(--mut);margin:0;max-width:96ch;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;flex:0 1 auto;min-width:0}
+@container lv (min-width:640px){.lab-view .what{-webkit-line-clamp:1}}
+.lab-view .whatrow.collapsed:not(.open){display:none}
+.lab-view .whatrow.open{display:block}
+.lab-view .whatrow.open .what{display:inline;overflow:visible;margin-right:12px}
+.lab-view .more{background:none;border:0;color:var(--teal);font:12.5px Inter,system-ui,sans-serif;padding:0;min-height:24px;cursor:pointer;white-space:nowrap;flex:none;text-decoration:underline;text-decoration-color:var(--rule2);text-underline-offset:3px}
+.lab-view .read{font-size:14.5px;font-weight:500;margin:0 0 16px;max-width:78ch;line-height:1.4}
+.lab-view .read:empty{display:none}
+.lab-view .empty{color:var(--mut);font-size:14px;padding:16px 0}
 .lab-view svg{display:block;width:100%;overflow:visible}
 .lab-view svg text{font:11.5px Inter,system-ui,sans-serif;fill:var(--mut)}
 .lab-view svg text.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
 .lab-view svg text.ink{fill:var(--ink)}
 .lab-view .tb[aria-pressed=true]{border-bottom-color:var(--teal);border-bottom-width:2px}
 .lab-raw{font:12px/1.45 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;border-top:1px solid var(--rule2);border-bottom:1px solid var(--rule2);padding:8px 2px;margin:8px 0}
-@media(min-width:1400px){.lab-grid{grid-template-columns:minmax(0,1fr) 360px}}
-@media(max-width:1000px){.lab-bar{grid-template-columns:1fr}.lab-grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"sw" "main" "insp"}.lab-insp{position:static;max-height:none;border-left:0;border-top:2px solid var(--ink);padding:10px 0 0;margin-top:22px}}
-@media(max-width:640px){.lab-q label.sm1{flex:1 1 40%}.lab-f input{width:100%}.lab-f label{flex:1 1 40%}}
+@media(min-width:1400px){.lab-grid{grid-template-columns:minmax(0,1fr) 280px;gap:0 28px}.lab-insp{padding-left:20px}}
+@media(max-width:1000px){.lab-bar{grid-template-columns:1fr}.lab-grid{grid-template-columns:minmax(0,1fr)}.lab-insp{position:static;max-height:none;border-left:0;border-top:2px solid var(--ink);padding:16px 0 0;margin-top:24px}}
+@media(max-width:640px){
+.lab{padding-top:8px}
+.lab-bar{padding-bottom:8px;gap:0 16px}
+.lab-bar h2{display:none}
+.lab-q{display:grid;grid-template-columns:minmax(0,1fr) 72px auto;gap:8px 12px;align-items:end}
+.lab-q .qw{grid-column:1/-1;flex:none}
+.lab-q .lm{order:1}.lab-q .lk{order:2}.lab-q #lab-run{order:3}
+.lab-q .optb{display:inline-block;order:4;grid-column:1/-1;justify-self:start;margin:0}
+.lab-q .qopts{display:none;order:5;grid-column:1/-1;gap:8px 24px;align-items:center;flex-wrap:wrap}
+.lab-q.open .qopts{display:flex}
+.lab-q select{width:100%}
+.lab-q input[type=number]{width:100%}
+.lab-f input{width:100%}.lab-f label{flex:1 1 40%}
+.lab-band{margin:8px 0}
+.lab-band .vt{font-size:17px}
+.lab-view .vh .read{flex-basis:100%}
+}
 @media(prefers-reduced-motion:reduce){.lab *{transition:none!important;animation:none!important}}
 `))
 
@@ -270,7 +321,7 @@ const bar = h('div', { class: 'lab-bar' })
 const picker = h('div', { class: 'lab-ixs', role: 'radiogroup', 'aria-label': 'Index to search' })
 const qrow = h('div', { class: 'lab-q' })
 const frow = h('div', { class: 'lab-f', hidden: true })
-const stat = h('div', { class: 'stat', id: 'lab-stat', role: 'status', 'aria-live': 'polite' })
+const stat = h('div', { class: 'lab-band', id: 'lab-stat', role: 'status', 'aria-live': 'polite' })
 const sw = h('div', { class: 'lab-sw' })
 const slotPlan = h('div', { class: 'lab-slot', 'data-slot': 'plan' })
 const panes = h('div', { class: 'lab-panes' })
@@ -279,8 +330,8 @@ const slotB = h('div', { class: 'lab-slot', 'data-slot': 'b' })
 const insp = h('aside', { class: 'lab-insp', 'aria-label': 'Selected hit' })
 panes.append(slotA, slotB)
 const main = h('div', { class: 'lab-main' }, slotPlan, panes)
-const root = h('div', { class: 'lab' }, bar, stat, h('div', { class: 'lab-grid' }, main, sw, insp))
-let modeSel, kin, termsBox, runBtn, filtBtn
+const root = h('div', { class: 'lab' }, bar, stat, sw, h('div', { class: 'lab-grid' }, main, insp))
+let modeSel, kin, termsBox, runBtn, filtBtn, optBtn
 
 function buildBar() {
   modeSel = h('select', { id: 'lab-mode', 'data-fid': 'lab-mode', onchange: e => set({ mode: e.target.value }) })
@@ -290,12 +341,16 @@ function buildBar() {
   qin.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); run() } else if (e.key === 'Escape') qin.blur() })
   runBtn = h('button', { class: 'pb', id: 'lab-run', 'data-fid': 'lab-run', onclick: () => run() }, 'Run')
   filtBtn = h('button', { class: 'tb ink', 'data-fid': 'lab-filt', 'aria-expanded': 'false', style: 'margin:0 0 4px', onclick: () => { frow.hidden = !frow.hidden; filtBtn.setAttribute('aria-expanded', String(!frow.hidden)) } }, 'Filters')
+  optBtn = h('button', { type: 'button', class: 'tb ink optb', 'data-fid': 'lab-opts', 'aria-expanded': 'false', onclick: () => { const o = qrow.classList.toggle('open'); optBtn.setAttribute('aria-expanded', String(o)) } }, 'Options')
   qrow.replaceChildren(
     h('div', { class: 'qw' }, qin),
-    h('label', { class: 'sm1', for: 'lab-mode' }, 'Mode', modeSel),
-    h('label', { class: 'sm1', for: 'lab-k' }, 'Hits', kin),
-    h('label', { class: 'chk', for: 'lab-terms', title: 'Embed each query word on its own and show how hard it pulls on each hit' }, termsBox, 'Explain terms'),
-    filtBtn, runBtn)
+    h('label', { class: 'sm1 lm', for: 'lab-mode' }, 'Mode', modeSel),
+    h('label', { class: 'sm1 lk', for: 'lab-k' }, 'Hits', kin),
+    optBtn,
+    h('div', { class: 'qopts' },
+      h('label', { class: 'chk', for: 'lab-terms', title: 'Embed each query word on its own and show how hard it pulls on each hit' }, termsBox, 'Explain terms'),
+      filtBtn),
+    runBtn)
   bar.replaceChildren(h('h2', {}, 'Search lab'), picker, qrow, frow)
 }
 function buildModes() {
@@ -332,6 +387,8 @@ function buildSwitch() {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
     e.preventDefault(); const n = list[(i + (e.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length]; showView(n.def.id); $(`[data-fid="vw-${n.def.id}"]`, sw)?.focus()
   } }, h('kbd', {}, String(i + 1)), r.def.label || r.def.id))))
+  const centre = () => { const row = $('.row', sw), cur = row && $('[aria-selected=true]', row); if (cur && row.scrollWidth > row.clientWidth) row.scrollLeft = Math.max(0, cur.offsetLeft - (row.clientWidth - cur.offsetWidth) / 2) }
+  centre(); requestAnimationFrame(centre)
 }
 function showView(id) {
   if (!regs.has(id)) return
@@ -389,10 +446,18 @@ let inspQueued = false
 const updateInspectorSoon = () => { if (inspQueued) return; inspQueued = true; requestAnimationFrame(() => { inspQueued = false; renderInspector() }) }
 const legUnit = (m, id) => { const l = m.legs.find(x => x.id === id); return l ? `${l.metric}${l.higher_is_better ? ', higher is better' : ', lower is better'}` : '' }
 let inspSig = ''
+const copyText = async text => {
+  try { await navigator.clipboard.writeText(text); return true } catch (e) { /* fall through */ }
+  const t = h('textarea', { style: 'position:fixed;left:-9999px', 'aria-hidden': 'true' }); t.value = text; document.body.append(t); t.select()
+  let ok = false; try { ok = document.execCommand('copy') } catch (e) { /* refused */ }
+  t.remove(); return ok
+}
 function renderInspector() {
   const m = model()
-  const key = state.selected
-  const sig = JSON.stringify([key, state.result ? state.ran_at : 0, state.index?.key, state.busy, state.error])
+  const top = m && m.hits[0] ? m.hits[0].key : null
+  const key = state.selected || top
+  const isTop = !state.selected && !!top
+  const sig = JSON.stringify([key, isTop, state.result ? state.ran_at : 0, state.index?.key, state.busy, state.error])
   if (sig === inspSig) return
   inspSig = sig
   const out = []
@@ -400,10 +465,11 @@ function renderInspector() {
     const c = m.byKey.get(key)
     const hit = m.hits.find(x => x.key === key)
     const lab = labelOf(hit?.top, state.index?.plugin, key)
-    out.push(h('h4', {}, hit ? `Hit ${hit.rank}` : 'Candidate'), h('h3', {}, lab.title || shortKey(key)))
-    if (lab.sub) out.push(h('div', { class: 'mut sm', style: 'overflow-wrap:anywhere' }, lab.sub))
+    const sc = LG().scoreScale ? LG().scoreScale(m.explain, m.hits) : { label: 'score' }
+    out.push(h('h4', {}, hit ? `Hit ${hit.rank}` : 'Candidate', isTop ? h('span', { class: 'tag' }, 'top hit') : ''), h('h3', { title: lab.full || '' }, lab.title || shortKey(key)))
+    if (lab.sub) out.push(h('div', { class: 'mut sm', style: 'overflow-wrap:anywhere', title: lab.subFull || '' }, lab.sub))
     if (c) {
-      const rows = [['key', shortKey(key)], ['fused rank', c.rank], ['fused score', c.score]]
+      const rows = [['key', shortKey(key)], ['fused rank', c.rank], [`fused score (${sc.label})`, c.score]]
       for (const [leg, v] of Object.entries(c.legs || {})) {
         rows.push([`${leg} rank`, v.rank])
         if (v.raw != null) rows.push([`${leg} raw`, `${v.raw}${legUnit(m, leg) ? '  (' + legUnit(m, leg) + ')' : ''}`])
@@ -415,17 +481,22 @@ function renderInspector() {
       const cs = m.explain?.cosine
       const ci = cs ? cs.keys.indexOf(key) : -1
       if (ci >= 0) rows.push(['cosine to query', cs.query[ci]])
-      out.push(h('h4', {}, 'Numbers'), h('dl', {}, ...rows.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, String(b))])))
+      const dup = LG().duplicates ? LG().duplicates(m.explain, m.hits).of.get(key) : null
+      if (dup) rows.push(['same text as', `hit ${dup.rank} (cosine ${dup.cos.toFixed(3)})`])
+      out.push(h('dl', {}, ...rows.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, String(b))])))
     } else out.push(h('p', { class: 'mut sm' }, 'This point is not among the candidates of the last query.'))
     if (lab.body) out.push(h('h4', {}, 'Text'), h('div', { class: 'snip' }, lab.body))
-  } else out.push(h('h4', {}, 'Selected hit'), h('p', { class: 'mut sm' }, m ? 'Click a row, a bar or a point to see all of its legs and the raw numbers here.' : 'Nothing to show until a query has run.'))
+  } else out.push(h('h4', {}, 'Selected hit'), h('p', { class: 'mut sm' }, m ? 'The query matched nothing.' : 'Nothing to show until a query has run. The top hit appears here, and any hit you click.'))
   if (m && m.explain) {
     const ex = m.explain
     out.push(h('h4', {}, 'This run'),
       h('dl', {}, h('dt', {}, 'route'), h('dd', {}, ex.route || ''), h('dt', {}, 'why'), h('dd', {}, ex.reason || ''), h('dt', {}, 'total'), h('dd', {}, ms1(ex.total_ms)),
         ...(ex.embed ? [h('dt', {}, 'embedder'), h('dd', {}, `${ex.embed.model || ''}${ex.embed.ok === false ? ' · failed' : ' · ' + ms1(ex.embed.ms)}`)] : []),
         h('dt', {}, 'candidates'), h('dd', {}, `${(ex.candidates || []).length} before the cut to ${m.hits.length}`)))
-    if (state.argv) out.push(h('h4', {}, 'Command'), h('div', { class: 'cmd' }, state.argv))
+    if (state.argv) {
+      const cp = h('button', { type: 'button', class: 'tb', style: 'margin:0', onclick: async () => { const ok = await copyText(state.argv); cp.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { cp.textContent = 'Copy' }, 1600) } }, 'Copy')
+      out.push(h('h4', {}, 'Command', cp), h('div', { class: 'cmd' }, state.argv))
+    }
   }
   insp.replaceChildren(...out)
 }

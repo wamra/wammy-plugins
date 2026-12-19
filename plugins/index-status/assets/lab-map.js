@@ -22,6 +22,7 @@ const pct = (a, d = 0) => (a * 100).toFixed(d) + '%'
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const shortG = s => {
   s = String(s == null ? '' : s).replace(/^-Users-[^-]+/, '~').replace(/Library-CloudStorage-OneDrive-Personal-OneDrive-Documents-/, '').replace(/^~-/, '~/')
+  if (window.IXLogic) s = window.IXLogic.shortName(s)
   return s.length > 30 ? '…' + s.slice(-29) : s
 }
 const mulberry32 = a => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }

@@ -8,13 +8,13 @@ const { h } = window.IXShell
 const { ms1, clip, isObj } = L.util
 const NS = 'http://www.w3.org/2000/svg'
 const sv = (tag, attrs = {}, ...kids) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v); for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e }
-const NW = 128, NH = 62
+const NW = 124, NH = 44
 
 // stages -> positioned nodes and routed edges
 function layoutGraph(nodes, edges, dir) {
   const g = { nodes: new Map(nodes.map(n => [n.id, { ...n, w: NW, h: NH }])), edges: [] }
   if (window.dagre?.graphlib) {
-    const dg = new dagre.graphlib.Graph().setGraph({ rankdir: dir, nodesep: 18, ranksep: dir === 'LR' ? 34 : 28, marginx: 4, marginy: 14 }).setDefaultEdgeLabel(() => ({}))
+    const dg = new dagre.graphlib.Graph().setGraph({ rankdir: dir, nodesep: 8, ranksep: dir === 'LR' ? 28 : 20, marginx: 4, marginy: 12 }).setDefaultEdgeLabel(() => ({}))
     for (const n of g.nodes.values()) dg.setNode(n.id, { width: n.w, height: n.h })
     for (const [a, b] of edges) if (g.nodes.has(a) && g.nodes.has(b)) dg.setEdge(a, b)
     dagre.layout(dg)
@@ -31,7 +31,7 @@ function layoutGraph(nodes, edges, dir) {
   for (const n of nodes) depth(n.id)
   const layers = []
   for (const n of nodes) (layers[rank.get(n.id)] ||= []).push(n.id)
-  const gapA = 34, gapB = 18, M = 14
+  const gapA = 28, gapB = 8, M = 12
   const lw = layers.map(l => l.length)
   const span = Math.max(...lw) * ((dir === 'LR' ? NH : NW) + gapB) - gapB
   layers.forEach((ids, li) => ids.forEach((id, i) => {
@@ -51,7 +51,7 @@ function layoutGraph(nodes, edges, dir) {
 L.register({
   id: 'plan', label: 'Plan', order: 1,
   mount(el, ctx) {
-    const f = L.shell(el, { title: 'Plan', what: 'The stages one search went through, in order. The bar in each box is its share of the total time; the lines carry as many rows as they are wide.' })
+    const f = L.shell(el, { title: 'Plan', inline: true, what: 'The stages of one search, in order. Each bar is that stage’s share of the time; click a stage to mark its hits in Results.' })
     let showRaw = false, last = null
     const rawBtn = h('button', { class: 'tb ink', 'aria-pressed': 'false', style: 'margin:0', onclick: () => { showRaw = !showRaw; rawBtn.setAttribute('aria-pressed', String(showRaw)); draw() } }, 'Raw JSON')
     f.tools.append(rawBtn)
@@ -84,7 +84,7 @@ L.register({
       const g = layoutGraph(nodes, edges, dir)
       const slow = stages.filter(s => s.id !== 'route').reduce((a, s) => (!a || s.ms > a.ms ? s : a), null)
       const maxRows = Math.max(1, ...stages.map(s => Number(s.rows_out) || 0))
-      const svg = sv('svg', { viewBox: `0 0 ${Math.ceil(g.w)} ${Math.ceil(g.h + 16)}`, role: 'group', 'aria-label': `Plan: ${stages.map(s => `${s.label} ${ms1(s.ms)}`).join(', ')}`, style: `max-width:${Math.max(360, Math.ceil(g.w) * (st.view === 'plan' ? 1.7 : wide ? 1.15 : 1.6))}px` })
+      const svg = sv('svg', { viewBox: `0 0 ${Math.ceil(g.w)} ${Math.ceil(g.h + 4)}`, role: 'group', 'aria-label': `Plan: ${stages.map(s => `${s.label} ${ms1(s.ms)}`).join(', ')}`, style: `max-width:${Math.max(360, Math.ceil(g.w) * (st.view === 'plan' ? 1.5 : wide ? 1.05 : 1.4))}px` })
       const defs = sv('defs', {}, sv('marker', { id: 'pl-arr', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' }, sv('path', { d: 'M0,0 L8,4 L0,8 z', fill: C.rule2 })))
       svg.append(defs)
       const line = d3.line().x(p => p.x).y(p => p.y).curve(d3.curveBasis)
@@ -98,12 +98,12 @@ L.register({
         const sel = st.focusStage === s.id
         const grp = sv('g', { transform: `translate(${n.x - n.w / 2},${n.y - n.h / 2})`, tabindex: n.ghost ? null : 0, role: n.ghost ? null : 'button', 'aria-pressed': n.ghost ? null : String(sel), 'aria-label': `${s.label}, ${ms1(s.ms)}, ${s.rows_in} in, ${s.rows_out} out${n.failed ? ', skipped or failed' : ''}`, style: n.ghost ? '' : 'cursor:pointer;outline:none' })
         grp.append(sv('rect', { width: n.w, height: n.h, fill: C.panel, stroke: sel ? C.teal : n.failed ? C.red : isSlow ? C.teal : C.rule2, 'stroke-width': sel ? 2.5 : isSlow ? 1.6 : 1, 'stroke-dasharray': n.failed ? '5 3' : null }))
-        grp.append(sv('text', { x: 8, y: 17, class: 'ink', style: 'font-weight:600;font-size:12.5px' }, clip(s.label, 17)))
-        grp.append(sv('text', { x: 8, y: 33, class: 'mono ink', style: 'font-size:12px' }, n.ghost ? 'skipped' : ms1(s.ms)))
-        grp.append(sv('text', { x: 8, y: 47, class: 'mono', style: 'font-size:10.5px' }, n.ghost ? '' : `${s.rows_in} → ${s.rows_out}`))
+        grp.append(sv('text', { x: 8, y: 15, class: 'ink', style: 'font-weight:600;font-size:12px' }, clip(s.label, 16)))
+        grp.append(sv('text', { x: 8, y: 29, class: 'mono', style: 'font-size:10.5px' }, n.ghost ? 'skipped' : ms1(s.ms)))
+        if (!n.ghost) grp.append(sv('text', { x: n.w - 8, y: 29, class: 'mono', 'text-anchor': 'end', style: 'font-size:10px' }, `${s.rows_in}→${s.rows_out}`))
         if (!n.ghost) {
-          grp.append(sv('rect', { x: 8, y: n.h - 7, width: n.w - 16, height: 3, fill: C.rule }))
-          grp.append(sv('rect', { x: 8, y: n.h - 7, width: Math.max(1, (n.w - 16) * share), height: 3, fill: n.failed ? C.red : C.teal }))
+          grp.append(sv('rect', { x: 8, y: n.h - 8, width: n.w - 16, height: 3, fill: C.rule }))
+          grp.append(sv('rect', { x: 8, y: n.h - 8, width: Math.max(1, (n.w - 16) * share), height: 3, fill: n.failed ? C.red : C.teal }))
         }
         grp.append(sv('title', {}, `${s.label}${s.note ? ' · ' + s.note : ''}\n${ms1(s.ms)} (${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% of ${ms1(total)})\n${s.rows_in} rows in, ${s.rows_out} out`))
         if (!n.ghost) {
@@ -114,12 +114,10 @@ L.register({
           grp.addEventListener('blur', () => grp.querySelector('rect').setAttribute('stroke-width', sel ? '2.5' : isSlow ? '1.6' : '1'))
         }
         svg.append(grp)
-        const cap = s.note ? clip(s.note, 24) : ''
-        if (isSlow) svg.append(sv('text', { x: n.x - n.w / 2, y: n.y - n.h / 2 - 4, style: `fill:${C.teal};font-weight:600;font-size:11px` }, `slowest · ${Math.round(share * 100)}%`))
-        else if (cap && !n.ghost) svg.append(sv('text', { x: n.x - n.w / 2, y: n.y + n.h / 2 + 12, style: 'font-size:10.5px' }, cap))
+        if (isSlow) svg.append(sv('text', { x: n.x - n.w / 2, y: n.y - n.h / 2 - 3, style: `fill:${C.teal};font-weight:600;font-size:10.5px` }, `slowest · ${Math.round(share * 100)}%`))
       }
       host.append(svg)
-      host.append(h('p', { class: 'sm mut', style: 'margin:8px 0 0' }, h('b', { class: 'ink', style: 'font-weight:600;color:var(--ink)' }, ex.route || ''), ex.reason ? ' · ' + ex.reason : '', st.focusStage ? ` · marking hits from ${st.focusStage} in Results (click the stage again to clear)` : ''))
+      host.append(h('p', { class: 'sm mut', style: 'margin:4px 0 0' }, h('b', { class: 'ink', style: 'font-weight:600;color:var(--ink)' }, ex.route || ''), ex.reason ? ' · ' + ex.reason : '', st.focusStage ? ` · marking hits from ${st.focusStage} in Results (click the stage again to clear)` : ''))
       if (showRaw) {
         const copy = { ...ex, candidates: Array.isArray(ex.candidates) ? `[${ex.candidates.length} candidates, see Distribution and Fusion]` : undefined }
         host.append(h('pre', { class: 'lab-raw', tabindex: 0, 'aria-label': 'The explain block as JSON' }, JSON.stringify(copy, null, 2)))

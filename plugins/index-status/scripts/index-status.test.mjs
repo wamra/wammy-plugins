@@ -765,3 +765,80 @@ test('search lab: every inline script of the live page parses', async t => {
   assert.ok(blocks.length >= 6, `scripts found: ${blocks.length}`)
   blocks.forEach((b, i) => assert.doesNotThrow(() => new vm.Script(b, { filename: `inline-${i}.js` }), `inline script ${i}`))
 })
+
+// ---- search lab rules (assets/search-logic.js is a plain script for the page and a CommonJS module for these tests) ----
+import { createRequire } from 'node:module'
+const logic = createRequire(import.meta.url)('../assets/search-logic.js')
+
+const mkHits = (scores, legsOf = () => ({})) => scores.map((s, i) => ({ key: 'k' + i, rank: i + 1, score: s, legs: legsOf(i) }))
+const base = (over = {}) => ({
+  route: 'vector', total_ms: 1130, embed: { ok: true, ms: 250 },
+  stages: [{ id: 'route', label: 'Route', ms: 0 }, { id: 'embed', label: 'Embed query', ms: 250 }, { id: 'leg:vector', label: 'Vector scan', ms: 866, rows_in: 76258, rows_out: 100 }, { id: 'hydrate', label: 'Load rows', ms: 16 }],
+  legs: [{ id: 'vector', metric: 'l2' }], ...over,
+})
+
+test('verdict: a failed embedder wins over everything else and names the fallback', () => {
+  const ex = base({ route: 'hybrid', embed: { ok: false, error: 'connection refused' }, legs: [{ id: 'fts' }], cosine: { keys: ['k0', 'k1'], matrix: [[1, 1], [1, 1]] } })
+  const v = logic.verdict({ ex, hits: mkHits([0.03, 0.02]), ms_wall: 500 })
+  assert.equal(v.kind, 'fallback'); assert.equal(v.tone, 'fail')
+  assert.match(v.text, /^Embedder down: this run fell back to full text \(connection refused\)/)
+  assert.deepEqual(v.parts, ['2 hits', 'route hybrid', '1.13 s in the indexer', '500 ms wall'])
+  assert.match(logic.verdict({ ex: base({ embed: { ok: false } }), hits: mkHits([0.1]) }).text, /no vector search ran/)
+  assert.equal(logic.verdict({ ex: null, hits: [] }).kind, 'noexplain')
+  assert.equal(logic.verdict({ ex: base(), hits: [] }).kind, 'empty')
+})
+
+test('verdict: near-duplicates come before agreement, and the counts come from the cosine matrix', () => {
+  const m = [[1, 0.2, 1, 0.3], [0.2, 1, 0.2, 0.1], [1, 0.2, 1, 0.3], [0.3, 0.1, 0.3, 1]]
+  const ex = base({ cosine: { keys: ['k0', 'k1', 'k2', 'k3'], matrix: m }, legs: [{ id: 'fts' }, { id: 'vector' }] })
+  const v = logic.verdict({ ex, hits: mkHits([4, 3, 2, 1], () => ({ fts: {}, vector: {} })) })
+  assert.equal(v.kind, 'duplicates')
+  assert.equal(v.text, '2 of 4 hits are near-duplicates (cosine 1.00): the index holds the same text twice.')
+  const d = logic.duplicates(ex, mkHits([4, 3, 2, 1]))
+  assert.equal(d.of.get('k2').rank, 1); assert.ok(!d.of.has('k0'))
+  const low = base({ cosine: { keys: ['k0', 'k1'], matrix: [[1, 0.985], [0.985, 1]] } })
+  assert.notEqual(logic.verdict({ ex: low, hits: mkHits([2, 1]) }).kind, 'duplicates', '0.985 is below the limit')
+})
+
+test('verdict: agreement and disagreement of two legs', () => {
+  const ex = base({ route: 'hybrid', legs: [{ id: 'fts' }, { id: 'vector' }] })
+  const both = { fts: { rank: 1 }, vector: { rank: 1 } }
+  const hits = mkHits(Array(10).fill(0.02), i => (i < 4 ? both : i < 7 ? { fts: { rank: 2 } } : { vector: { rank: 2 } }))
+  assert.equal(logic.verdict({ ex, hits }).text, 'Full text and vector agree on 4 of 10 hits.')
+  assert.equal(logic.verdict({ ex, hits: mkHits([0.2, 0.1], () => both) }).text, 'Full text and vector agree on all 2 hits.')
+  const none = logic.verdict({ ex, hits: mkHits([0.2, 0.1], i => (i ? { vector: {} } : { fts: {} })) })
+  assert.equal(none.kind, 'disagree'); assert.match(none.text, /none of the 2 hits was found by both/)
+})
+
+test('verdict: separation of the top hit, then the slowest stage', () => {
+  const ex = base({ candidates: [0.1, 0.088, 0.086, 0.084, 0.082, 0.08].map(score => ({ score })) })
+  const v = logic.verdict({ ex, hits: mkHits([0.1, 0.088, 0.086]) })
+  assert.equal(v.kind, 'separation'); assert.equal(v.text, 'Top hit is clearly separated (gap 0.012 vs median gap 0.002).')
+  const flat = logic.verdict({ ex: base(), hits: mkHits([0.0054, 0.0054, 0.0019, -0.01, -0.0288]), ms_wall: 1200 })
+  assert.equal(flat.kind, 'slowest')
+  assert.equal(flat.text, 'Vector search found its 5 hits in 1.13 s; 77% of it was the scan of 76,258 vectors.')
+  assert.equal(logic.verdict({ ex: base({ stages: [] }), hits: mkHits([1]) }).kind, 'plain')
+})
+
+test('names: path-like names keep their last two segments, other text is untouched', () => {
+  const long = 'Library-CloudStorage-OneDrive-Personal-OneDrive-Documents-Development-OpenClaw'
+  assert.equal(logic.shortName(long), '…Development-OpenClaw')
+  assert.equal(logic.shortName('/Users/me/dev/project/src'), '…/project/src')
+  assert.equal(logic.shortName('dev'), 'dev')
+  assert.equal(logic.shortName('Status Line fixes for the usage bar'), 'Status Line fixes for the usage bar')
+  assert.equal(logic.shortName('rate-limit-fix'), 'rate-limit-fix')
+  assert.equal(logic.shortName('src/app'), 'src/app')
+})
+
+test('score scale: RRF routes and the 1 - L2 route get their own label and bar', () => {
+  const hy = logic.scoreScale({ legs: [{ id: 'fts', metric: 'bm25' }, { id: 'vector', metric: 'l2' }] }, mkHits([0.03, 0.015]))
+  assert.equal(hy.label, 'RRF'); assert.equal(Math.round(hy.bar(0.015)), 50)
+  const vec = logic.scoreScale({ legs: [{ id: 'vector', metric: 'l2' }] }, mkHits([0.0054, -0.0288, -0.0888]))
+  assert.equal(vec.label, '1 − L2'); assert.equal(Math.round(vec.bar(0.0054)), 100); assert.equal(Math.round(vec.bar(-0.0888)), 8)
+})
+
+test('page colours: every text and background pair of both themes reaches 4.5:1', async () => {
+  const { check } = await import('./contrast.mjs')
+  const page = fs.readFileSync(path.join(path.dirname(SCRIPT), '..', 'assets', 'page.html'), 'utf8')
+  assert.deepEqual(check(page), [])
+})

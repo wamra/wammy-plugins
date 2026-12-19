@@ -112,7 +112,7 @@ const make = (el, ctx) => {
     const items = ex.cosine.keys.map((k, i) => {
       const x = byKey.get(String(k)) || {}
       const lab = IX.label ? IX.label(x.top, IX.state.index && IX.state.index.plugin, String(k)) : { title: String(k) }
-      return { key: String(k), rank: x.rank != null ? x.rank : i + 1, title: clip(lab.title || k, 44), full: lab.title || String(k) }
+      return { key: String(k), rank: x.rank != null ? x.rank : i + 1, title: clip(lab.title || k, 44), full: lab.full || lab.title || String(k) }
     })
     return { items, matrix: ex.cosine.matrix, query: ex.cosine.query || [], terms: ex.terms || null }
   }

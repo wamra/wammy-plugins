@@ -126,6 +126,7 @@ document.head.append(h('style', {}, `
 .pal .none{padding:12px 16px;color:var(--mut);font-size:14px}
 .pal .foot{padding:8px 16px;border-top:1px solid var(--rule);font-size:12px;color:var(--mut)}
 @media(max-width:1000px){.cgrid{grid-template-columns:minmax(0,1fr)}.insp{position:static;max-height:none;border-left:0;border-top:2px solid var(--ink);padding:10px 0 0;margin-top:26px}.tb{min-height:40px}.cmdhint{display:none}}
+@media(min-width:641px) and (max-width:1000px){.lm{grid-template-columns:14px minmax(0,1fr) 120px minmax(0,1fr)}.lm>:nth-child(2){grid-area:1/2}.lm>:nth-child(4){grid-area:1/3}.lm>:nth-child(5){grid-area:1/4}.lm>:nth-child(3){grid-area:2/2/3/-1;margin-top:8px}}
 @media(max-width:640px){.lm{grid-template-columns:14px minmax(0,1fr);gap:8px 12px}.lm>.sgs,.lm>.last,.lm>.lv{grid-column:2}.acts,.opts{margin-left:26px}.cr{grid-template-columns:minmax(0,1fr);gap:3px 0}.lr{padding-left:8px}.areas{gap:20px}.areas kbd,.sub kbd{display:none}.chg{grid-template-columns:minmax(0,1fr)}}
 `))
 
