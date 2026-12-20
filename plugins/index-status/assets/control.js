@@ -663,8 +663,9 @@ function cellText(ix, L, lane, job) {
   const head = lane === 'read' ? `${fmt(L.head?.total ?? L.total)} ${L.head?.unit || ''}`.trim() : fmt(L.done)
   bits.push(h('b', { class: 'bd-n' }, head))
   if (job) { bits.push(h('span', { class: 'bd-ru' }, 'running')); return bits }
-  if (L.pending) bits.push(h('span', { class: 'bd-wt' }, lane === 'read' ? `+${fmt(L.pending)} changed` : `+${fmt(L.pending)} waiting`))
+  // failures first: when the cell is narrow the text is cut at the end, and a failure must never be the part that is cut
   if (L.failed) bits.push(h('span', { class: 'bd-fl' }, L.pending ? `${fmt(L.failed)} ✕` : `${fmt(L.failed)} ✕ failed`))
+  if (L.pending) bits.push(h('span', { class: 'bd-wt' }, lane === 'read' ? `+${fmt(L.pending)} changed` : `+${fmt(L.pending)} waiting`))
   return bits
 }
 function cell(ix, lane, label, L) {
