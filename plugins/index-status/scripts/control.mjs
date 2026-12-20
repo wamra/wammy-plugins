@@ -467,18 +467,25 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
 
   // ---- run all: update every index, one after the other ------------------------------------------------------------
   let all = null
-  const pubAll = () => (all ? { state: all.state, started: all.started, finished: all.finished, steps: all.steps.map(({ ix: _ix, ...s }) => s) } : null)
-  function runAll() {
+  const pubAll = () => (all ? { action: all.action, state: all.state, started: all.started, finished: all.finished, steps: all.steps.map(({ ix: _ix, ...s }) => s) } : null)
+  // body: {} updates every index; {action: 'summarize', indexes: [{plugin, index, path}]} runs that one stage on the listed indexes
+  function runAll(body = {}) {
     if (all?.state === 'running') throw new HttpError(409, 'a run of every index is already going')
-    const list = ['session-index', 'code-index', 'specs-index'].flatMap(p => indexesNow().filter(i => i.plugin === p))
+    const action = body.action === undefined ? 'update' : body.action
+    if (action !== 'update' && action !== 'summarize') throw bad('run-all can only update or summarize')
+    let list = ['session-index', 'code-index', 'specs-index'].flatMap(p => indexesNow().filter(i => i.plugin === p))
+    if (body.indexes !== undefined) {
+      if (!Array.isArray(body.indexes) || body.indexes.length > 500) throw bad('indexes must be a list')
+      list = body.indexes.map(x => findIndex(x && x.plugin, x && x.index, x && x.path))
+    }
     if (!list.length) throw new HttpError(409, 'there is no index to update')
-    const run = all = { state: 'running', started: new Date().toISOString(), finished: '', stop: false, steps: list.map(ix => ({ plugin: ix.plugin, index: ix.id, path: ix.path || '', key: keyOf(ix), state: 'waiting', job: '', note: '', ix })) }
+    const run = all = { action, state: 'running', started: new Date().toISOString(), finished: '', stop: false, steps: list.map(ix => ({ plugin: ix.plugin, index: ix.id, path: ix.path || '', key: keyOf(ix), state: 'waiting', job: '', note: '', ix })) }
     ;(async () => {
       for (const s of run.steps) {
         if (run.stop) { s.state = 'skipped'; s.note = 'stopped'; continue }
         try {
           const ix = findIndex(s.plugin, s.index, s.path)
-          const job = start(s.plugin, ix, 'update')
+          const job = start(s.plugin, ix, action)
           s.state = 'running'; s.job = job.id
           await job.done
           s.state = job.state
@@ -797,8 +804,8 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
       }
       if (p === '/api/run-all' || p === '/api/run-all/stop') {
         only('POST')
-        await jsonBody(req)
-        return json(res, 200, { run_all: p === '/api/run-all' ? runAll() : stopAll() })
+        const rb = await jsonBody(req)
+        return json(res, 200, { run_all: p === '/api/run-all' ? runAll(rb) : stopAll() })
       }
       if (p === '/api/stop') {
         only('POST')

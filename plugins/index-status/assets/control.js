@@ -146,7 +146,7 @@ document.head.append(h('style', {}, `
 .bd-pop dt{white-space:nowrap}.bd-pop dd{margin:0;font-size:15px;color:var(--mut)}
 .bd-pop kbd{font:14px "JetBrains Mono",ui-monospace,monospace;color:var(--ink)}
 #bd-board{margin-top:4px}
-.bd-head,.bd-row{display:grid;grid-template-columns:minmax(120px,164px) repeat(3,minmax(0,1fr)) 66px 24px;gap:0 8px;align-items:center}
+.bd-head,.bd-row{display:grid;grid-template-columns:var(--namew,164px) repeat(3,minmax(0,1fr)) 66px 24px;gap:0 8px;align-items:center}
 .bd-head{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:8px 0 6px;border-bottom:1px solid var(--ink)}
 .bd-head span{padding-left:8px}.bd-head span:first-child{padding-left:0}
 .bd-head .bd-hl{text-align:right;padding-right:2px}
@@ -267,7 +267,7 @@ document.head.append(h('style', {}, `
   .bd-scrim:not([hidden]){display:block}
 }
 @media(max-width:900px){
-  .bd-head,.bd-row{grid-template-columns:minmax(120px,156px) repeat(3,minmax(0,1fr)) 54px 24px;gap:0 6px}
+  .bd-head,.bd-row{grid-template-columns:min(var(--namew,156px),210px) repeat(3,minmax(0,1fr)) 54px 24px;gap:0 6px}
   .bd-sp{display:none}
   .bd-id{padding-left:4px}
 }
@@ -575,17 +575,37 @@ function queue() {
       if (L.sum?.pending) { const a = find('summarize'); if (a) out.push({ ix, a, args: {}, rank: 4, weight: L.sum.pending, text: workLabel(ix, a), eta: etaText(L.sum.pending, rateOfStage(ix, 'summarized')) }) }
     }
   }
+  // many indexes of one plugin waiting for the same summarize run: one item that runs them in sequence
+  const g = sumGroup()
+  if (g) {
+    const keys = new Set(g.list.map(keyOf))
+    for (let i = out.length - 1; i >= 0; i--) if (out[i].a.id === 'summarize' && keys.has(keyOf(out[i].ix)) && !out[i].args?.retry_failed) out.splice(i, 1)
+    const a = catFor(g.list[0]).actions.find(x => x.id === 'summarize')
+    out.push({ agg: g, ix: g.list[0], a, args: {}, rank: 1.5, weight: g.items, text: `Summarize ${g.list.length} ${KIND[g.plugin].toLowerCase()} indexes · ${fmt(g.items)} items`, eta: '' })
+  }
   return out.sort((a, b) => a.rank - b.rank || b.weight - a.weight || a.ix.id.localeCompare(b.ix.id)).slice(0, 4)
+}
+// three or more indexes of one plugin whose summaries wait and may be run now (no embed backlog in the way)
+function sumGroup() {
+  let best = null
+  for (const pn of ['session-index', 'code-index', 'specs-index']) {
+    const list = IXS().filter(ix => ix.plugin === pn && !runningOurs(ix) && !busyElsewhere(ix).length && catFor(ix)?.available && catFor(ix).actions.some(a => a.id === 'summarize') && !lanesOf(ix).embed?.pending && lanesOf(ix).sum?.pending > 0)
+    if (list.length >= 3) { const items = list.reduce((n, ix) => n + lanesOf(ix).sum.pending, 0); if (!best || items > best.items) best = { plugin: pn, list, items } }
+  }
+  return best
 }
 function verdict(list, q) {
   const bad = list.filter(failedOf)
   const going = JOBS.filter(j => j.state === 'running')
   const last = list.map(i => i.last_run?.finished || i.last_index).filter(Boolean).sort().pop()
-  const todo = q.length ? `${q.length} ${q.length === 1 ? 'thing' : 'things'} to do · ` : ''
+  const nNeed = countFilter('needs')
+  const todo = nNeed ? `${nNeed} ${nNeed === 1 ? 'index needs' : 'indexes need'} work · ` : ''
   if (!list.length) return { text: 'No index to show yet.', tone: 'mut' }
   if (bad.length) return { text: bad.length === 1 ? `${bad[0].id}: ${((bad[0].attention || []).find(a => a.severity === 'high')?.text || 'failing').replace(/\.$/, '')}` : `${bad.length} indexes are failing: ${bad.slice(0, 3).map(i => i.id).join(', ')}${bad.length > 3 ? '…' : ''}`, tone: 'red' }
   if (going.length) { const j = going[0]; return { text: `Running ${actionLabel(IXS().find(i => keyOf(i) === `${j.plugin}|${j.path || j.index}`) || list[0], j.action).toLowerCase()} on ${j.index}${going.length > 1 ? ` and ${going.length - 1} more` : ''}`, tone: 'ink' } }
   const failed = list.map(ix => [ix, failedItems(ix)]).filter(x => x[1]).sort((a, b) => b[1] - a[1])
+  const sg = sumGroup()
+  if (sg) { const fl = failed.length ? ` · ${fmt(failed[0][1])} failed in ${failed[0][0].id}${failed.length > 1 ? ` and ${failed.length - 1} more` : ''}` : ''; return { text: `Summaries wait in ${sg.list.length} ${KIND[sg.plugin].toLowerCase()} indexes · ${fmt(sg.items)} items${fl}`, tone: 'ink' } }
   if (failed.length) { const [ix, n] = failed[0]; return { text: `${todo}${fmt(n)} failed in ${ix.id}${failed.length > 1 ? ` and ${failed.length - 1} more` : ''}`, tone: 'ink' } }
   const w = list.map(ix => [ix, lanesOf(ix)]).filter(x => x[1].embed?.pending)
   if (w.length) { const [ix, L] = w.sort((a, b) => b[1].embed.pending - a[1].embed.pending)[0]; return { text: `${todo}${noun(L.embed.pending, unitOf(L.embed))} wait for embedding in ${ix.id}`, tone: 'ink' } }
@@ -1081,8 +1101,8 @@ function renderSwitch(force) {
     $('#bd-top').replaceChildren(h('div', { class: 'bd-verdict' }, h('p', { class: 'bd-v bd-' + v.tone, role: 'status', title: v.text }, v.text),
       h('div', { class: 'bd-all' }, ixs.length ? h('button', { class: 'ix-b ix-go', type: 'button', 'data-fid': 'run-all', 'aria-disabled': going ? 'true' : null, title: `Updates ${names.slice(0, 8).join(', ')}${names.length > 8 ? ` and ${names.length - 8} more` : ''}, one after the other. Nothing is deleted or rebuilt.`, onclick: () => { if (!going) runAll() } }, going ? 'Running all…' : `Run all ${ixs.length}`) : '',
         going ? h('button', { class: 'ix-b ix-red', type: 'button', 'data-fid': 'run-all-stop', title: 'Stops after the current step. Nothing is lost.', onclick: stopAll }, 'Stop run all') : '')),
-    ALL ? h('p', { class: 'bd-steps sm', 'aria-label': 'Run all progress' }, h('span', { class: 'mut' }, going ? 'Run all: ' : `Run all ${{ ok: 'finished', failed: 'did not finish', stopped: 'stopped' }[ALL.state] || ALL.state}, ${rel(ALL.finished)}: `), ...ALL.steps.flatMap(s => [h('span', { class: 'bd-step bd-s-' + s.state }, `${s.index} `, h('b', {}, { waiting: 'waiting', running: 'running', ok: 'done', failed: '✕ failed', skipped: 'skipped', stopped: 'stopped' }[s.state] || s.state), s.note ? ` (${s.note})` : ''), ' '])) : '')
-    $('#bd-queue').replaceChildren(!ixs.length ? h('div', { class: 'bd-nil' }, h('p', {}, 'The dashboard found no session archive, code index or specs index to run.'), h('p', {}, 'Index a project with the code-index or specs-index plugin, or start the dashboard on a folder that has some:'), h('code', {}, 'index-status serve --scan ~/dev'), h('p', { class: 'mut' }, 'Commands, progress and the log of every run appear here as soon as an index exists.')) : q.length ? h('div', { class: 'bd-q', role: 'group', 'aria-label': 'What to do next' }, h('span', { class: 'bd-cap' }, 'Next'), ...q.map((it, i) => h('button', { type: 'button', class: 'bd-nx' + (i === 0 ? ' bd-first' : ''), 'data-fid': `next-${i}`, title: `${it.a.help}\n${it.a.cmd || ''}`, onclick: () => nextRun(it) }, h('b', {}, it.a.id === 'doctor' ? it.text : `${it.text} in ${it.ix.id}`), it.eta ? h('span', {}, it.eta) : ''))) : '')
+    ALL ? h('p', { class: 'bd-steps sm', 'aria-label': 'Run all progress' }, h('span', { class: 'mut' }, going ? (ALL.action === 'summarize' ? 'Summarize: ' : 'Run all: ') : `${ALL.action === 'summarize' ? 'Summarize' : 'Run all'} ${{ ok: 'finished', failed: 'did not finish', stopped: 'stopped' }[ALL.state] || ALL.state}, ${rel(ALL.finished)}: `), ...ALL.steps.flatMap(s => [h('span', { class: 'bd-step bd-s-' + s.state }, `${s.index} `, h('b', {}, { waiting: 'waiting', running: 'running', ok: 'done', failed: '✕ failed', skipped: 'skipped', stopped: 'stopped' }[s.state] || s.state), s.note ? ` (${s.note})` : ''), ' '])) : '')
+    $('#bd-queue').replaceChildren(!ixs.length ? h('div', { class: 'bd-nil' }, h('p', {}, 'The dashboard found no session archive, code index or specs index to run.'), h('p', {}, 'Index a project with the code-index or specs-index plugin, or start the dashboard on a folder that has some:'), h('code', {}, 'index-status serve --scan ~/dev'), h('p', { class: 'mut' }, 'Commands, progress and the log of every run appear here as soon as an index exists.')) : q.length ? h('div', { class: 'bd-q', role: 'group', 'aria-label': 'What to do next' }, h('span', { class: 'bd-cap' }, 'Next'), ...q.map((it, i) => h('button', { type: 'button', class: 'bd-nx' + (i === 0 ? ' bd-first' : ''), 'data-fid': `next-${i}`, title: it.agg ? `Runs summarize on ${it.agg.list.map(i => i.id).join(', ')}, one after the other.` : `${it.a.help}\n${it.a.cmd || ''}`, onclick: () => nextRun(it) }, h('b', {}, it.agg || it.a.id === 'doctor' ? it.text : `${it.text} in ${it.ix.id}`), it.eta ? h('span', {}, it.eta) : ''))) : '')
     $('#bd-bar').replaceChildren(h('div', { class: 'bd-filter', role: 'group', 'aria-label': 'Filter the rows' }, ...FILTERS.map(([id, label]) => h('button', { type: 'button', class: 'bd-chip', 'data-fid': 'f-' + id, 'aria-pressed': String(rowFilter === id), onclick: () => { rowFilter = id; renderSwitch(true); writeHash() } }, label, h('span', { class: 'bd-ct' }, ' ' + countFilter(id)))),
       h('input', { type: 'search', class: 'bd-find', 'data-fid': 'find', 'aria-label': 'Filter indexes by name', placeholder: 'Find an index', value: nameFilter, autocomplete: 'off', spellcheck: 'false', oninput: e => { nameFilter = e.target.value; renderSwitch(true) } }),
       h('button', { type: 'button', class: 'bd-keys', 'data-fid': 'keys', 'aria-expanded': String(keysOpen), onclick: () => toggleKeys() }, 'Keys ', h('kbd', {}, '?'))))
@@ -1111,6 +1131,9 @@ function renderSwitch(force) {
     }
     if (!rows.length) out.push(h('p', { class: 'bd-quiet' }, 'No index matches this filter.'))
     board.replaceChildren(...out)
+    // the name column takes what the longest name needs (up to 260px); the bars give way, not the names
+    const longest = Math.max(0, ...ixs.map(i => i.id.length)), spark = ixs.some(i => (i.activity || []).some(x => x[1] > 0))
+    board.style.setProperty('--namew', Math.min(260, Math.max(130, longest * 9 + 36 + (spark ? 64 : 0))) + 'px')
     // exactly one lane cell is in the tab order
     if (!$('.bd-cell[tabindex="0"]', board)) $('.bd-cell', board)?.setAttribute('tabindex', '0')
     applyHl()
@@ -1124,6 +1147,11 @@ function renderSwitch(force) {
   if (focus && (!focusEl.isConnected || document.activeElement !== focusEl)) { const el = focusEl.isConnected ? focusEl : $(`[data-fid="${CSS.escape(focus)}"]`, root); el?.focus({ preventScroll: true }) }
 }
 async function nextRun(it) {
+  if (it.agg) {
+    const r = await api('/api/run-all', 'POST', { action: 'summarize', indexes: it.agg.list.map(ix => ({ plugin: ix.plugin, index: ix.id, path: ix.path || '' })) })
+    say(r.ok ? `Summarizing ${it.agg.list.length} indexes, one after the other.` : r.body.error || `HTTP ${r.status}`, !r.ok)
+    await loadJobs(); renderAll(true); return
+  }
   const { ix, a, args } = it
   if (!a.direct || (a.group === 'danger')) { openAction(ix, a, args); return }
   const job = await runAction(ix, a.id, { args })

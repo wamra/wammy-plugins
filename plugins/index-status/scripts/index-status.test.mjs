@@ -1190,6 +1190,20 @@ test('control: run all updates every index in turn, goes on after a failure, and
   assert.equal((await c.post('api/run-all/stop', {})).status, 409)
 })
 
+test('control: run all can run one stage on a listed set of indexes and nothing else', async t => {
+  const c = await allSetup(t)
+  assert.equal((await c.post('api/run-all', { action: 'rebuild' })).status, 400, 'only update or summarize')
+  assert.equal((await c.post('api/run-all', { action: 'summarize', indexes: 'all' })).status, 400)
+  assert.equal((await c.post('api/run-all', { action: 'summarize', indexes: [{ plugin: 'code-index', index: 'nope', path: '/nope' }] })).status, 400)
+  assert.equal(c.calls().length, 0, 'a refused request starts nothing')
+  const r = await c.post('api/run-all', { action: 'summarize', indexes: [c.of('code-index')] })
+  assert.equal(r.status, 200, r.body)
+  const a = await waitFor(async () => { const s = (await c.api('api/jobs')).json.run_all; return s && s.state !== 'running' ? s : null })
+  assert.equal(a.action, 'summarize')
+  assert.equal(a.steps.length, 1)
+  assert.deepEqual(c.calls(), ['code-index summarize'])
+})
+
 test('control: values that could be read as flags or paths outside their slot are refused', async t => {
   const c = await allSetup(t)
   const bad = async (plugin, action, args) => assert.equal((await c.post('api/preview', { ...c.of(plugin), action, args })).status, 400, `${action} ${JSON.stringify(args)}`)
