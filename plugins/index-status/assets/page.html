@@ -648,7 +648,7 @@ let drawModels=()=>{};
  $('m-body').innerHTML=`<div class="mctl"><span class="mut sm">Made per day. Each row has its own height scale; hover a day to read every row.</span><div class="seg" role="group" aria-label="Days shown">${[[30,'30 days'],[90,'90 days'],[allDays,'All']].filter(([n],i,a)=>i===0||n>a[i-1][0]).map(([n,l])=>`<button data-range="${n}" aria-pressed="${n===range}">${l}</button>`).join('')}</div></div>`+
   G.map(g=>`<div class="mk"><div class="secthead"><h2>${NAME[g.kind]}</h2><span class="mut">${PLUG[g.kind]}${g.indexes>1?` · ${g.indexes} indexes added up`:''}</span></div>
   ${!g.reported?`<div class="wait"><b>This ${PLUG[g.kind]} version reports no model statistics.</b> Update the plugin to see them here.</div>`:
-  `<div class="line"><div class="lm">${g.models.length?g.models.map((m,i)=>modelLine(m,g,i)).join(''):`<div class="wait"><b>No model has run on this index.</b></div>`}
+  `<div class="line"><div class="mlist">${g.models.length?g.models.map((m,i)=>modelLine(m,g,i)).join(''):`<div class="wait"><b>No model has run on this index.</b></div>`}
     ${g.search&&g.search.searches?`<div class="ml use"><div class="mw"><div class="nm">Searches</div><div class="mut sm">What the index was asked · the teal part had a result opened</div></div><div class="mc" data-strip="${g.kind}:s"></div><div class="ms"><div class="big num">${fmt(g.search.searches)}</div><div class="sm mut">${p1(pct(g.search.opened,g.search.searches))}% had a result opened · ${p1(pct(g.search.zero,g.search.searches))}% found nothing</div></div></div>`:''}
     ${tableOf(g)}</div>
    <div class="ls"><div class="secthead"><h3>What search did with it</h3></div>${searchSide(g)}</div></div>`}</div>`).join('');
