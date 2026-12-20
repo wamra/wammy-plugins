@@ -51,6 +51,9 @@ document.head.append(h('style', {}, `
 .stat{min-height:28px;padding:8px 0 2px;font-size:16px;color:var(--mut)}
 .stat.err{color:var(--red)}
 .stat:empty{min-height:0;padding:0}
+.subrow{position:relative}
+#ctl-stat{position:absolute;right:0;top:0;height:48px;line-height:48px;min-height:0;padding:0;max-width:calc(100% - 330px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;pointer-events:none}
+@media(max-width:640px){#ctl-stat{position:fixed;left:12px;right:12px;bottom:12px;top:auto;max-width:none;height:auto;line-height:1.4;padding:10px 14px;background:var(--panel);border:1px solid var(--rule2);border-radius:6px;white-space:normal;z-index:30;box-shadow:0 2px 10px rgba(0,0,0,.18)}#ctl-stat:empty{display:none}}
 .ix-row{display:flex;flex-wrap:wrap;gap:10px}
 .ix-b{font:600 16px/1.3 Inter,system-ui,sans-serif;min-height:46px;padding:10px 18px;border:2px solid var(--rule2);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;text-align:center}
 .ix-b:hover{border-color:var(--teal)}
@@ -159,6 +162,7 @@ document.head.append(h('style', {}, `
 .bd-line{grid-column:1/-1;padding:0 8px 7px 28px;font-size:14px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bd-why{color:var(--red)}.bd-tailrow{color:var(--mut)}
 .bd-settled .bd-nm{font-weight:500;color:var(--mut)}.bd-settled.bd-sel .bd-nm{color:var(--ink)}
+.bd-fold{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--rule);font:600 14px/1.3 Inter,system-ui,sans-serif;color:var(--mut);padding:12px 0 12px 10px;min-height:44px;cursor:pointer}.bd-fold:hover{color:var(--ink)}.bd-fold:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
 .bd-div{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:12px 0 3px 10px}
 .bd-name{display:flex;gap:8px;align-items:center;background:none;border:0;padding:0;text-align:left;cursor:pointer;color:var(--ink);font:600 16px/1.3 Inter,system-ui,sans-serif;min-height:28px}
 .bd-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -289,6 +293,7 @@ document.head.append(h('style', {}, `
 }
 @media(prefers-reduced-motion:reduce){.bd-bar.bd-run::after{animation:none}.bd-row,.bd-sheet{transition:none}.fade{animation:none}}
 @media(max-width:1000px){.cmdhint{display:none}}
+@media(max-width:640px){.bd-v{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:20px;line-height:1.25}}
 @media(max-width:640px){.cr{grid-template-columns:minmax(0,1fr);gap:4px 0}.areas{gap:20px}.areas kbd,.sub kbd{display:none}.chg{grid-template-columns:minmax(0,1fr)}.ix-card{padding:16px 14px}.ix-b.ix-big{flex:1 1 100%}}
 `))
 
@@ -352,8 +357,8 @@ const SUBS = [['switch', 'Pipelines'], ['config', 'Config'], ['jobs', 'Jobs']]
 const subBtns = SUBS.map(([id, label], i) => h('button', { role: 'tab', id: 's-' + id, 'data-s': id, onclick: () => setSub(id) }, label, h('kbd', {}, String(i + 1))))
 const ctl = h('main', { class: 'band', id: 'ctl', hidden: true },
   h('div', { class: 'wrap' },
-    h('div', { class: 'sub', role: 'tablist', 'aria-label': 'Control views' }, ...subBtns),
-    h('div', { class: 'stat', id: 'ctl-stat', role: 'status', 'aria-live': 'polite' }),
+    h('div', { class: 'subrow' }, h('div', { class: 'sub', role: 'tablist', 'aria-label': 'Control views' }, ...subBtns),
+      h('div', { class: 'stat', id: 'ctl-stat', role: 'status', 'aria-live': 'polite' })),
     h('div', { id: 'p-switch', role: 'tabpanel', 'aria-labelledby': 's-switch' }),
     h('div', { id: 'p-config', role: 'tabpanel', 'aria-labelledby': 's-config', hidden: true }),
     h('div', { id: 'p-jobs', role: 'tabpanel', 'aria-labelledby': 's-jobs', hidden: true })))
@@ -372,6 +377,7 @@ function writeHash() {
   if (sel) p.set('ix', sel)
   if (PANEL && SH.mode === 'form') p.set('cmd', PANEL.id)
   if (rowFilter !== 'all') p.set('f', rowFilter)
+  if (OPEN.size) p.set('open', [...OPEN].join(','))
   const hash = '#control' + (p.toString() ? '?' + p : '')
   lastHash = hash
   if (location.hash !== hash) history.replaceState(null, '', hash)
@@ -381,7 +387,8 @@ function applyHashState() {
   const q = hashQuery(), ix = q.get('ix'), cmd = q.get('cmd'), f = q.get('f')
   if (FILTERS.some(x => x[0] === f)) rowFilter = f; else if (!f) rowFilter = 'all'
   const target = ix && IXS().find(i => keyOf(i) === ix)
-  if (target) sel = ix
+  OPEN.clear(); for (const x of (q.get('open') || '').split(',')) if (x) OPEN.add(x)
+  if (target) { sel = ix; if (rankOf(target) >= 4) OPEN.add(target.plugin) }
   const a = cmd && target && CAT && catFor(target)?.actions.find(x => x.id === cmd)
   if (a) openAction(target, a, {}, a.id)
   else { if (PANEL && !cmd) { PANEL = null; SH.mode = 'list' } renderSwitch(true) }
@@ -590,15 +597,20 @@ function verdict(list, q) {
 // ---- board -----------------------------------------------------------------------------------------------------------
 const topIx = () => IXS().slice().sort((a, b) => rankOf(a) - rankOf(b) || workOf(b) - workOf(a) || a.id.localeCompare(b.id))[0] || null
 const sheetIx = () => IXS().find(i => keyOf(i) === sel) || topIx()
-function ordered(all) {
-  const list = IXS().filter(ix => all || passes(ix))
-  const rows = []
+// more than six settled rows in a group fold into one row; a Find always unfolds what it matches
+const OPEN = new Set()
+function groups() {
+  const out = []
   for (const pn of ['session-index', 'code-index', 'specs-index']) {
-    const g = list.filter(i => i.plugin === pn).sort((a, b) => rankOf(a) - rankOf(b) || workOf(b) - workOf(a) || a.id.localeCompare(b.id))
-    rows.push(...g)
+    const g = IXS().filter(i => i.plugin === pn && passes(i)).sort((a, b) => rankOf(a) - rankOf(b) || workOf(b) - workOf(a) || a.id.localeCompare(b.id))
+    if (!g.length) continue
+    const s4 = g.filter(i => rankOf(i) === 4).length, s5 = g.filter(i => rankOf(i) === 5).length
+    const fold = s4 + s5 > 6 && !nameFilter
+    out.push({ pn, g, s4, s5, fold, collapsed: fold && !OPEN.has(pn) })
   }
-  return rows
+  return out
 }
+const ordered = () => groups().flatMap(x => (x.collapsed ? x.g.filter(i => rankOf(i) < 4) : x.g))
 function passes(ix) {
   if (nameFilter && !ix.id.toLowerCase().includes(nameFilter.toLowerCase())) return false
   const r = rankOf(ix)
@@ -630,7 +642,7 @@ function cellText(ix, L, lane, job) {
   const bits = []
   const head = lane === 'read' ? `${fmt(L.head?.total ?? L.total)} ${L.head?.unit || ''}`.trim() : fmt(L.done)
   bits.push(h('b', { class: 'bd-n' }, head))
-  if (job) { const r = rateOfStage(ix, L.stages[0]?.id); const p = L.total ? Math.floor((L.done / L.total) * 100) : 0; bits.push(h('span', { class: 'bd-ru' }, `${p}%`, r ? ` · ${r >= 10 ? Math.round(r) : r.toFixed(1)}/s` : '')); return bits }
+  if (job) { bits.push(h('span', { class: 'bd-ru' }, 'running')); return bits }
   if (L.pending) bits.push(h('span', { class: 'bd-wt' }, lane === 'read' ? `+${fmt(L.pending)} changed` : `+${fmt(L.pending)} waiting`))
   if (L.failed) bits.push(h('span', { class: 'bd-fl' }, L.pending ? `${fmt(L.failed)} ✕` : `${fmt(L.failed)} ✕ failed`))
   return bits
@@ -1061,7 +1073,7 @@ function renderSwitch(force) {
   const ixs = IXS()
   if (!ixs.some(i => keyOf(i) === sel)) sel = ''
   const minute = Math.floor(Date.now() / 30000)
-  const sig = JSON.stringify([ixs.map(ix => [keyOf(ix), ix.state, ix.stages, ix.counts?.files_modified, ix.last_run, ix.last_index, ix.attention, ix.rates, ix.activity?.length, (ix.checks || []).map(c => c.detail)]), JOBS.map(j => [j.id, j.state]), ALL, sel, curs.lane, rowFilter, nameFilter, PANEL?.id || '', !!CAT, jobSel, SH.mode, minute, Object.keys(MEAS).length ? Math.floor(Date.now() / 4000) : 0])
+  const sig = JSON.stringify([ixs.map(ix => [keyOf(ix), ix.state, ix.stages, ix.counts?.files_modified, ix.last_run, ix.last_index, ix.attention, ix.rates, ix.activity?.length, (ix.checks || []).map(c => c.detail)]), JOBS.map(j => [j.id, j.state]), ALL, sel, curs.lane, rowFilter, nameFilter, [...OPEN].join(), PANEL?.id || '', !!CAT, jobSel, SH.mode, minute, Object.keys(MEAS).length ? Math.floor(Date.now() / 4000) : 0])
   if (force || sig !== boardSig) {
     boardSig = sig
     const q = queue(), v = verdict(ixs, q), going = ALL?.state === 'running'
@@ -1074,21 +1086,28 @@ function renderSwitch(force) {
     $('#bd-bar').replaceChildren(h('div', { class: 'bd-filter', role: 'group', 'aria-label': 'Filter the rows' }, ...FILTERS.map(([id, label]) => h('button', { type: 'button', class: 'bd-chip', 'data-fid': 'f-' + id, 'aria-pressed': String(rowFilter === id), onclick: () => { rowFilter = id; renderSwitch(true); writeHash() } }, label, h('span', { class: 'bd-ct' }, ' ' + countFilter(id)))),
       h('input', { type: 'search', class: 'bd-find', 'data-fid': 'find', 'aria-label': 'Filter indexes by name', placeholder: 'Find an index', value: nameFilter, autocomplete: 'off', spellcheck: 'false', oninput: e => { nameFilter = e.target.value; renderSwitch(true) } }),
       h('button', { type: 'button', class: 'bd-keys', 'data-fid': 'keys', 'aria-expanded': String(keysOpen), onclick: () => toggleKeys() }, 'Keys ', h('kbd', {}, '?'))))
-    const board = $('#bd-board'), rows = ordered()
+    const board = $('#bd-board'), rows = ordered(), grps = groups()
     $('.bd', root).classList.toggle('bd-none', !ixs.length)
     $('#bd-bar').hidden = !ixs.length; board.hidden = !ixs.length
     const out = [h('div', { class: 'bd-head', role: 'row' }, h('span', { role: 'columnheader' }, 'Index'), ...LANES.map(([, l]) => h('span', { role: 'columnheader' }, l)), h('span', { role: 'columnheader', class: 'bd-hl' }, 'Last'), h('span', { class: 'bd-hc' }))]
-    let lastPlugin = ''
     const multi = pn => ixs.filter(i => i.plugin === pn).length > 1
-    let lastRank = -1
     const band = x => (x >= 5 ? 5 : x >= 4 ? 4 : 0)
-    for (const ix of rows) {
-      const r = rankOf(ix)
-      if (ix.plugin !== lastPlugin) { lastPlugin = ix.plugin; lastRank = -1; if (multi(ix.plugin)) out.push(h('div', { class: 'bd-grp', role: 'presentation' }, `${KIND[ix.plugin]} · ${ixs.filter(i => i.plugin === ix.plugin).length}`)) }
-      // a quiet label before the settled rows, so the eye lands on the rows with work
-      if (band(r) && band(r) !== band(lastRank) && (lastRank >= 0 || rows.some(o => o.plugin === ix.plugin && rankOf(o) < 4))) out.push(h('div', { class: 'bd-div', role: 'presentation' }, `${band(r) === 4 ? 'Up to date' : 'Empty'} · ${rows.filter(o => o.plugin === ix.plugin && band(rankOf(o)) === band(r)).length}`))
-      lastRank = r
-      out.push(rowEl(ix))
+    for (const G of grps) {
+      if (multi(G.pn)) out.push(h('div', { class: 'bd-grp', role: 'presentation' }, `${KIND[G.pn]} · ${ixs.filter(i => i.plugin === G.pn).length}`))
+      let lastRank = -1
+      const live = G.g.filter(i => rankOf(i) < 4)
+      for (const ix of live) { lastRank = rankOf(ix); out.push(rowEl(ix)) }
+      if (G.fold) {
+        const label = [G.s4 ? `Up to date · ${G.s4}` : '', G.s5 ? `${G.s4 ? 'empty' : 'Empty'} · ${G.s5}` : ''].filter(Boolean).join(' and ')
+        out.push(h('button', { type: 'button', class: 'bd-fold', 'data-fid': 'fold-' + G.pn, 'aria-expanded': String(!G.collapsed), title: G.collapsed ? 'Show the rows that need nothing' : 'Hide the rows that need nothing', onclick: () => { if (OPEN.has(G.pn)) OPEN.delete(G.pn); else OPEN.add(G.pn); renderSwitch(true); writeHash() } }, `${label} — ${G.collapsed ? 'show' : 'hide'}`))
+      }
+      if (G.collapsed) continue
+      for (const ix of G.g.filter(i => rankOf(i) >= 4)) {
+        const r = rankOf(ix)
+        if (!G.fold && band(r) !== band(lastRank) && (lastRank >= 0 || live.length)) out.push(h('div', { class: 'bd-div', role: 'presentation' }, `${band(r) === 4 ? 'Up to date' : 'Empty'} · ${G.g.filter(o => band(rankOf(o)) === band(r)).length}`))
+        lastRank = r
+        out.push(rowEl(ix))
+      }
     }
     if (!rows.length) out.push(h('p', { class: 'bd-quiet' }, 'No index matches this filter.'))
     board.replaceChildren(...out)
