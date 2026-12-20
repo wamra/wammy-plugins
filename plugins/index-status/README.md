@@ -38,27 +38,33 @@ Exit code 1 when any index is in the `fail` state, so a script can use it.
 
 ## Control area (serve mode only)
 
-The live page has three areas: **Observe** (the six views above), **Control** and **Search** (the search lab, below). Keys: `g o`, `g c`, `g s` switch area, `1` to `6` (Observe), `1` to `3` (Control) or `1` to `7` (Search) switch view, Ctrl/Cmd-K opens a command bar (go to a view, run an allowed action on any index, stop a job, toggle the theme, run a query, switch the search index or view).
+The live page has three areas: **Observe** (the six views above), **Control** and **Search** (the search lab, below). Keys: `g o`, `g c`, `g s` switch area, `1` to `6` (Observe), `1` to `3` (Control) or `1` to `7` (Search) switch view, Ctrl/Cmd-K opens a command bar (go to a view, run an action on any index, run all, stop a job, toggle the theme, run a query, switch the search index or view).
 
 Control has three views:
 
-- **Switchboard**: one row per index with its stages, last run, the live job (elapsed time, last log line, Stop) and the allowed actions. Options of an action open inline. The side column shows the selected index's attention items, embedding backlog and last embed complaint, the log of its latest job and the commands the dashboard refuses to run, with copy buttons.
-- **Config**: the effective config of one index, grouped by section. Keys the indexer lists as settable are edited in place; edits collect in a change set that shows the exact `config set` command before Apply. Keys whose name has a word ending in key, token, secret or password show only "set" or "not set". The active capacity preset and the source of each value are shown when the indexer reports them.
+- **Indexes**: one card per index with a one-line state, the buttons **Update**, **Summarize** and **Check**, the live log of its job, and the folded sections Needs attention, What is in it, Maintenance, Reports and Danger zone. **Run all** updates every index one after the other (session, code, specs); a failure does not end the run, and nothing is deleted or rebuilt.
+- **Config**: the effective config of one index, grouped by section. Keys the indexer lists as settable are edited in place; edits collect in a change set that shows the exact `config set` command before Apply (code-index can write them for all repositories with `--global`). Keys whose name has a word ending in key, token, secret or password show only "set" or "not set". The active capacity preset and the source of each value are shown when the indexer reports them.
 - **Jobs**: a timeline of this server session's jobs, one lane per index, and a table; click a job for its log.
 
 What it can run (always an argv array, never a shell string; arguments are typed and range-checked):
 
-| plugin | actions |
+| plugin | commands with a button |
 |---|---|
-| session-index | `sweep`, `embed [--max N]`, `summarize [--max N] [--budget Nm] [--retry-failed] [--ignore-backlog]`, `doctor`, `status` |
-| code-index (in the repository) | `index [--embed or --no-embed] [--summarize]`, `sweep`, `summarize [--limit N]`, `doctor` |
-| specs-index (`--root`) | `index [--no-embed]`, `work`, `doctor`, `add PATH`, `remove PATH` (PATH inside the project root) |
+| session-index | `sweep`, `summarize`, `doctor`, `embed`, `catch-up`, `backfill`, `ingest --transcript`, `usage`, `usage backfill`, `usage dashboard`, `usage prices`, `config`, `config init`, `install-schedule`, `remove-schedule`, `status`, `stats`, `publish status`, `version`, `unlock`, `lock`, `encrypt`, `decrypt`, `encrypt --recover`, `restore`, `publish init`, `publish`, `repair`, `rebuild-derived`, `rebuild-extras`, `vacuum` |
+| code-index (in the repository) | `sweep`, `summarize`, `doctor`, `index`, `index --force`, `map --report`, `config`, `config init`, `config upgrade`, `status`, `stats`, `version`, `vacuum` |
+| specs-index (`--root`) | `index`, `index --reembed`, `work`, `doctor`, `add`, `remove`, `coverage`, `status`, `sources`, `config`, `config init`, `ledger export`, `ledger import`, `version` |
 
-`summarize` is refused while the status reports chunks waiting to be embedded, unless the override is set. One job runs per index at a time. Jobs are children of the server: stopping the server stops them (SIGTERM; a job of code-index or specs-index that ignores it for 10 seconds is killed). The dashboard only ever signals processes it started.
+`config set` is in the Config view.
 
-Never run from the dashboard, listed for copy only: session-index `encrypt`, `decrypt`, `lock`, `unlock`, `restore`, `repair`, `rebuild-derived`, `rebuild-extras`, `vacuum`, `publish`, `backfill` and any `paths.db` change; code-index `index --force` and `vacuum`; specs-index `index --reembed`, `--allow-cloud` and `ledger import`.
+**Confirmation.** A command that deletes, rewrites or reaches outside the index shows the exact command and what it does, and runs only after you type the index name; the server checks it. `install-schedule`, `remove-schedule` and `config upgrade` also need a successful dry run of the same command first.
 
-Safety of the control routes: the token is minted at server start and written only into the served page; every `/api/*` request (GET too) needs it in `x-index-status-token`, the Host check of the server and an `Origin` that is absent or this server's own; POST needs `content-type: application/json` and at most 64 KiB. The static `html` file has no token, no control and no network access. Job logs are files in the temp folder, removed when the server stops; the last 50 jobs are kept.
+**Passphrases** (`unlock`, `encrypt`, `decrypt`, `publish init`) are typed in the page (a new one twice), sent to the server over loopback and written to the command's standard input. They are never put on the command line, in a log or in the job list. You can copy the command and run it in a terminal instead.
+
+**Stop.** Indexing, embedding and summarizing jobs can be stopped. Commands that rewrite data (encrypt, decrypt, rebuild, repair, vacuum, publish and the like) have no Stop button and keep running if the server is stopped. One job runs per index at a time. `summarize` is refused while chunks wait to be embedded, unless the override is set.
+
+Not buttons: the hook entry points (`ingest --stdin-hook`, `index --hook`, `--stdin-hook`, `--probe`, `publish --wait`), the MCP servers (`mcp`), and the queries (`search` and `vectors` are in the Search area; `show`, `files`, `open`, `callers`, `callees`, `impact`, `path`, `chunks`, `map` and `trace` are for the terminal or Claude). `specs-index index --allow-cloud` is copy only, because it sends document text to a cloud provider. Database path keys cannot be changed here.
+
+Safety of the control routes: the token is minted at server start and written only into the served page; every `/api/*` request (GET too) needs it in `x-index-status-token`, the Host check of the server and an `Origin` that is absent or this server's own; POST needs `content-type: application/json` and at most 64 KiB. The static `html` file has no token, no control and no network access. Job logs are files in the temp folder (readable by you only), removed when the server stops unless their job still runs; the last 50 jobs are kept.
 
 ## Search lab (serve mode only)
 

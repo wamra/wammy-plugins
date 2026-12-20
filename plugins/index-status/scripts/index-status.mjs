@@ -3,7 +3,7 @@
 //
 // The console summary and the static html only run each plugin's read-only `status --json` command and read
 // what comes back (schema index-status/1): they never open a database, index or call a model. Only the live
-// server (`serve`) has a Control area that can start a fixed set of safe commands (see control.mjs).
+// server (`serve`) has a Control area that starts index commands from fixed argv templates (see control.mjs).
 //
 //   index-status.mjs                      console summary (exit 1 when an index is in the "fail" state)
 //   index-status.mjs --json               the collected data as JSON
@@ -38,9 +38,9 @@ Usage: index-status.mjs [options]
   --out FILE        with --html: where to write it (default: a file in the temp folder)
   serve             start the live dashboard on http://127.0.0.1:PORT in the background and print the URL;
                     reuses a server already running there. The page re-reads the indexes while it is open
-                    and reloads itself when they change (also --serve). Its Control area can start a fixed
-                    set of safe index commands and change settable config keys; it needs the token that
-                    only the served page carries
+                    and reloads itself when they change (also --serve). Its Control area runs the index
+                    commands (destructive ones only after confirmation) and changes settable config
+                    keys; it needs the token that only the served page carries
   stop              stop the server on PORT (also --stop)
   --port N          with serve or stop (default ${DEFAULT_PORT}; also INDEX_STATUS_PORT)
   --interval SEC    with serve: how often an open page re-reads the indexes (default 30, minimum 5)

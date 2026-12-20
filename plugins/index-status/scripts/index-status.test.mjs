@@ -421,18 +421,18 @@ test('control: content-type, size and JSON are checked on POST', async t => {
   assert.equal((await request('PUT', c.url + 'api/run', { headers: c.J, body })).status, 405)
 })
 
-test('control: the catalogue lists safe actions and the refused commands for copy', async t => {
+test('control: the catalogue groups the actions and names what stays copy-only', async t => {
   const c = await controlSetup(t)
   const cat = (await c.api('api/actions')).json
   const s = cat.indexes.find(i => i.plugin === 'session-index')
-  assert.deepEqual(s.actions.map(a => a.id), ['sweep', 'embed', 'summarize', 'doctor', 'status'])
-  assert.ok(s.refused.some(r => r.command === 'session-index encrypt'))
+  assert.deepEqual(s.actions.filter(a => a.group === 'primary').map(a => a.label), ['Update', 'Summarize', 'Check'])
+  assert.ok(s.actions.filter(a => a.group === 'danger').some(a => a.id === 'encrypt'))
   const p = cat.indexes.find(i => i.plugin === 'specs-index')
-  assert.ok(p.refused.some(r => r.command.includes('--reembed') && r.command.includes(c.root)))
+  assert.ok(p.terminal.some(r => r.command.includes('--allow-cloud') && r.command.includes(c.root)))
   assert.ok(!JSON.stringify(cat).includes(c.token))
 })
 
-test('control: unknown action, unknown index, bad args and refused commands are all 400 and run nothing', async t => {
+test('control: unknown action, unknown index and bad args are 400 and run nothing; destructive ones need the index name', async t => {
   const c = await controlSetup(t)
   const bad = async o => assert.equal((await c.post('api/run', o)).status, 400, JSON.stringify(o))
   await bad({ plugin: 'session-index', index: 'archive', action: 'nope' })
@@ -444,8 +444,12 @@ test('control: unknown action, unknown index, bad args and refused commands are 
   await bad({ plugin: 'session-index', index: 'archive', action: 'embed', args: { flag: '--x' } })
   await bad({ plugin: 'session-index', index: 'archive', action: 'doctor', args: { max: 1 } })
   await bad({ plugin: 'session-index', index: 'archive', action: 'summarize', args: { retry_failed: 'yes' } })
-  for (const action of ['encrypt', 'decrypt', 'lock', 'unlock', 'restore', 'repair', 'rebuild-derived', 'rebuild-extras', 'vacuum', 'publish', 'backfill', 'config', 'embed --max 1', '../embed', '', 'index --force', 'index-force'])
+  for (const action of ['config', 'embed --max 1', '../embed', '', 'index --force', 'index-force', '__proto__', 'toString'])
     await bad({ plugin: 'session-index', index: 'archive', action })
+  for (const action of ['decrypt', 'lock', 'restore', 'repair', 'rebuild-derived', 'rebuild-extras', 'vacuum', 'publish']) {
+    const args = action === 'restore' ? { session: 'abc', dir: '/tmp/out' } : undefined
+    assert.equal((await c.post('api/run', { plugin: 'session-index', index: 'archive', action, args })).status, 428, action)
+  }
   await bad({ plugin: 'specs-index', index: 'proj', action: 'index', args: { reembed: true } })
   await bad({ plugin: 'specs-index', index: 'proj', action: 'index', args: { allow_cloud: true } })
   await bad({ plugin: 'specs-index', index: 'proj', action: 'ledger' })
@@ -508,7 +512,8 @@ test('control: specs add and remove only inside the project root', async t => {
   await jobDone(c, ok.json.job.id)
   const line = fs.readFileSync(c.argvLog, 'utf8').split('\n').find(l => l.startsWith('specs-index add'))
   assert.equal(line, `specs-index add --root ${c.root} ./docs`)
-  const rm = await run('remove', path.join(c.root, 'docs'))
+  assert.equal((await run('remove', 'docs')).status, 428, 'remove needs the confirmation')
+  const rm = await c.post('api/run', { plugin: 'specs-index', index: 'proj', action: 'remove', args: { path: path.join(c.root, 'docs') }, confirm: 'proj' })
   assert.equal(rm.status, 200, 'an absolute path inside the root')
   await jobDone(c, rm.json.job.id)
 })
@@ -919,4 +924,294 @@ test('page colours: every text and background pair of both themes reaches 4.5:1'
   const { check } = await import('./contrast.mjs')
   const page = fs.readFileSync(path.join(path.dirname(SCRIPT), '..', 'assets', 'page.html'), 'utf8')
   assert.deepEqual(check(page), [])
+})
+
+// ---- control: every command ------------------------------------------------------------------------------------------
+
+// Fake indexers of all three plugins. Each call appends "name argv" to argv.log and, for the commands that read a
+// passphrase, the line it got on stdin to stdin.txt. A file slow-<command> makes that command wait until it is gone.
+function fakeAll(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-all-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const root = path.join(dir, 'proj')
+  fs.mkdirSync(path.join(root, '.index'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'docs'))
+  fs.writeFileSync(path.join(dir, 't.jsonl'), '{}\n')
+  fs.writeFileSync(path.join(dir, 'ledger.json'), '{}\n')
+  const argvLog = path.join(dir, 'argv.log')
+  const mk = (name, env) => {
+    const f = path.join(dir, name)
+    const envFile = path.join(dir, name + '.json')
+    fs.writeFileSync(envFile, JSON.stringify(env))
+    fs.writeFileSync(f, [
+      '#!/bin/sh',
+      `if [ "$1" = version ]; then echo "${name} v9.9.9"; exit 0; fi`,
+      `if [ "$1" = status ] && [ "$2" = --json ]; then cat "${envFile}"; exit 0; fi`,
+      `if [ "$1" = map ] && [ "$2" = --json ]; then echo "{}"; exit 0; fi`,
+      `echo "${name} $*" >> "${argvLog}"`,
+      `case "$1" in encrypt|decrypt|unlock|publish) head -n 1 >> "${dir}/stdin.txt";; esac`,
+      `while [ -e "${dir}/slow-${name}-$1" ]; do sleep 0.1; done`,
+      `if [ -e "${dir}/fail-${name}-$1" ]; then exit 1; fi`,
+      'exit 0',
+      '',
+    ].join('\n'), { mode: 0o755 })
+    return f
+  }
+  const sess = structuredClone(sessions)
+  sess.indexes[0].stages = [stage('files', 'Transcript files', 10, 10)]
+  const code = envelope('code-index', [{ id: 'proj', kind: 'code', path: root, state: 'ok', stages: [stage('files', 'Source files', 1, 1)], counts: {}, attention: [] }])
+  const spec = envelope('specs-index', [{ id: 'proj', kind: 'specs', path: root, state: 'ok', stages: [stage('documents', 'Documents', 1, 1)], counts: {}, attention: [], checks: [] }])
+  const args = ['--root', root, '--bin', `session-index=${mk('session-index', sess)}`, '--bin', `code-index=${mk('code-index', code)}`, '--bin', `specs-index=${mk('specs-index', spec)}`]
+  const calls = () => (fs.existsSync(argvLog) ? fs.readFileSync(argvLog, 'utf8').split('\n').filter(Boolean) : [])
+  return { dir, root, args, calls, argvLog }
+}
+async function allSetup(t) {
+  const f = fakeAll(t)
+  let stderr = ''
+  const child = spawn('node', [SCRIPT, 'serve', '--foreground', '--port', '0', '--interval', '5', ...f.args], { cwd: f.dir, env })
+  t.after(() => child.kill())
+  child.stderr.on('data', c => { stderr += c })
+  const url = await new Promise((resolve, reject) => {
+    let out = ''
+    child.stdout.on('data', c => { out += c; const m = out.match(/serving (http:\/\/127\.0\.0\.1:\d+\/)/); if (m) resolve(m[1]) })
+    child.on('exit', code => reject(new Error(`server exited ${code}: ${stderr}`)))
+  })
+  const token = (await get(url)).body.match(/"token":"([0-9a-f]{64})"/)[1]
+  const H = { 'x-index-status-token': token }
+  const post = (p, o) => request('POST', url + p, { headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify(o) })
+  const api = p => request('GET', url + p, { headers: H })
+  const of = plugin => ({ plugin, index: plugin === 'session-index' ? 'archive' : 'proj' })
+  const run = (plugin, action, more = {}) => post('api/run', { ...of(plugin), action, ...more })
+  const done = id => waitFor(async () => { const j = (await api('api/jobs')).json.jobs.find(x => x.id === id); return j.state !== 'running' ? j : null })
+  return { ...f, child, url, post, api, of, run, done, stderr: () => stderr }
+}
+
+const PASS = 'correct horse 42'
+// [action, args, argv after the binary, extras]. ROOT and DIR stand for the fake project and its parent.
+const CASES = {
+  'session-index': [
+    ['update', {}, 'sweep --embed'],
+    ['summarize', { max: 3, budget_minutes: 5, kind: 'tool', model: 'gemma4:e4b', parallel: 2, retry_failed: true }, 'summarize --max 3 --budget 5m --kind tool --model gemma4:e4b --parallel 2 --retry-failed'],
+    ['doctor', { full: true }, 'doctor --full'],
+    ['sweep', { all_profiles: true, embed: true }, 'sweep --all-profiles --embed'],
+    ['embed', { max: 5, batch: 16 }, 'embed --max 5 --batch 16'],
+    ['catch-up', { budget_minutes: 0, max_load: '1.0', force: true }, 'catch-up --budget 0 --max-load 1.0 --force'],
+    ['backfill', { embed: true, deadline_minutes: 3 }, 'backfill --embed --embed-deadline 3m'],
+    ['ingest', { transcript: 'DIR/t.jsonl', embed: true }, 'ingest --transcript DIR/t.jsonl --embed'],
+    ['usage-backfill', { full: true }, 'usage backfill --full'],
+    ['usage-dashboard', { own: true }, 'usage dashboard --own'],
+    ['config-init', {}, 'config init'],
+    ['config-init', { force: true }, 'config init --force'],
+    ['install-schedule', { every: '1h' }, 'install-schedule --every 1h'],
+    ['remove-schedule', {}, 'remove-schedule'],
+    ['status', { detail: true }, 'status --detail'],
+    ['stats', {}, 'stats'],
+    ['usage', { by: 'day', since: '7d' }, 'usage --by day --since 7d'],
+    ['prices', {}, 'usage prices'],
+    ['publish-status', {}, 'publish status'],
+    ['config-show', {}, 'config'],
+    ['version', {}, null],
+    ['unlock', {}, 'unlock', { secret: PASS }],
+    ['lock', {}, 'lock'],
+    ['encrypt', {}, 'encrypt', { secret: PASS, secret_repeat: PASS }],
+    ['decrypt', {}, 'decrypt', { secret: PASS }],
+    ['recover', {}, 'encrypt --recover'],
+    ['restore', { session: 'abc123', dir: 'DIR/out', file_history: true, profile_dirs: true }, 'restore --to DIR/out --with-file-history --with-profile-dirs -- abc123'],
+    ['restore', { session: 'plans:default/p.md', to: 'their original places' }, 'restore --in-place -- plans:default/p.md'],
+    ['publish-init', { dir: 'DIR/rep' }, 'publish init --dir DIR/rep', { secret: PASS, secret_repeat: PASS }],
+    ['publish-init', { import: 'DIR/ledger.json' }, 'publish init --import DIR/ledger.json', { secret: PASS }],
+    ['publish', { dir: 'DIR/rep' }, 'publish --dir DIR/rep'],
+    ['repair', {}, 'repair'],
+    ['rebuild-derived', {}, 'rebuild-derived'],
+    ['rebuild-extras', {}, 'rebuild-extras'],
+    ['vacuum', {}, 'vacuum'],
+  ],
+  'code-index': [
+    ['update', {}, 'sweep'],
+    ['summarize', { limit: 2, kind: 'chunk', budget_minutes: 4, ignore_backlog: true, force: true }, 'summarize --kind chunk --limit 2 --budget 4m --ignore-backlog --force'],
+    ['doctor', {}, 'doctor'],
+    ['index', { embed: 'embed', summarize: true, no_edges: true }, 'index --embed --summarize --no-edges'],
+    ['sweep', { embed: 'no-embed' }, 'sweep --no-embed'],
+    ['map-report', {}, 'map --report'],
+    ['config-init', { force: true }, 'config init --force'],
+    ['config-upgrade', {}, 'config upgrade --write'],
+    ['status', { detail: true }, 'status --detail'],
+    ['stats', {}, 'stats'],
+    ['config-show', {}, 'config'],
+    ['version', {}, null],
+    ['rebuild', { embed: 'embed' }, 'index --force --embed'],
+    ['vacuum', {}, 'vacuum'],
+  ],
+  'specs-index': [
+    ['update', {}, 'index --root ROOT'],
+    ['work', {}, 'work --root ROOT'],
+    ['doctor', {}, 'doctor --root ROOT'],
+    ['index', { no_embed: true }, 'index --root ROOT --no-embed'],
+    ['add', { path: 'docs' }, 'add --root ROOT ./docs'],
+    ['ledger-export', { out: 'docs/ledger.json' }, 'ledger export --root ROOT --out ./docs/ledger.json'],
+    ['config-init', {}, 'config --root ROOT init'],
+    ['coverage', { no_candidates: true }, 'coverage --root ROOT --no-candidates'],
+    ['status', {}, 'status --root ROOT'],
+    ['sources', {}, 'sources --root ROOT'],
+    ['config-show', {}, 'config --root ROOT'],
+    ['version', {}, null],
+    ['remove', { path: 'docs' }, 'remove --root ROOT ./docs'],
+    ['reembed', {}, 'index --root ROOT --reembed'],
+    ['ledger-import', { file: 'DIR/ledger.json' }, 'ledger import --root ROOT DIR/ledger.json'],
+  ],
+}
+
+test('control: there is a button for every command of the three indexers', async t => {
+  const c = await allSetup(t)
+  const cat = (await c.api('api/actions')).json
+  // the commands of `help`, minus the ones that belong to hooks (mcp) or to the Search area (search and the code look-ups)
+  const commands = {
+    'session-index': ['backfill', 'catch-up', 'config', 'decrypt', 'doctor', 'embed', 'encrypt', 'ingest', 'install-schedule', 'lock', 'publish', 'rebuild-derived', 'rebuild-extras', 'remove-schedule', 'repair', 'restore', 'stats', 'status', 'summarize', 'sweep', 'unlock', 'usage', 'vacuum', 'version'],
+    'code-index': ['config', 'doctor', 'index', 'map', 'stats', 'status', 'summarize', 'sweep', 'vacuum', 'version'],
+    'specs-index': ['add', 'config', 'coverage', 'doctor', 'index', 'ledger', 'remove', 'sources', 'status', 'version', 'work'],
+  }
+  for (const [plugin, list] of Object.entries(commands)) {
+    const ix = cat.indexes.find(i => i.plugin === plugin)
+    assert.deepEqual([...new Set(ix.actions.map(a => a.id))].sort(), [...new Set(CASES[plugin].map(x => x[0]))].sort(), `${plugin}: every button has an argv case`)
+    const seen = new Set()
+    for (const [action, raw, argv] of CASES[plugin]) seen.add(argv ? argv.split(' ')[0] : action)
+    for (const cmd of list) assert.ok(seen.has(cmd), `${plugin} ${cmd} has no button`)
+  }
+})
+
+for (const [plugin, cases] of Object.entries(CASES)) {
+  test(`control: ${plugin} actions run exactly their argv, and destructive ones only after confirmation`, async t => {
+    const c = await allSetup(t)
+    const fill = s => (typeof s === 'string' ? s.replaceAll('ROOT', c.root).replaceAll('DIR', c.dir) : s)
+    for (const [action, raw, argv, secret = {}] of cases) {
+      const args = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, fill(v)]))
+      const label = `${plugin} ${action} ${JSON.stringify(args)}`
+      const pre = await c.post('api/preview', { ...c.of(plugin), action, args })
+      assert.equal(pre.status, 200, `${label}: ${pre.body}`)
+      const want = `${plugin} ${argv === null ? 'version' : fill(argv)}`
+      assert.equal(pre.json.argv, want, label)
+      assert.equal(pre.json.secret !== null, Object.keys(secret).length > 0, `${label}: passphrase`)
+      const before = c.calls().length
+      if (pre.json.dry_first) {
+        assert.equal((await c.run(plugin, action, { args, confirm: c.of(plugin).index })).status, 428, `${label}: no dry run yet`)
+        const dry = await c.run(plugin, action, { args, dry: true })
+        assert.equal(dry.status, 200, dry.body)
+        await c.done(dry.json.job.id)
+      }
+      if (pre.json.confirm) {
+        const n = c.calls().length
+        for (const confirm of [undefined, '', 'yes', 'Proj', true]) assert.equal((await c.run(plugin, action, { args, ...secret, confirm })).status, 428, `${label}: confirm ${confirm}`)
+        assert.equal(c.calls().length, n, `${label}: nothing ran without the confirmation`)
+      }
+      const r = await c.run(plugin, action, { args, ...secret, ...(pre.json.confirm ? { confirm: pre.json.confirm } : {}) })
+      assert.equal(r.status, 200, `${label}: ${r.body}`)
+      assert.equal((await c.done(r.json.job.id)).state, 'ok', label)
+      if (argv !== null) assert.equal(c.calls().at(-1), want, label)
+      assert.ok(c.calls().length > before || argv === null, label)
+    }
+    assert.ok(!c.calls().join('\n').includes(PASS), 'no passphrase in any argv')
+  })
+}
+
+test('control: the dry run of a command is the dry argv, and needs no confirmation', async t => {
+  const c = await allSetup(t)
+  const dry = async (plugin, action, args, want) => {
+    const r = await c.run(plugin, action, { args, dry: true })
+    assert.equal(r.status, 200, r.body)
+    await c.done(r.json.job.id)
+    assert.equal(c.calls().at(-1), want)
+  }
+  await dry('session-index', 'catch-up', {}, 'session-index catch-up --dry-run')
+  await dry('session-index', 'install-schedule', {}, 'session-index install-schedule --every 30m --dry-run')
+  await dry('session-index', 'remove-schedule', {}, 'session-index remove-schedule --dry-run')
+  await dry('code-index', 'summarize', { force: true }, 'code-index summarize --force --dry-run')
+  await dry('code-index', 'config-upgrade', {}, 'code-index config upgrade')
+  assert.equal((await c.run('session-index', 'vacuum', { dry: true })).status, 400, 'no dry run to hide behind')
+  // a dry run of other arguments does not count
+  assert.equal((await c.run('session-index', 'install-schedule', { args: { every: '1h' }, confirm: 'archive' })).status, 428)
+})
+
+test('control: the passphrase reaches stdin only, and is checked before anything starts', async t => {
+  const c = await allSetup(t)
+  const enc = more => c.run('session-index', 'encrypt', { confirm: 'archive', ...more })
+  for (const more of [{}, { secret: PASS }, { secret: PASS, secret_repeat: PASS + 'x' }, { secret: 'short', secret_repeat: 'short' }, { secret: 'two\nlines of text', secret_repeat: 'two\nlines of text' }, { secret: 12345678, secret_repeat: 12345678 }])
+    assert.equal((await enc(more)).status, 400, JSON.stringify(more))
+  assert.equal((await c.run('session-index', 'doctor', { secret: PASS })).status, 400, 'an action that takes none')
+  assert.equal(c.calls().length, 0, 'nothing ran')
+  const r = await enc({ secret: PASS, secret_repeat: PASS })
+  assert.equal(r.status, 200, r.body)
+  await c.done(r.json.job.id)
+  assert.equal(fs.readFileSync(path.join(c.dir, 'stdin.txt'), 'utf8'), PASS + '\n')
+  const seen = [r.body, (await c.api('api/jobs')).body, (await c.api(`api/jobs/${r.json.job.id}/log`)).body, c.stderr(), fs.readFileSync(c.argvLog, 'utf8')].join('\n')
+  assert.ok(!seen.includes(PASS), 'the passphrase shows nowhere')
+})
+
+test('control: a command that must not be interrupted has no Stop and outlives the server', async t => {
+  const c = await allSetup(t)
+  const slow = path.join(c.dir, 'slow-session-index-vacuum')
+  fs.writeFileSync(slow, '')
+  const r = await c.run('session-index', 'vacuum', { confirm: 'archive' })
+  assert.equal(r.status, 200, r.body)
+  assert.equal(r.json.job.stoppable, false)
+  const s = await c.post('api/stop', { job: r.json.job.id })
+  assert.equal(s.status, 409)
+  assert.match(s.json.error, /must not be interrupted/)
+  c.child.kill('SIGTERM')
+  await new Promise(resolve => c.child.on('exit', resolve))
+  assert.doesNotThrow(() => process.kill(r.json.job.pid, 0), 'still running')
+  fs.rmSync(slow)
+  await waitFor(() => { try { process.kill(r.json.job.pid, 0); return false } catch { return true } })
+})
+
+test('control: run all updates every index in turn, goes on after a failure, and can be stopped', async t => {
+  const c = await allSetup(t)
+  const state = async () => (await c.api('api/jobs')).json.run_all
+  const finished = () => waitFor(async () => { const a = await state(); return a.state !== 'running' ? a : null })
+  assert.equal((await state()), null)
+  fs.writeFileSync(path.join(c.dir, 'fail-code-index-sweep'), '')
+  const r = await c.post('api/run-all', {})
+  assert.equal(r.status, 200, r.body)
+  const a = await finished()
+  assert.deepEqual(c.calls(), ['session-index sweep --embed', 'code-index sweep', `specs-index index --root ${c.root}`])
+  assert.deepEqual(a.steps.map(s => s.state), ['ok', 'failed', 'ok'])
+  assert.equal(a.state, 'failed')
+  fs.rmSync(path.join(c.dir, 'fail-code-index-sweep'))
+  const slow = path.join(c.dir, 'slow-session-index-sweep')
+  fs.writeFileSync(slow, '')
+  assert.equal((await c.post('api/run-all', {})).status, 200)
+  assert.equal((await c.post('api/run-all', {})).status, 409, 'one at a time')
+  await waitFor(() => c.calls().length === 4)
+  assert.equal((await c.post('api/run-all/stop', {})).status, 200)
+  const b = await finished()
+  fs.rmSync(slow)
+  assert.equal(b.state, 'stopped')
+  assert.deepEqual(b.steps.map(s => s.state), ['stopped', 'skipped', 'skipped'])
+  assert.equal(c.calls().length, 4, 'nothing after the stop')
+  assert.equal((await c.post('api/run-all/stop', {})).status, 409)
+})
+
+test('control: values that could be read as flags or paths outside their slot are refused', async t => {
+  const c = await allSetup(t)
+  const bad = async (plugin, action, args) => assert.equal((await c.post('api/preview', { ...c.of(plugin), action, args })).status, 400, `${action} ${JSON.stringify(args)}`)
+  await bad('session-index', 'restore', { session: '--in-place', dir: '/tmp/x' })
+  await bad('session-index', 'restore', { session: 'abc', dir: 'relative' })
+  await bad('session-index', 'restore', { session: 'abc', dir: '/tmp/a/../b' })
+  await bad('session-index', 'restore', { session: 'abc' })
+  await bad('session-index', 'restore', { session: 'abc', to: 'their original places', dir: '/tmp/x' })
+  await bad('session-index', 'summarize', { model: '--db=/x' })
+  await bad('session-index', 'ingest', { transcript: path.join(c.dir, 'ledger.json') })
+  await bad('session-index', 'ingest', { transcript: path.join(c.dir, 'nope.jsonl') })
+  await bad('session-index', 'catch-up', { max_load: '9' })
+  await bad('session-index', 'install-schedule', { every: '1m' })
+  await bad('specs-index', 'ledger-export', { out: '../x.json' })
+  await bad('specs-index', 'ledger-export', { out: 'docs' })
+  fs.writeFileSync(path.join(c.root, 'docs', 'there.json'), '')
+  await bad('specs-index', 'ledger-export', { out: 'docs/there.json' })
+  await bad('session-index', 'constructor', {})
+  assert.equal(c.calls().length, 0)
+})
+
+test('control: code-index config set can write every repository; other plugins cannot', async t => {
+  const c = await allSetup(t)
+  assert.equal((await c.post('api/config', { ...c.of('session-index'), set: { 'embed.model': 'm' }, global: true })).status, 400)
 })

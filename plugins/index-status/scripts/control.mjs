@@ -2,7 +2,9 @@
 //
 // A fixed table of command templates is the only thing that can run. Every command is started with an
 // argv array (never a shell string); user input only ever fills a typed value slot (an integer, a boolean,
-// a choice from a list, or a path that has to resolve inside the index root), never a flag name.
+// a choice from a list, a pattern-checked word or a checked path), never a flag name. A command that
+// destroys or rewrites something needs a confirmation the server checks. A passphrase goes to the
+// command's stdin only: never into argv, a job record or a log.
 // Every /api request needs the per-start token, the Host check of the server and an Origin that is absent
 // or the server's own.
 import { execFile, spawn } from 'node:child_process'
@@ -16,70 +18,154 @@ const MAX_BODY = 64 * 1024
 const MAX_LOG_CHUNK = 256 * 1024
 const KEEP_JOBS = 50
 const KILL_AFTER_MS = 10_000
+const DRY_VALID_MS = 10 * 60_000
 // A key is secret when one of its words (split at _ . - and so on) ends in key, token, secret or password:
 // api_key_env and key_dir are, max_tokens is not.
 const isSecretName = name => String(name).split(/[^A-Za-z0-9]+/).some(w => /(key|token|secret|password)$/i.test(w))
 
 // ---- the catalogue -----------------------------------------------------------------------------------------------
-// args: { name, type: int|bool|enum|path, label, min, max, values, required }
-// build(args, ix) -> { argv, cwd }  (argv comes after the binary)
+// One entry per button. The same entry drives the preview (the exact command), the confirmation check and the run.
+//   group    primary | maintain | report | danger
+//   args     typed value slots: int, bool, enum, text (pattern), path (inside the root), newfile (inside the root,
+//            not there yet), dir (absolute), file (absolute, existing)
+//   build    (args, ix) -> argv after the binary
+//   confirm  what the run does (text, or a function of the args): the run needs `confirm` equal to the index name
+//   dry      (args, ix) -> argv of the dry run; dryFirst: a successful one is needed before the real run
+//   secret   (args) -> { repeat, optional }: a passphrase the command reads from stdin, never from argv
+//   stop     false: the job cannot be stopped from the dashboard and is left running when the server stops
 
 const INT = (name, label, max = 10_000_000, min = 1) => ({ name, type: 'int', label, min, max })
 const BOOL = (name, label) => ({ name, type: 'bool', label })
+const ENUM = (name, label, values) => ({ name, type: 'enum', label, values })
+const TEXT = (name, label, re, hint, more = {}) => ({ name, type: 'text', label, re, hint, ...more })
+const SLOT = (type, name, label, more = {}) => ({ name, type, label, ...more })
+const flag = (on, ...f) => (on ? f : [])
+const opt = (name, v) => (v === undefined || v === null || v === '' ? [] : [name, String(v)])
+const minutes = (name, v) => (v === undefined ? [] : [name, v === 0 ? '0' : `${v}m`])
+const pick = (name, v, dflt) => (v && v !== dflt ? [name, v] : [])
 
-const sessionCwd = () => process.cwd()
 // chunks the status says still wait for an embedding (session-index only; 0 when the field is missing)
 const embedBacklog = ix => Number((ix.stages || []).find(s => s.id === 'embedded')?.pending) || 0
-const rootCwd = ix => ix.path
+const backlogGuard = (a, ix) => { const n = embedBacklog(ix); return n > 0 && !a.ignore_backlog ? `summarize is blocked while ${n} chunks wait to be embedded: run embed first, or set ignore_backlog to override` : '' }
 
-const ACTIONS = {
+// A button: act(label, group, help, argv | build(args, ix), extras)
+const act = (label, group, help, build, more = {}) => ({ label, group, help, args: [], build: typeof build === 'function' ? build : () => build, ...more })
+// specs-index takes --root DIR with every command: it goes right after the command words.
+const specs = (words, build = () => []) => (a, ix) => [...words, '--root', ix.path, ...build(a, ix)]
+
+const restoreArgv = a => {
+  const inPlace = a.to === 'their original places'
+  if (inPlace && a.dir) throw bad('leave the folder empty when restoring to the original places')
+  if (!inPlace && !a.dir) throw bad('dir is required to restore into a folder')
+  return ['restore', ...(inPlace ? ['--in-place'] : ['--to', a.dir]), ...flag(a.file_history, '--with-file-history'), ...flag(a.profile_dirs, '--with-profile-dirs'), '--', a.session]
+}
+const catchUpArgv = a => ['catch-up', ...minutes('--budget', a.budget_minutes), ...pick('--max-load', a.max_load, '0.7'), ...flag(a.force, '--force')]
+const EVERY = ['30m', '5m', '10m', '15m', '1h', '2h', '6h', '12h', '24h']
+const scheduleArgv = a => ['install-schedule', '--every', a.every || EVERY[0]]
+const codeSummarizeArgv = a => ['summarize', ...pick('--kind', a.kind, 'config default'), ...opt('--limit', a.limit), ...minutes('--budget', a.budget_minutes), ...flag(a.ignore_backlog, '--ignore-backlog'), ...flag(a.force, '--force')]
+const EMBED_AFTER = ENUM('embed', 'Embedding after the run', ['default', 'embed', 'no-embed'])
+const embedFlag = v => (v === 'embed' ? ['--embed'] : v === 'no-embed' ? ['--no-embed'] : [])
+
+export const ACTIONS = {
   'session-index': {
-    sweep: { label: 'Sweep', help: 'Archive new and changed transcripts.', args: [], build: () => ({ argv: ['sweep'], cwd: sessionCwd() }) },
-    embed: { label: 'Embed', help: 'Embed chunks that have no vector yet.', args: [INT('max', 'Stop after this many chunks')], build: a => ({ argv: ['embed', ...(a.max ? ['--max', String(a.max)] : [])], cwd: sessionCwd() }) },
-    summarize: {
-      label: 'Summarize', help: 'Write summaries for items that have none (calls the configured model).',
-      args: [INT('max', 'Stop after this many summaries'), INT('budget_minutes', 'Stop after this many minutes (0 = no limit; empty = the default of 10)', 1440, 0), BOOL('retry_failed', 'First retry parked failures'), BOOL('ignore_backlog', 'Override: summarize although chunks wait for embedding')],
-      // the server refuses a summarize run while the status reports chunks waiting for embedding, unless ignore_backlog is set
-      guard: (a, ix) => { const n = embedBacklog(ix); return n > 0 && !a.ignore_backlog ? `summarize is blocked while ${n} chunks wait to be embedded: run embed first, or set ignore_backlog to override` : '' },
-      build: a => ({ argv: ['summarize', ...(a.max ? ['--max', String(a.max)] : []), ...(a.budget_minutes !== undefined ? ['--budget', a.budget_minutes === 0 ? '0' : `${a.budget_minutes}m`] : []), ...(a.retry_failed ? ['--retry-failed'] : []), ...(a.ignore_backlog ? ['--ignore-backlog'] : [])], cwd: sessionCwd() }),
-    },
-    doctor: { label: 'Doctor', help: 'Check the archive and the models.', args: [], build: () => ({ argv: ['doctor'], cwd: sessionCwd() }) },
-    status: { label: 'Status', help: 'Print the status as text.', args: [], build: () => ({ argv: ['status'], cwd: sessionCwd() }) },
+    update: act('Update', 'primary', 'Archive new and changed transcripts, then embed what is waiting.', ['sweep', '--embed']),
+    summarize: act('Summarize', 'primary', 'Write summaries for items that have none (calls the configured model).',
+      a => ['summarize', ...opt('--max', a.max), ...minutes('--budget', a.budget_minutes), ...pick('--kind', a.kind, 'all'), ...opt('--model', a.model), ...opt('--parallel', a.parallel), ...flag(a.retry_failed, '--retry-failed'), ...flag(a.ignore_backlog, '--ignore-backlog')], {
+        args: [INT('max', 'Stop after this many summaries'), INT('budget_minutes', 'Stop after this many minutes (0 = no limit; empty = the default)', 1440, 0), ENUM('kind', 'Only this kind', ['all', 'tool', 'change', 'asset']), TEXT('model', 'Model (empty = from the config)', /^[\w.:\/-]{1,100}$/, 'a model name'), INT('parallel', 'Requests at once', 32), BOOL('retry_failed', 'First retry parked failures'), BOOL('ignore_backlog', 'Override: summarize although chunks wait for embedding')],
+        // the server refuses a summarize run while the status reports chunks waiting for embedding, unless ignore_backlog is set
+        guard: backlogGuard,
+      }),
+    doctor: act('Check', 'primary', 'Check the archive and the models.', a => ['doctor', ...flag(a.full, '--full')], { args: [BOOL('full', 'Also run the integrity check (slow on large archives)')], quick: true }),
+    sweep: act('Sweep', 'maintain', 'Archive new and changed transcripts.', a => ['sweep', ...flag(a.all_profiles, '--all-profiles'), ...flag(a.embed, '--embed')], { args: [BOOL('all_profiles', 'Every profile'), BOOL('embed', 'Embed afterwards')] }),
+    embed: act('Embed', 'maintain', 'Embed chunks that have no vector yet.', a => ['embed', ...opt('--max', a.max), ...opt('--batch', a.batch)], { args: [INT('max', 'Stop after this many chunks'), INT('batch', 'Chunks per request', 2048)] }),
+    'catch-up': act('Catch up', 'maintain', 'Sweep, embed and summarize while the machine is idle.', catchUpArgv, {
+      args: [INT('budget_minutes', 'Stop after this many minutes (0 = no limit; empty = 30)', 1440, 0), ENUM('max_load', 'Do not start above this load per CPU', ['0.7', '0.3', '0.5', '1.0', '2.0']), BOOL('force', 'Skip the idle check (battery, load, activity)')],
+      dry: a => [...catchUpArgv(a), '--dry-run'],
+    }),
+    backfill: act('Backfill', 'maintain', 'Archive every transcript already on disk.', a => ['backfill', ...flag(a.embed, '--embed'), ...minutes('--embed-deadline', a.deadline_minutes)], { args: [BOOL('embed', 'Embed afterwards'), INT('deadline_minutes', 'Stop embedding after this many minutes (empty = 20)', 1440)] }),
+    ingest: act('Ingest one transcript', 'maintain', 'Archive one transcript file.', a => ['ingest', '--transcript', a.transcript, ...flag(a.embed, '--embed')], { args: [SLOT('file', 'transcript', 'Transcript file (absolute path to a .jsonl)', { required: true, ext: '.jsonl' }), BOOL('embed', 'Embed afterwards')], stop: false }),
+    'usage-backfill': act('Collect usage', 'maintain', 'Read token usage from archived lines not read yet.', a => ['usage', 'backfill', ...flag(a.full, '--full')], { args: [BOOL('full', 'Re-read every line')], stop: false }),
+    'usage-dashboard': act('Usage dashboard', 'maintain', 'Write the usage dashboard page next to the archive.', a => ['usage', 'dashboard', ...flag(a.own, '--own')], { args: [BOOL('own', 'This machine only')], stop: false }),
+    'config-init': act('Write config file', 'maintain', 'Write a commented default config file.', a => ['config', 'init', ...flag(a.force, '--force')], { args: [BOOL('force', 'Overwrite an existing config file')], confirm: a => (a.force ? 'Replaces your config file with the default one. Your settings in it are lost.' : ''), stop: false }),
+    'install-schedule': act('Install schedule', 'maintain', 'Start catch-up on a timer with the system scheduler.', scheduleArgv, {
+      args: [ENUM('every', 'How often', EVERY)], dry: a => [...scheduleArgv(a), '--dry-run'], dryFirst: true,
+      confirm: 'Adds an entry to the system scheduler (launchd, systemd or Task Scheduler) that runs catch-up on a timer.', stop: false,
+    }),
+    'remove-schedule': act('Remove schedule', 'maintain', 'Remove the scheduler entry.', ['remove-schedule'], { dry: () => ['remove-schedule', '--dry-run'], dryFirst: true, confirm: 'Removes the scheduler entry: catch-up no longer runs on a timer.', stop: false }),
+    status: act('Status', 'report', 'Print the status as text.', a => ['status', ...flag(a.detail, '--detail')], { args: [BOOL('detail', 'With detail')], quick: true }),
+    stats: act('Statistics', 'report', 'Counts of the archive.', ['stats']),
+    usage: act('Token usage', 'report', 'Token usage and cost from the archive.', a => ['usage', ...pick('--by', a.by, 'model'), ...pick('--since', a.since, 'all time')], { args: [ENUM('by', 'Group by', ['model', 'day', 'week', 'month', 'project', 'session', 'agent', 'kind']), ENUM('since', 'Since', ['all time', '24h', '7d', '30d'])] }),
+    prices: act('Usage prices', 'report', 'The prices used for cost.', ['usage', 'prices']),
+    'publish-status': act('Publish status', 'report', 'The replica folder and the last publish.', ['publish', 'status']),
+    'config-show': act('Show config', 'report', 'Print the effective configuration.', ['config']),
+    version: act('Version', 'report', 'The version of this build.', ['version']),
+    unlock: act('Unlock', 'danger', 'Unlock the encrypted archive on this machine.', ['unlock'], { secret: () => ({ repeat: false }), stop: false }),
+    lock: act('Lock', 'danger', 'Remove the unlocked key from this machine.', ['lock'], { confirm: 'Removes the key from this machine. Nothing can be archived or searched until you unlock with the passphrase.', stop: false }),
+    encrypt: act('Encrypt', 'danger', 'Encrypt the archive with a passphrase.', ['encrypt'], {
+      secret: () => ({ repeat: true }), stop: false,
+      confirm: 'Rewrites the archive encrypted. Without the passphrase it can never be read again. A plaintext copy is kept beside it until you delete it.',
+    }),
+    decrypt: act('Decrypt', 'danger', 'Turn the archive back into plain text.', ['decrypt'], { secret: () => ({ repeat: false, optional: true }), confirm: 'Rewrites the archive as plain text, readable by anyone with the file. The encrypted copy is kept beside it.', stop: false }),
+    recover: act('Recover encrypt', 'danger', 'Repair an interrupted encrypt or decrypt run.', ['encrypt', '--recover'], { confirm: 'Puts the archive back as it was before an interrupted encrypt or decrypt run.', stop: false }),
+    restore: act('Restore', 'danger', 'Write a session\'s files back to disk.', restoreArgv, {
+      args: [TEXT('session', 'Session id (or plans:PROFILE and the like)', /^[A-Za-z0-9][A-Za-z0-9_.:\/-]{2,200}$/, 'a session id', { required: true }), ENUM('to', 'Restore into', ['a folder', 'their original places']), SLOT('dir', 'dir', 'Folder (absolute path)'), BOOL('file_history', 'With file history'), BOOL('profile_dirs', 'With uploads and tasks')],
+      confirm: 'Writes the archived files of this session to disk. Existing files are never overwritten: the command refuses instead.', stop: false,
+    }),
+    'publish-init': act('Set up publishing', 'danger', 'Create or import the key of the replica folder.', a => ['publish', 'init', ...opt('--dir', a.dir), ...opt('--import', a.import)], {
+      args: [SLOT('dir', 'dir', 'Replica folder (empty = paths.publish)'), SLOT('file', 'import', 'Import this archive.key of another machine (optional)')],
+      secret: a => ({ repeat: !a.import }), confirm: 'Writes an archive key into the replica folder and unlocks it on this machine.', stop: false,
+    }),
+    publish: act('Publish', 'danger', 'Write an encrypted replica of the archive.', a => ['publish', ...opt('--dir', a.dir)], { args: [SLOT('dir', 'dir', 'Replica folder (empty = paths.publish)')], confirm: 'Copies the archive, encrypted, into the replica folder (often a synced folder) and replaces the replica there.', stop: false }),
+    repair: act('Repair', 'danger', 'Remove derived rows without a record and rebuild the text indexes.', ['repair'], { confirm: 'Deletes orphaned derived rows and rebuilds both text indexes.', stop: false }),
+    'rebuild-derived': act('Rebuild derived', 'danger', 'Empty the derived tables and derive them again.', ['rebuild-derived'], { confirm: 'Empties messages and chunks and derives them again from the archived records. Every vector is lost: embed again afterwards.', stop: false }),
+    'rebuild-extras': act('Rebuild extras', 'danger', 'Derive file changes and tool outputs again.', ['rebuild-extras'], { confirm: 'Deletes and derives again the file changes, tool outputs and their summaries and chunks.', stop: false }),
+    vacuum: act('Vacuum', 'danger', 'Rewrite the database file to free unused space.', ['vacuum'], { confirm: 'Rewrites the whole archive file. It needs free disk space of about its size.', stop: false }),
   },
   'code-index': {
-    index: {
-      label: 'Index', help: 'Index changed files of this repository.',
-      args: [{ name: 'embed', type: 'enum', label: 'Embedding after the run', values: ['default', 'embed', 'no-embed'] }, BOOL('summarize', 'Summarize afterwards (calls the configured model)')],
-      build: a => ({ argv: ['index', ...(a.embed === 'embed' ? ['--embed'] : a.embed === 'no-embed' ? ['--no-embed'] : []), ...(a.summarize ? ['--summarize'] : [])], cwd: null }),
-    },
-    sweep: { label: 'Sweep', help: 'Bring the index up to date with the files on disk.', args: [], build: () => ({ argv: ['sweep'], cwd: null }) },
-    summarize: { label: 'Summarize', help: 'Summarize pending functions and chunks (calls the configured model).', args: [INT('limit', 'Send at most this many items')], build: a => ({ argv: ['summarize', ...(a.limit ? ['--limit', String(a.limit)] : [])], cwd: null }) },
-    doctor: { label: 'Doctor', help: 'Check the configuration, language servers and index.', args: [], build: () => ({ argv: ['doctor'], cwd: null }) },
+    update: act('Update', 'primary', 'Bring the index up to date with the files on disk.', ['sweep']),
+    summarize: act('Summarize', 'primary', 'Summarize pending functions and chunks (calls the configured model).', codeSummarizeArgv, {
+      args: [INT('limit', 'Send at most this many items'), ENUM('kind', 'Only this kind', ['config default', 'function', 'chunk', 'all']), INT('budget_minutes', 'Stop after this many minutes (0 = no limit; empty = the default)', 1440, 0), BOOL('ignore_backlog', 'Override: summarize although chunks wait for embedding'), BOOL('force', 'Summarize again what already has a summary')],
+      dry: a => [...codeSummarizeArgv(a), '--dry-run'],
+      confirm: a => (a.force ? 'Summarizes every item again, also those with a current summary. This calls the model for each one.' : ''),
+    }),
+    doctor: act('Check', 'primary', 'Check the configuration, language servers and index.', ['doctor']),
+    index: act('Index', 'maintain', 'Index changed files of this repository.', a => ['index', ...embedFlag(a.embed), ...flag(a.summarize, '--summarize'), ...flag(a.no_edges, '--no-edges')], { args: [EMBED_AFTER, BOOL('summarize', 'Summarize afterwards (calls the configured model)'), BOOL('no_edges', 'Skip the call graph')] }),
+    sweep: act('Sweep', 'maintain', 'Bring the index up to date with the files on disk.', a => ['sweep', ...embedFlag(a.embed), ...flag(a.summarize, '--summarize'), ...flag(a.no_edges, '--no-edges')], { args: [EMBED_AFTER, BOOL('summarize', 'Summarize afterwards (calls the configured model)'), BOOL('no_edges', 'Skip the call graph')] }),
+    'map-report': act('Write map report', 'maintain', 'Write the subsystem map to .index/MAP.md.', ['map', '--report'], { stop: false }),
+    'config-init': act('Write config file', 'maintain', 'Write a starter config file with the language servers found here.', a => ['config', 'init', ...flag(a.force, '--force')], { args: [BOOL('force', 'Overwrite an existing config file')], confirm: a => (a.force ? 'Replaces the config file of code-index (all repositories) with a starter one. Your settings in it are lost.' : ''), stop: false }),
+    'config-upgrade': act('Upgrade config', 'maintain', 'Remove the old embeddings-off setting from the config file.', ['config', 'upgrade', '--write'], { dry: () => ['config', 'upgrade'], dryFirst: true, confirm: 'Rewrites the config file as the dry run shows. The old one is kept as a .bak.', stop: false }),
+    status: act('Status', 'report', 'Print the status as text.', a => ['status', ...flag(a.detail, '--detail')], { args: [BOOL('detail', 'With detail')], quick: true }),
+    stats: act('Statistics', 'report', 'Counts of this index.', ['stats']),
+    'config-show': act('Show config', 'report', 'Print the effective configuration.', ['config']),
+    version: act('Version', 'report', 'The version of this build.', ['version']),
+    rebuild: act('Force rebuild', 'danger', 'Index every file again.', a => ['index', '--force', ...embedFlag(a.embed)], { args: [EMBED_AFTER], confirm: 'Parses and indexes every file again, also unchanged ones. This can take long on a large repository.' }),
+    vacuum: act('Vacuum', 'danger', 'Checkpoint and rewrite the index database.', ['vacuum'], { confirm: 'Rewrites the whole index database file.', stop: false }),
   },
   'specs-index': {
-    index: { label: 'Index', help: 'Index the registered sources.', args: [BOOL('no_embed', 'Text only, do not embed')], build: (a, ix) => ({ argv: ['index', '--root', ix.path, ...(a.no_embed ? ['--no-embed'] : [])], cwd: null }) },
-    work: { label: 'Work', help: 'Run the follow-up steps of the automatic runs.', args: [], build: (_a, ix) => ({ argv: ['work', '--root', ix.path], cwd: null }) },
-    doctor: { label: 'Doctor', help: 'Check the index and the embedder.', args: [], build: (_a, ix) => ({ argv: ['doctor', '--root', ix.path], cwd: null }) },
-    add: { label: 'Add source', help: 'Register a file or folder inside the project root.', args: [{ name: 'path', type: 'path', label: 'Path inside the project', required: true }], build: (a, ix) => ({ argv: ['add', '--root', ix.path, a.path], cwd: null }) },
-    remove: { label: 'Remove source', help: 'Unregister a source.', args: [{ name: 'path', type: 'path', label: 'Path inside the project', required: true }], build: (a, ix) => ({ argv: ['remove', '--root', ix.path, a.path], cwd: null }) },
+    update: act('Update', 'primary', 'Index the registered sources.', specs(['index'])),
+    work: act('Follow-up', 'primary', 'Run the follow-up steps of the automatic runs (embedding, model pass).', specs(['work'])),
+    doctor: act('Check', 'primary', 'Check the index and the embedder.', specs(['doctor'])),
+    index: act('Index', 'maintain', 'Index the registered sources, with options.', specs(['index'], a => [...flag(a.no_embed, '--no-embed'), ...flag(a.infer, '--infer')]), { args: [BOOL('no_embed', 'Text only, do not embed'), BOOL('infer', 'Also store suggested links (never counted as coverage)')] }),
+    add: act('Add source', 'maintain', 'Register a file or folder inside the project root.', specs(['add'], a => [a.path]), { args: [SLOT('path', 'path', 'Path inside the project', { required: true })], stop: false }),
+    'ledger-export': act('Export ledger', 'maintain', 'Write the identity ledger to a new file, or show it in the log.', specs(['ledger', 'export'], a => opt('--out', a.out)), { args: [SLOT('newfile', 'out', 'New .json file inside the project (empty = show in the log)', { ext: '.json' })], stop: false }),
+    'config-init': act('Write config file', 'maintain', 'Write an example config file (refuses if one exists).', specs(['config'], () => ['init']), { stop: false }),
+    coverage: act('Coverage', 'report', 'Requirements, designs and scenarios with gaps.', specs(['coverage'], a => flag(a.no_candidates, '--no-candidates')), { args: [BOOL('no_candidates', 'Skip candidate links')], quick: true }),
+    status: act('Status', 'report', 'Index counts and the embedder.', specs(['status'])),
+    sources: act('Sources', 'report', 'The registered sources.', specs(['sources'])),
+    'config-show': act('Show config', 'report', 'Print the effective configuration.', specs(['config'])),
+    version: act('Version', 'report', 'The version of this build.', ['version']),
+    remove: act('Remove source', 'danger', 'Unregister a source.', specs(['remove'], a => [a.path]), { args: [SLOT('path', 'path', 'Path inside the project', { required: true })], confirm: 'Unregisters the source and drops the documents only it covered from the index. The files stay on disk.', stop: false }),
+    reembed: act('Re-embed', 'danger', 'Discard every vector and embed all chunks again.', specs(['index'], () => ['--reembed']), { confirm: 'Discards every vector and embeds all chunks again. Vector search is incomplete until it ends.', stop: false }),
+    'ledger-import': act('Import ledger', 'danger', 'Merge an identity ledger file.', specs(['ledger', 'import'], a => [a.file]), { args: [SLOT('file', 'file', 'Ledger file (absolute path to a .json)', { required: true, ext: '.json' })], confirm: 'Merges the identities of that file into this project. Conflicts are reported, never overwritten.', stop: false }),
   },
 }
+const ACTION_ORDER = ['primary', 'maintain', 'report', 'danger']
+const needsSecret = (def, args) => (def.secret ? def.secret(args) : null)
+const confirmOf = (def, args) => (typeof def.confirm === 'function' ? def.confirm(args) : def.confirm || '')
 
 // Shown for copy only; no payload can run any of these.
-const REFUSED = {
-  'session-index': [
-    ...['encrypt', 'decrypt', 'lock', 'unlock', 'restore SESSION_ID --to DIR', 'repair', 'rebuild-derived', 'rebuild-extras', 'vacuum', 'publish', 'backfill'].map(c => ({ id: c.split(' ')[0], command: `session-index ${c}`, why: c.startsWith('restore') ? 'writes files elsewhere' : /^(encrypt|decrypt|lock|unlock)$/.test(c) ? 'changes the archive encryption' : 'rewrites or exports the archive' })),
-    { id: 'config-paths-db', command: 'session-index config set paths.db=PATH', why: 'a database path change' },
-  ],
-  'code-index': [
-    { id: 'index-force', command: 'code-index index --force', why: 'rebuilds every file' },
-    { id: 'vacuum', command: 'code-index vacuum', why: 'rewrites the database' },
-  ],
-  'specs-index': [
-    { id: 'index-reembed', command: 'specs-index index --reembed', why: 'discards every vector' },
-    { id: 'index-allow-cloud', command: 'specs-index index --allow-cloud', why: 'sends text to a cloud provider' },
-    { id: 'ledger-import', command: 'specs-index ledger import FILE', why: 'merges an identity ledger' },
-  ],
+const TERMINAL = {
+  'specs-index': [{ id: 'allow-cloud', command: 'specs-index index --allow-cloud', why: 'sends the text of your documents to a cloud embedding provider' }],
 }
 
 // session-index prints its effective config as JSON but has no `config --json` yet: what it can set is built in.
@@ -117,6 +203,8 @@ const LAB_FILTERS = {
   },
   'specs-index': {},
 }
+
+const sessionCwd = () => process.cwd()
 
 // ---- small helpers -----------------------------------------------------------------------------------------------
 
@@ -161,6 +249,13 @@ function insideRoot(root, p) {
   return `.${path.sep}${lex}`
 }
 
+const oneLine = v => typeof v === 'string' && v.length <= 1024 && !/[\0-\x1f\x7f]/.test(v)
+const absPath = v => {
+  if (!oneLine(v)) return null
+  const p = v === '~' || v.startsWith('~/') ? path.join(os.homedir(), v.slice(1)) : v
+  return path.isAbsolute(p) && !p.split(/[\\/]/).includes('..') ? path.normalize(p) : null
+}
+
 function checkArgs(spec, input, ix) {
   if (input === undefined || input === null) input = {}
   if (!isObj(input)) throw bad('args must be an object')
@@ -175,15 +270,43 @@ function checkArgs(spec, input, ix) {
       if (typeof v !== 'boolean') throw bad(`${a.name} must be true or false`)
     } else if (a.type === 'enum') {
       if (typeof v !== 'string' || !a.values.includes(v)) throw bad(`${a.name} must be one of ${a.values.join(', ')}`)
-    } else if (a.type === 'path') {
+    } else if (a.type === 'text') {
+      // never starting with "-", so a value cannot be read as a flag
+      if (!oneLine(v) || v.startsWith('-') || !a.re.test(v)) throw bad(`${a.name} must be ${a.hint}`)
+    } else if (a.type === 'path' || a.type === 'newfile') {
       const rel = insideRoot(ix.path, v)
       if (!rel) throw bad(`${a.name} must be a path inside ${ix.path}`)
+      if (a.ext && !rel.endsWith(a.ext)) throw bad(`${a.name} must end in ${a.ext}`)
+      if (a.type === 'newfile') {
+        const abs = path.resolve(ix.path, rel)
+        let there = true
+        try { fs.lstatSync(abs) } catch { there = false }
+        if (there) throw bad(`${a.name}: ${rel} exists already; name a new file`)
+      }
       out[a.name] = rel
       continue
-    }
+    } else if (a.type === 'dir' || a.type === 'file') {
+      const p = absPath(v)
+      if (!p) throw bad(`${a.name} must be an absolute path without ".."`)
+      if (a.ext && !p.endsWith(a.ext)) throw bad(`${a.name} must end in ${a.ext}`)
+      if (a.type === 'file') { let st; try { st = fs.statSync(p) } catch { /* none */ } if (!st?.isFile()) throw bad(`${a.name}: no such file: ${p}`) }
+      out[a.name] = p
+      continue
+    } else throw bad(`${a.name} cannot be set`)
     out[a.name] = v
   }
   return out
+}
+
+// The passphrase of a command that reads one from stdin. It is returned to the caller only: never stored, never logged.
+function checkSecret(need, body) {
+  const given = body.secret
+  if (!need) { if (given !== undefined) throw bad('this action takes no passphrase'); return null }
+  if (given === undefined || given === '') { if (need.optional) return null; throw bad('a passphrase is required') }
+  if (typeof given !== 'string' || given.length > 1024 || /[\0\r\n]/.test(given)) throw bad('the passphrase must be one line of text')
+  if (given.length < 8) throw bad('the passphrase must have at least 8 characters')
+  if (need.repeat && body.secret_repeat !== given) throw bad('the two passphrases differ')
+  return given
 }
 
 const maskKey = (k, v) => (isSecretName(k) ? (v === '' || v == null || v === 'none' || v === false ? 'not set' : 'set') : undefined)
@@ -235,7 +358,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
       } finally { fs.closeSync(fd) }
     } catch { return '' }
   }
-  const pub = j => ({ id: j.id, plugin: j.plugin, index: j.index, path: j.path, action: j.action, argv: j.argv, pid: j.pid, started: j.started, finished: j.finished, exit: j.exit, signal: j.signal, state: j.state, log_size: (() => { try { return fs.statSync(j.log).size } catch { return 0 } })(), last: lastLine(j) })
+  const pub = j => ({ id: j.id, plugin: j.plugin, index: j.index, path: j.path, action: j.action, argv: j.argv, pid: j.pid, started: j.started, finished: j.finished, exit: j.exit, signal: j.signal, state: j.state, stoppable: j.stoppable, dry: j.dry, log_size: (() => { try { return fs.statSync(j.log).size } catch { return 0 } })(), last: lastLine(j) })
 
   function trim() {
     while (jobs.length > KEEP_JOBS) {
@@ -246,32 +369,66 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
     }
   }
 
-  function start(plugin, ix, actionId, rawArgs) {
-    const def = ACTIONS[plugin]?.[actionId]
+  const defOf = (plugin, actionId) => {
+    const def = Object.hasOwn(ACTIONS[plugin] || {}, actionId) ? ACTIONS[plugin][actionId] : null
     if (!def) throw bad(`unknown action ${JSON.stringify(actionId)} for ${plugin}`)
+    return def
+  }
+  const display = (plugin, argv) => [plugin, ...argv.map(q)].join(' ')
+  const cwdOf = (plugin, ix) => (plugin === 'session-index' ? sessionCwd() : ix.path)
+  // the command as typed in a terminal
+  const terminal = (plugin, ix, argv) => (plugin === 'code-index' ? `cd ${q(ix.path)} && ` : '') + display(plugin, argv)
+
+  // What a button would run, before it runs.
+  function preview(plugin, ix, actionId, rawArgs) {
+    const def = defOf(plugin, actionId)
+    const args = checkArgs(def.args, rawArgs, ix)
+    const argv = def.build(args, ix)
+    const effect = confirmOf(def, args)
+    return { argv: display(plugin, argv), command: terminal(plugin, ix, argv), cwd: cwdOf(plugin, ix), effect, confirm: effect ? ix.id : '', dry: def.dry ? display(plugin, def.dry(args, ix)) : '', dry_first: !!def.dryFirst, secret: needsSecret(def, args), stoppable: def.stop !== false, blocked: def.guard ? def.guard(args, ix) : '' }
+  }
+
+  // request: { args, confirm, secret, secret_repeat, dry }
+  function start(plugin, ix, actionId, request = {}) {
+    const def = defOf(plugin, actionId)
     const k = keyOf(ix)
     if (jobs.some(j => j.state === 'running' && `${j.plugin}|${j.path || j.index}` === k)) throw new HttpError(409, `a job is already running on ${ix.id}`)
-    const args = checkArgs(def.args, rawArgs, ix)
-    const blocked = def.guard ? def.guard(args, ix) : ''
-    if (blocked) throw new HttpError(409, blocked)
+    const args = checkArgs(def.args, request.args, ix)
+    const dry = request.dry === true
+    if (dry && !def.dry) throw bad(`${actionId} has no dry run`)
+    let secret = null
+    const argv = dry ? def.dry(args, ix) : def.build(args, ix)
+    if (!dry) {
+      const blocked = def.guard ? def.guard(args, ix) : ''
+      if (blocked) throw new HttpError(409, blocked)
+      if (confirmOf(def, args) && request.confirm !== ix.id) throw new HttpError(428, `confirm by typing the index name: ${ix.id}`)
+      if (def.dryFirst) {
+        const want = display(plugin, def.dry(args, ix))
+        if (!jobs.some(j => j.dry && j.state === 'ok' && j.argv === want && `${j.plugin}|${j.path || j.index}` === k && Date.now() - Date.parse(j.finished) < DRY_VALID_MS)) throw new HttpError(428, 'run the dry run first')
+      }
+      secret = checkSecret(needsSecret(def, args), request)
+    }
     const bin = binFor(plugin)
     if (!bin) throw new HttpError(409, `${plugin} is not available`)
-    const built = def.build(args, ix)
-    const cwd = built.cwd ?? ix.path
+    const cwd = cwdOf(plugin, ix)
     const id = `j${++seq}`
     const file = logFile(id)
-    const argvDisplay = [plugin, ...built.argv.map(q)].join(' ')
-    const job = { id, plugin, index: ix.id, path: ix.path || '', action: actionId, argv: argvDisplay, pid: 0, started: new Date().toISOString(), finished: '', exit: null, signal: '', state: 'running', log: file, stopRequested: false }
-    const fd = fs.openSync(file, 'w')
+    const argvDisplay = display(plugin, argv)
+    const stoppable = dry || def.stop !== false
+    const job = { id, plugin, index: ix.id, path: ix.path || '', action: actionId, argv: argvDisplay, pid: 0, started: new Date().toISOString(), finished: '', exit: null, signal: '', state: 'running', log: file, stopRequested: false, stoppable, dry }
+    const fd = fs.openSync(file, 'w', 0o600)
     let child
     try {
-      child = spawn(bin[0], [...bin.slice(1), ...built.argv], { cwd: isDir(cwd) ? cwd : undefined, stdio: ['ignore', fd, fd], env: { ...process.env, NO_COLOR: '1' }, windowsHide: true })
+      // a job that must not be interrupted gets its own process group, so a signal to the server's group does not reach it
+      child = spawn(bin[0], [...bin.slice(1), ...argv], { cwd: isDir(cwd) ? cwd : undefined, stdio: [secret === null ? 'ignore' : 'pipe', fd, fd], env: { ...process.env, NO_COLOR: '1' }, windowsHide: true, detached: !stoppable && process.platform !== 'win32' })
     } finally { fs.closeSync(fd) }
+    if (child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(secret + '\n') }
     job.pid = child.pid || 0
     jobs.push(job)
     children.set(id, child)
     trim()
-    let done = false
+    let done = false, settle
+    job.done = new Promise(r => { settle = r })
     const finish = (code, signal, note) => {
       if (done) return
       done = true
@@ -284,6 +441,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
       if (note) { try { fs.appendFileSync(file, note) } catch { /* ignore */ } }
       log(`job ${id} ${job.argv}: ${job.state} (exit ${code}${signal ? ', ' + signal : ''})`)
       refresh().catch(() => {})
+      settle(job)
     }
     child.on('error', e => finish(-1, '', `index-status: could not start: ${e.message}\n`))
     child.on('exit', (code, signal) => finish(code, signal))
@@ -297,6 +455,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
     if (!job) throw new HttpError(404, 'no such job')
     const child = children.get(id)
     if (job.state !== 'running' || !child) throw new HttpError(409, 'the job is not running')
+    if (!job.stoppable) throw new HttpError(409, `${job.action} must not be interrupted: it cannot be stopped from the dashboard`)
     job.stopRequested = true
     child.kill('SIGTERM')
     if (job.plugin !== 'session-index' && !job.killTimer) {
@@ -304,6 +463,40 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
       job.killTimer.unref?.()
     }
     return job
+  }
+
+  // ---- run all: update every index, one after the other ------------------------------------------------------------
+  let all = null
+  const pubAll = () => (all ? { state: all.state, started: all.started, finished: all.finished, steps: all.steps.map(({ ix: _ix, ...s }) => s) } : null)
+  function runAll() {
+    if (all?.state === 'running') throw new HttpError(409, 'a run of every index is already going')
+    const list = ['session-index', 'code-index', 'specs-index'].flatMap(p => indexesNow().filter(i => i.plugin === p))
+    if (!list.length) throw new HttpError(409, 'there is no index to update')
+    const run = all = { state: 'running', started: new Date().toISOString(), finished: '', stop: false, steps: list.map(ix => ({ plugin: ix.plugin, index: ix.id, path: ix.path || '', key: keyOf(ix), state: 'waiting', job: '', note: '', ix })) }
+    ;(async () => {
+      for (const s of run.steps) {
+        if (run.stop) { s.state = 'skipped'; s.note = 'stopped'; continue }
+        try {
+          const ix = findIndex(s.plugin, s.index, s.path)
+          const job = start(s.plugin, ix, 'update')
+          s.state = 'running'; s.job = job.id
+          await job.done
+          s.state = job.state
+        } catch (e) { s.state = 'skipped'; s.note = String(e && e.message || e) }
+      }
+      run.state = run.stop ? 'stopped' : run.steps.every(s => s.state === 'ok') ? 'ok' : 'failed'
+      run.finished = new Date().toISOString()
+      log(`run all: ${run.state}`)
+    })()
+    log(`run all: ${list.length} indexes`)
+    return pubAll()
+  }
+  function stopAll() {
+    if (all?.state !== 'running') throw new HttpError(409, 'no run of every index is going')
+    all.stop = true
+    const s = all.steps.find(x => x.state === 'running')
+    if (s && children.has(s.job)) stop(s.job)
+    return pubAll()
   }
 
   function readLog(job, from) {
@@ -540,20 +733,13 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
   }
 
   function catalogue() {
-    const idx = indexesNow().filter(i => ACTIONS[i.plugin]).map(ix => {
-      const root = ix.path || ''
-      const quote = s => q(s)
-      const refused = (REFUSED[ix.plugin] || []).map(r => ({
-        id: r.id, why: r.why,
-        command: ix.plugin === 'code-index' ? `cd ${quote(root)} && ${r.command}` : ix.plugin === 'specs-index' ? r.command.replace(/^specs-index (\S+)/, (_m, c) => `specs-index ${c} --root ${quote(root)}`) : r.command,
-      }))
-      return {
-        plugin: ix.plugin, index: ix.id, path: root, kind: ix.kind, key: keyOf(ix), available: !!binFor(ix.plugin),
-        actions: Object.entries(ACTIONS[ix.plugin]).map(([id, d]) => ({ id, label: d.label, help: d.help, args: d.args.map(a => ({ ...a })) })),
-        refused,
-      }
-    })
-    return { schema: 'index-status-control/1', indexes: idx }
+    const idx = indexesNow().filter(i => ACTIONS[i.plugin]).map(ix => ({
+      plugin: ix.plugin, index: ix.id, path: ix.path || '', kind: ix.kind, key: keyOf(ix), available: !!binFor(ix.plugin),
+      actions: Object.entries(ACTIONS[ix.plugin]).map(([id, d]) => ({ id, label: d.label, help: d.help, group: d.group, args: d.args.map(({ re: _re, ...a }) => a), panel: !!(d.confirm && typeof d.confirm !== 'function') || !!d.secret || !!d.dry || d.args.some(a => a.required) || (d.args.length > 0 && !d.quick) }))
+        .sort((a, b) => ACTION_ORDER.indexOf(a.group) - ACTION_ORDER.indexOf(b.group)),
+      terminal: (TERMINAL[ix.plugin] || []).map(r => ({ id: r.id, why: r.why, command: r.command.replace(/^specs-index (\S+)/, (_m, c) => `specs-index ${c} --root ${q(ix.path || '')}`) })),
+    }))
+    return { schema: 'index-status-control/2', indexes: idx }
   }
 
   async function handle(req, res, url) {
@@ -581,7 +767,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
         res.writeHead(v.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
         return res.end(v.text)
       }
-      if (p === '/api/jobs') { only('GET'); return json(res, 200, { jobs: jobs.map(pub), now: new Date().toISOString() }) }
+      if (p === '/api/jobs') { only('GET'); return json(res, 200, { jobs: jobs.map(pub), run_all: pubAll(), now: new Date().toISOString() }) }
       const lm = p.match(/^\/api\/jobs\/([A-Za-z0-9]+)\/log$/)
       if (lm) {
         only('GET')
@@ -591,13 +777,18 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
         if (!Number.isInteger(from) || from < 0) throw bad('from must be a byte offset')
         return json(res, 200, { id: job.id, state: job.state, ...readLog(job, from) })
       }
-      if (p === '/api/run') {
+      if (p === '/api/run' || p === '/api/preview') {
         only('POST')
         const b = await jsonBody(req)
         const ix = findIndex(b.plugin, b.index, b.path)
         if (typeof b.action !== 'string') throw bad('action is required')
-        const job = start(b.plugin, ix, b.action, b.args)
-        return json(res, 200, { job: pub(job) })
+        if (p === '/api/preview') return json(res, 200, preview(b.plugin, ix, b.action, b.args))
+        return json(res, 200, { job: pub(start(b.plugin, ix, b.action, b)) })
+      }
+      if (p === '/api/run-all' || p === '/api/run-all/stop') {
+        only('POST')
+        await jsonBody(req)
+        return json(res, 200, { run_all: p === '/api/run-all' ? runAll() : stopAll() })
       }
       if (p === '/api/stop') {
         only('POST')
@@ -615,6 +806,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
         const ix = findIndex(b.plugin, b.index, b.path)
         if (!isObj(b.set) || !Object.keys(b.set).length) throw bad('set must be an object with at least one key')
         if (Object.keys(b.set).length > 20) throw bad('at most 20 keys at once')
+        if (b.global !== undefined && (typeof b.global !== 'boolean' || (b.global && ix.plugin !== 'code-index'))) throw bad('global is a true or false switch of code-index only')
         const cfg = await readConfig(ix.plugin, ix)
         if (!cfg.supported) return json(res, 200, { supported: false, ok: false, error: `${ix.plugin} does not report settable keys: edit ${cfg.file || 'its config file'}` })
         const pairs = []
@@ -625,11 +817,12 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
           pairs.push(`${k}=${configValue(def, v)}`)
         }
         const bin = binFor(ix.plugin)
-        const argv = [...bin, ...configArgv(ix.plugin, ix, ['set', ...pairs])]
+        const set = ['set', ...(b.global ? ['--global'] : []), ...pairs]
+        const argv = [...bin, ...configArgv(ix.plugin, ix, set)]
         const r = await runCmd(argv, configCwd(ix.plugin, ix), 30_000)
         log(`config set on ${ix.plugin} ${ix.id}: ${pairs.map(s => s.split('=')[0]).join(', ')} -> exit ${r.code}`)
         refresh().catch(() => {})
-        return json(res, r.code === 0 ? 200 : 422, { supported: true, ok: r.code === 0, exit: r.code, argv: `${ix.plugin} ${configArgv(ix.plugin, ix, ['set', ...pairs]).map(q).join(' ')}`, stdout: r.stdout.slice(0, 8000), stderr: r.stderr.slice(0, 8000) })
+        return json(res, r.code === 0 ? 200 : 422, { supported: true, ok: r.code === 0, exit: r.code, argv: `${ix.plugin} ${configArgv(ix.plugin, ix, set).map(q).join(' ')}`, stdout: r.stdout.slice(0, 8000), stderr: r.stderr.slice(0, 8000) })
       }
       throw new HttpError(404, 'no such route')
     } catch (e) {
@@ -648,8 +841,13 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
   }
 
   function shutdown() {
-    for (const [, c] of children) { try { c.kill('SIGTERM') } catch { /* gone */ } }
-    for (const j of jobs) { try { fs.unlinkSync(j.log) } catch { /* gone */ } }
+    if (all) all.stop = true
+    for (const [id, c] of children) {
+      const j = jobs.find(x => x.id === id)
+      if (j && !j.stoppable) { log(`job ${id} ${j.argv} is left running (pid ${j.pid}): it must not be interrupted; log ${j.log}`); continue }
+      try { c.kill('SIGTERM') } catch { /* gone */ }
+    }
+    for (const j of jobs) if (j.stoppable || j.state !== 'running') { try { fs.unlinkSync(j.log) } catch { /* gone */ } }
   }
 
   return { token, handle, busy, shutdown, jobs: () => jobs.map(pub) }

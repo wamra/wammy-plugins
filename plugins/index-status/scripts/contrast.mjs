@@ -16,7 +16,7 @@ const lum = c => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
 export const ratio = (a, b) => { const x = lum(rgb(a)), y = lum(rgb(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
 
 // text colour -> the backgrounds it is drawn on
-export const PAIRS = [['ink', ['bg', 'panel', 'teal2', 'red2']], ['mut', ['bg', 'panel', 'teal2']], ['faint', ['bg', 'panel']], ['teal', ['bg', 'panel']], ['red', ['bg', 'red2']]]
+export const PAIRS = [['ink', ['bg', 'panel', 'teal2', 'red2']], ['mut', ['bg', 'panel', 'teal2']], ['faint', ['bg', 'panel']], ['teal', ['bg', 'panel']], ['red', ['bg', 'red2']], ['bg', ['teal', 'red']]]
 export function check(html) {
   const v = variables(html), fails = []
   for (const theme of ['light', 'dark']) for (const [fg, bgs] of PAIRS) for (const bg of bgs) {
