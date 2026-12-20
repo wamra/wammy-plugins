@@ -143,9 +143,9 @@
     },
     {
       "name": "index-status",
-      "version": "0.3.1",
+      "version": "1.0.0",
       "source": "./plugins/index-status",
-      "description": "One status view of the session-index, code-index and specs-index plugins: a console summary, a self-contained HTML dashboard and a live, self-updating dashboard server with stage ledgers, daily series, a repository table and subsystem maps. Reads each plugin's status --json only; never indexes or calls a model.",
+      "description": "One status view of the session-index, code-index and specs-index plugins: a console summary, a self-contained HTML dashboard and a live, self-updating dashboard server (stage ledger, daily series, calendar, repository table, subsystem map) with a Control area that starts a fixed set of safe index commands and a Search lab that explains one test query (plan, per-leg ranks, fusion, score and time distributions, vector map, cosine). The console summary and the static page only read each plugin's status --json.",
       "category": "development",
       "tags": [
         "status",
