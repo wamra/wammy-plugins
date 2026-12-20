@@ -69,7 +69,7 @@ Exact definitions and references for your scripts.
 | Plugin | Version | What you get |
 |---|---|---|
 | [`bash-lsp`](https://github.com/wamra/bash-lsp) | 1.0.0 | Bash language server: definition, references, call hierarchy, diagnostics, and a rename that refuses when it cannot prove safety. |
-| [`rattle-lsp`](https://github.com/wamra/rattle-lsp) | 0.1.0 | Rattle language server for `.rt` files: definition, references, hover with contract clauses, call hierarchy, syntax diagnostics, and a rename command that refuses unless every use is found. |
+| [`rattle-lsp`](https://github.com/wamra/rattle-lsp) | 0.1.1 | Rattle language server for `.rt` files: definition, references, hover with contract clauses, call hierarchy, syntax diagnostics, and a rename command that refuses unless every use is found. |
 | [`powershell-lsp`](plugins/powershell-lsp) | 1.0.0 | PowerShell language server (Microsoft PowerShell Editor Services): cross-file definition, references, hover, rename. |
 
 ## Diagrams
