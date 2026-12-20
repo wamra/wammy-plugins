@@ -493,9 +493,26 @@ const shortProject = proj => {
   return (m ? m[1] : proj.replace(/^-Users-[^-]+-?/, '') || 'home').slice(0, 60) || 'home'
 }
 
+// Items per second of the current model of each stage the board can ETA ({embedded, summarized}); a stage with no measured speed is left out.
+function ratesOf(ix) {
+  const out = {}
+  for (const [stg, id] of [['embed', 'embedded'], ['summarize', 'summarized']]) {
+    const ms = (ix.models || []).filter(m => m.stage === stg)
+    const m = ms.find(x => x.current) || ms[0]
+    const r = m ? rateOf(m.speed) : 0
+    if (Number.isFinite(r) && r > 0) out[id] = Number(r.toPrecision(3))
+  }
+  return out
+}
+// The last 14 days of archived lines ([[YYYY-MM-DD, n], ...]) where the index reports a daily series (the session archive); [] for the others.
+function activityOf(ix) {
+  const rows = ix.detail?.records_by_day
+  return Array.isArray(rows) ? rows.slice(-14).map(r => [String(r[0]), Number(r[1]) || 0]) : []
+}
+
 // Reshapes the collected envelopes into what the page draws.
 function toPage(b) {
-  const D = { taken: b.taken, host: b.host, have: { sessions: false, code: false, specs: false }, plugins: b.plugins.map(p => ({ name: p.name, state: p.state, version: p.version, path_version: p.path_version, message: p.message })), indexes: b.indexes.map(ix => ({ ...ix, map: undefined, detail: undefined, models: undefined, search: undefined })), attention: b.attention }
+  const D = { taken: b.taken, host: b.host, have: { sessions: false, code: false, specs: false }, plugins: b.plugins.map(p => ({ name: p.name, state: p.state, version: p.version, path_version: p.path_version, message: p.message })), indexes: b.indexes.map(ix => ({ ...ix, map: undefined, detail: undefined, models: undefined, search: undefined, rates: ratesOf(ix), activity: activityOf(ix) })), attention: b.attention }
   const sess = b.indexes.find(i => i.kind === 'sessions')
   if (sess) {
     D.have.sessions = true

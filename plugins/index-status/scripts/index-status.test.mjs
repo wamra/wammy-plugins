@@ -1215,3 +1215,45 @@ test('control: code-index config set can write every repository; other plugins c
   const c = await allSetup(t)
   assert.equal((await c.post('api/config', { ...c.of('session-index'), set: { 'embed.model': 'm' }, global: true })).status, 400)
 })
+
+// ---- the pipeline board's data ----------------------------------------------------------------------------------
+
+test('board: the catalogue says which commands one click may run, and what each would run', async t => {
+  const c = await controlSetup(t)
+  const cat = (await c.api('api/actions')).json
+  const s = cat.indexes.find(i => i.plugin === 'session-index'), p = cat.indexes.find(i => i.plugin === 'specs-index')
+  const a = (ix, id) => ix.actions.find(x => x.id === id)
+  for (const id of ['update', 'embed', 'summarize', 'doctor', 'sweep']) assert.equal(a(s, id).direct, true, `${id} needs no input`)
+  assert.equal(a(s, 'encrypt').direct, false, 'a passphrase needs the form')
+  assert.equal(a(s, 'ingest').direct, false, 'a required file needs the form')
+  assert.equal(a(s, 'vacuum').direct, false, 'a confirmation needs the form')
+  assert.equal(a(s, 'install-schedule').direct, false, 'a mandatory dry run needs the form')
+  assert.equal(a(p, 'reembed').direct, false)
+  assert.equal(a(s, 'update').cmd, 'session-index sweep --embed')
+  assert.equal(a(s, 'embed').cmd, 'session-index embed')
+  assert.equal(a(p, 'update').cmd, `specs-index index --root ${c.root}`)
+  assert.equal(a(s, 'ingest').cmd, '', 'no command line without the required file')
+  assert.equal(a(p, 'add').cmd, '')
+  assert.equal(a(s, 'restore').cmd, '')
+  assert.ok(!JSON.stringify(cat).includes('cd /'), 'the list shows the command, not the folder')
+})
+
+test('board: page data carries the measured rate of a stage and the last 14 days of activity', t => {
+  const rows = Array.from({ length: 20 }, (_, i) => [`2026-12-${String(i + 1).padStart(2, '0')}`, i * 10])
+  const doc = capDoc({ sp: speed('embed', 'ollama|m|768|x|v1', 100, 50000, 0, 0) })
+  doc.indexes[0].detail = { records_by_day: rows }
+  const { dir, args } = setup(t, [['session-index', doc]])
+  const out = path.join(dir, 'page.html')
+  assert.equal(run([...args, '--only', 'session-index', '--html', '--out', out], dir).status, 0)
+  const ix = pageData(out).indexes[0]
+  assert.deepEqual(ix.rates, { embedded: 2 })
+  assert.equal(ix.activity.length, 14)
+  assert.deepEqual(ix.activity[13], ['2026-12-20', 190])
+  assert.equal(ix.activity[0][0], '2026-12-07')
+  const bare = setup(t, [['session-index', capDoc()]])
+  const o2 = path.join(bare.dir, 'page.html')
+  assert.equal(run([...bare.args, '--only', 'session-index', '--html', '--out', o2], bare.dir).status, 0)
+  const b = pageData(o2).indexes[0]
+  assert.deepEqual(b.rates, {}, 'no measured speed: no rate, so no ETA')
+  assert.deepEqual(b.activity, [], 'no daily series: nothing to draw')
+})

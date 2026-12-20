@@ -50,37 +50,17 @@ document.head.append(h('style', {}, `
 @keyframes ixfade{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 .stat{min-height:28px;padding:8px 0 2px;font-size:16px;color:var(--mut)}
 .stat.err{color:var(--red)}
-.ix-all{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin:6px 0 18px}
-.ix-all p{margin:0;flex:1 1 280px;color:var(--mut)}
-.ix-steps{list-style:none;margin:0;padding:0;flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 22px}
-.ix-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:22px;align-items:start}
-.ix-card{border:1px solid var(--rule2);border-top:4px solid var(--teal);border-radius:8px;padding:20px 22px;min-width:0}
-.ix-card.ix-s-warn{border-top-color:var(--ink)}.ix-card.ix-s-fail{border-top-color:var(--red)}.ix-card.ix-s-empty{border-top-color:var(--mut)}
-.ix-head{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
-#ctl .ix-head h2{font-size:24px;line-height:1.25;margin:0;overflow-wrap:anywhere}
-.ix-word{font-size:14px;font-weight:700;border:1px solid var(--rule2);border-radius:99px;padding:1px 10px}
-.ix-word.ix-s-fail{color:var(--red);border-color:var(--red)}.ix-word.ix-s-ok{color:var(--teal);border-color:var(--teal)}
-.ix-sub{color:var(--mut);font-size:14px;overflow-wrap:anywhere}
-.ix-state{margin:10px 0 16px;font-size:18px;line-height:1.4}
+.stat:empty{min-height:0;padding:0}
 .ix-row{display:flex;flex-wrap:wrap;gap:10px}
 .ix-b{font:600 16px/1.3 Inter,system-ui,sans-serif;min-height:46px;padding:10px 18px;border:2px solid var(--rule2);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;text-align:center}
 .ix-b:hover{border-color:var(--teal)}
-.ix-b[aria-expanded=true]{border-color:var(--teal);background:var(--teal2)}
 .ix-b.ix-go{background:var(--teal);border-color:var(--teal);color:var(--bg)}
-.ix-b.ix-big{min-height:56px;font-size:18px;flex:1 1 140px}
-.ix-b.ix-go[aria-expanded=true]{box-shadow:0 0 0 3px var(--teal2)}
 .ix-b.ix-red{border-color:var(--red);color:var(--red)}
 .ix-b.ix-red.ix-go{background:var(--red);color:var(--bg)}
-.ix-b.ix-red[aria-expanded=true]{background:var(--red2);border-color:var(--red)}
 .ix-b[aria-disabled=true]{opacity:.5;cursor:not-allowed}
 .ix-b.ix-small{min-height:40px;font-size:14px;padding:6px 14px}
-.ix-sec{border-top:1px solid var(--rule);margin-top:16px}
-.ix-sec>summary{cursor:pointer;min-height:46px;padding:11px 0;font-weight:600}
-.ix-sec>div{padding:4px 0 6px}
-.ix-sec.ix-danger>summary{color:var(--red)}
-.ix-sec.ix-danger[open]{border:2px solid var(--red);border-radius:6px;padding:0 14px 10px}
-.ix-panel{margin-top:16px;padding:16px;border:2px solid var(--teal);border-radius:8px;display:flex;flex-direction:column;gap:14px}
-.ix-panel.ix-hot{border-color:var(--red)}
+.ix-panel{margin-top:6px;padding:4px 0 0;border:0;display:flex;flex-direction:column;gap:14px}
+.ix-panel.ix-hot{border-left:3px solid var(--red);padding-left:12px}
 .ix-panel h3{font-size:20px;margin:0}
 .ix-panel p{margin:0}
 .ix-panel label{display:flex;flex-direction:column;gap:4px;font-size:16px}
@@ -90,18 +70,10 @@ document.head.append(h('style', {}, `
 .ix-cmd{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:var(--panel);border-radius:6px;padding:10px 12px}
 .ix-cmd code{flex:1 1 220px;overflow-wrap:anywhere}
 .ix-warn{background:var(--red2);border-radius:6px;padding:10px 12px}
-.ix-live{margin-top:16px;border-top:1px solid var(--rule);padding-top:12px}
-.ix-run{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:4px}
-.ix-list{list-style:none;margin:0;padding:0}
-.ix-list li{padding:10px 0;border-bottom:1px solid var(--rule)}
-.ix-counts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;margin:0}
-.ix-counts dt{color:var(--mut)}
-.ix-counts dd{margin:0;text-align:right}
 .log{font:14px/1.55 "JetBrains Mono",ui-monospace,monospace;color:var(--ink);background:var(--panel);border:1px solid var(--rule);border-radius:6px;height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;margin:6px 0 0}
 .log:empty::before{content:attr(data-empty);color:var(--mut)}
 .lhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--mut)}
 .csel{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:14px 0 4px}
-.csel .path{display:inline}
 .path{display:block;font:14px/1.45 "JetBrains Mono",ui-monospace,monospace;color:var(--mut);overflow-wrap:anywhere}
 .cs h3{font-size:22px;margin:30px 0 6px;border-top:2px solid var(--ink);padding-top:12px}
 .cr{display:grid;grid-template-columns:minmax(160px,260px) minmax(0,1fr) minmax(0,280px);gap:4px 20px;padding:10px 0 10px 10px;border-bottom:1px solid var(--rule);align-items:center;border-left:3px solid transparent}
@@ -141,6 +113,175 @@ document.head.append(h('style', {}, `
 .pal li[aria-selected=true]{background:var(--teal2)}
 .pal .none{padding:12px 16px;color:var(--mut);font-size:14px}
 .pal .foot{padding:8px 16px;border-top:1px solid var(--rule);font-size:14px;color:var(--mut)}
+#ctl .wrap{max-width:1480px}
+.bd{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0 34px;align-items:start}
+.bd-main{min-width:0;padding-top:14px}
+.bd-verdict{display:flex;gap:14px 28px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-bottom:16px;border-bottom:2px solid var(--ink)}
+.bd-v{font:400 clamp(21px,2.2vw,28px)/1.2 "Libre Caslon Text",Georgia,serif;margin:0;flex:1 1 360px;letter-spacing:-.005em}
+.bd-v.bd-red{color:var(--red)}.bd-v.bd-amber{color:var(--amber)}.bd-v.bd-teal{color:var(--ink)}.bd-v.bd-mut{color:var(--mut)}
+.bd-all{display:flex;gap:10px;flex-wrap:wrap}
+.bd-steps{margin:10px 0 0;color:var(--ink)}
+.bd-step{white-space:nowrap}.bd-s-failed b{color:var(--red)}.bd-s-ok b{color:var(--teal)}
+.bd-q{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;padding:14px 0;border-bottom:1px solid var(--rule)}
+.bd-cap{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);align-self:center;margin-right:4px;white-space:nowrap;flex:none}
+.bd-nx{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:7px 14px 8px;min-height:52px;border:1.5px solid var(--rule2);border-radius:3px;background:none;color:var(--ink);cursor:pointer;flex:0 0 auto}
+.bd-nx b{font-size:16px;font-weight:600}
+.bd-nx span{font-size:14px;color:var(--mut)}
+.bd-nx:hover{border-color:var(--teal)}
+.bd-nx.bd-first{background:var(--teal);border-color:var(--teal);color:var(--bg)}
+.bd-nx.bd-first span{color:var(--bg);opacity:.9}
+.bd-filter{display:flex;gap:4px 18px;align-items:center;flex-wrap:wrap;padding:10px 0 4px;position:relative}
+.bd-chip{background:none;border:0;border-bottom:2px solid transparent;padding:6px 0 4px;min-height:36px;cursor:pointer;color:var(--mut);font-weight:600;font-size:15px}
+.bd-chip[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.bd-ct{font-weight:400;font-variant-numeric:tabular-nums}
+.bd-find{margin-left:auto;font:15px Inter,system-ui,sans-serif;background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--rule2);padding:6px 2px;min-height:36px;width:150px;border-radius:0;flex:0 1 150px}
+.bd-find::placeholder,.bs-f::placeholder{color:var(--mut);opacity:1}
+.bd-keys{background:none;border:0;color:var(--mut);cursor:pointer;font-size:14px;min-height:36px;padding:0 2px}
+.bd-keys kbd{font:14px "JetBrains Mono",ui-monospace,monospace;border:1px solid var(--rule2);border-radius:3px;padding:0 5px}
+.bd-pop{position:absolute;right:0;top:100%;z-index:12;background:var(--bg);border:1px solid var(--rule2);border-top:2px solid var(--ink);padding:12px 16px;box-shadow:0 14px 24px -18px rgba(0,0,0,.5);max-width:94vw}
+.bd-pop dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0}
+.bd-pop dt{white-space:nowrap}.bd-pop dd{margin:0;font-size:15px;color:var(--mut)}
+.bd-pop kbd{font:14px "JetBrains Mono",ui-monospace,monospace;color:var(--ink)}
+#bd-board{margin-top:4px}
+.bd-head,.bd-row{display:grid;grid-template-columns:minmax(150px,214px) repeat(3,minmax(0,1fr)) 76px 28px;gap:0 10px;align-items:center}
+.bd-head{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:8px 0 6px;border-bottom:1px solid var(--ink)}
+.bd-head span{padding-left:8px}.bd-head span:first-child{padding-left:0}
+.bd-head .bd-hl{text-align:right;padding-right:2px}
+.bd-grp{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:14px 0 4px}
+.bd-row{min-height:57px;border-bottom:1px solid var(--rule);transition:background .12s}
+.bd-row:hover,.bd-row.bd-hot{background:color-mix(in oklab,var(--ink) 4%,transparent)}
+.bd-row.bd-sel{background:var(--panel);box-shadow:inset 3px 0 0 var(--teal)}
+.bd-row.bd-bad:not(.bd-sel){box-shadow:inset 3px 0 0 var(--red)}
+.bd-cell.bd-full .bd-d{background:color-mix(in oklab,var(--teal) 42%,var(--bg))}
+.bd-cell.bd-full .bd-n{font-weight:400;color:var(--mut)}
+.bd-row.bd-jobhl:not(.bd-sel){box-shadow:inset 3px 0 0 var(--mut)}
+.bd-id{display:flex;flex-direction:column;gap:0;padding:6px 0 6px 10px;min-width:0}
+.bd-name{display:flex;gap:8px;align-items:center;background:none;border:0;padding:0;text-align:left;cursor:pointer;color:var(--ink);font:600 16px/1.3 Inter,system-ui,sans-serif;min-height:28px}
+.bd-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bd-sp{margin-left:auto;flex:none;display:inline-flex;color:var(--mut)}
+.bd-spark{width:56px;height:18px;fill:currentColor}
+.bd-sub{font-size:14px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:22px}
+.bd-dot{flex:none;display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--teal);font-size:11px;line-height:10px;text-align:center;font-weight:700}
+.bd-dot.bd-wait{background:var(--amber)}.bd-dot.bd-run{background:var(--teal);box-shadow:0 0 0 3px var(--teal2)}
+.bd-dot.bd-empty,.bd-dot.bd-stop{background:transparent;border:1.5px solid var(--mut)}
+.bd-dot.bd-fail{background:none;color:var(--red);width:10px;font-size:15px}
+.bd-cell{display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:55px;padding:5px 8px;background:none;border:0;border-radius:3px;text-align:left;cursor:pointer;color:var(--ink);font:inherit;min-width:0;width:100%}
+.bd-cell:hover{background:color-mix(in oklab,var(--ink) 6%,transparent)}
+.bd-cell.bd-cur{box-shadow:inset 0 0 0 1.5px var(--teal)}
+.bd-bar{position:relative;display:flex;height:9px;width:100%;background:var(--rule);border-radius:1px;overflow:hidden}
+.bd-bar i{display:block;height:100%}
+.bd-d{background:var(--teal)}
+.bd-w{background:repeating-linear-gradient(135deg,var(--amber) 0 2px,transparent 2px 5px);background-color:var(--amber2)}
+.bd-x{background:var(--red)}
+.bd-bar.bd-run::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,rgba(255,255,255,.4) 0 5px,transparent 5px 10px);background-size:14px 14px;animation:bdrun .9s linear infinite}
+@keyframes bdrun{to{background-position:14px 0}}
+.bd-nums{display:flex;flex-wrap:wrap;gap:0 10px;font-size:14px;line-height:1.3;font-variant-numeric:tabular-nums;min-width:0}
+.bd-n{font-weight:600}
+.bd-wt{color:var(--amber);font-weight:600}.bd-fl{color:var(--red);font-weight:600}.bd-ru{color:var(--teal);font-weight:600}
+.bd-na,.bd-off{color:var(--mut);font-size:14px;padding-left:2px}
+.bd-off{font-variant:small-caps;letter-spacing:.04em}
+.bd-last{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums}
+.bd-chev{background:none;border:0;color:var(--mut);font-size:22px;line-height:1;cursor:pointer;min-height:44px;padding:0;border-radius:3px}
+.bd-chev:hover{color:var(--ink)}
+.bd-none{display:block}.bd-none .bd-sheet{display:none}
+.bd-nil{padding:22px 0;max-width:62ch;display:grid;gap:12px;font-size:16px}
+.bd-nil code{display:block;background:var(--panel);padding:10px 12px;border-radius:3px;font-size:15px}
+.bd-quiet{color:var(--mut);padding:14px 2px;font-size:15px}
+#bd-runs{margin-top:30px}
+.bd-hd{display:flex;gap:10px 24px;align-items:baseline;flex-wrap:wrap;border-top:2px solid var(--ink);padding-top:10px;margin-bottom:6px}
+.bd-leg{display:flex;gap:16px;font-size:14px;color:var(--mut);margin-left:auto}
+.bd-leg i{display:inline-block;width:14px;height:8px;margin-right:6px;border-radius:1px}
+.bd-stripe-i{background:repeating-linear-gradient(135deg,var(--teal) 0 2px,var(--teal2) 2px 5px)}
+.bd-svg{display:block;width:100%;overflow:visible}
+.bd-svg text{font:13px Inter,system-ui,sans-serif;fill:var(--mut)}
+.bd-svg .bd-lt{font-size:14px;fill:var(--ink)}
+.bd-svg .bd-xm{fill:var(--red);font-weight:700;font-size:13px}
+.bd-bar-j{cursor:pointer}
+.bd-bar-j.bd-pick{stroke:var(--ink);stroke-width:2}
+.bd-bar-j:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.bd-svg.bd-focus .bd-bar-j{opacity:.3}.bd-svg.bd-focus .bd-bar-j.bd-on{opacity:1}
+.bd-now{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3}
+.bd-tip{position:fixed;z-index:40;background:var(--ink);color:var(--bg);font-size:14px;padding:7px 10px;border-radius:3px;pointer-events:none;line-height:1.4;max-width:300px}
+.bd-tip .mut{color:var(--bg);opacity:.75}
+.bd-rl{list-style:none;margin:0;padding:0}
+.bd-rb{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);padding:10px 2px;font-size:15px;cursor:pointer;min-height:44px;color:var(--ink)}
+.bd-rb.bd-on{background:var(--teal2)}
+.bd-jd{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:8px}
+.bd-log{margin-top:14px;border-top:1px solid var(--rule);padding-top:12px}
+.bd-lh{display:flex;gap:6px 16px;align-items:center;flex-wrap:wrap;font-size:15px}
+.bd-argv{margin:2px 0 4px;overflow-wrap:anywhere}
+.bd-log .log{height:220px}
+.bd-log{position:relative}
+.bd-log .lhead{position:absolute;right:0;top:12px;width:auto}
+.bd-lh{padding-right:130px}
+.bd-stopnote{font-weight:400}
+.bd-pn{margin-top:14px}
+.bd-sheet{position:sticky;top:calc(var(--hh,0px) + 14px);max-height:calc(100vh - var(--hh,0px) - 28px);display:flex;flex-direction:column;border-left:1px solid var(--rule2);padding-left:26px;margin-top:14px;min-width:0}
+.bs-head{padding:0 0 12px;border-bottom:2px solid var(--ink);flex:none}
+.bs-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.bs-title{font-size:26px;display:flex;gap:10px;align-items:center;margin:0;overflow-wrap:anywhere}
+.bs-x{display:none;background:none;border:0;font-size:20px;min-width:44px;min-height:44px;cursor:pointer;color:var(--mut)}
+.bs-meta{display:flex;flex-direction:column;font-size:14px;color:var(--mut);margin-top:4px}
+.bs-path{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13.5px;overflow-wrap:anywhere}
+.bs-run{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.bs-state{margin:8px 0 0;font-size:16px;line-height:1.4}
+.bs-body{overflow:auto;padding:4px 4px 28px 0;flex:1 1 auto;min-height:0}
+.bs-sec{margin-top:16px}
+.bs-h{font-size:13px!important;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:0!important}
+.bs-hrow{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:2px}
+.bs-f{font:15px Inter,system-ui,sans-serif;background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--rule2);padding:6px 2px;min-height:36px;width:150px;border-radius:0}
+.bs-att{list-style:none;margin:6px 0 0;padding:0}
+.bs-a{padding:9px 0;border-bottom:1px solid var(--rule);display:grid;gap:4px}
+.bs-sev{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.bs-high .bs-sev{color:var(--red)}
+.bs-fix{display:flex;gap:8px;flex-wrap:wrap}
+.bs-grp{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:16px 0 4px}
+.bs-grp.bs-dg{color:var(--red)}
+.bs-c{display:grid;gap:1px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);padding:9px 8px 9px 10px;cursor:pointer;color:var(--ink);border-radius:0}
+.bs-c:hover{background:color-mix(in oklab,var(--ink) 5%,transparent)}
+.bs-c.bs-dg{border-left:3px solid var(--red);padding-left:10px}
+.bs-l{display:flex;justify-content:space-between;gap:10px;font-size:16px}
+.bs-hint{font-size:14px;color:var(--amber);font-weight:600;white-space:nowrap}
+.bs-e{font-size:14px;color:var(--mut);line-height:1.35}
+.bs-m{font-size:13.5px;color:var(--ink);overflow-wrap:anywhere;opacity:.85}
+.bs-term{padding:8px 0}
+.bs-back{background:none;border:0;color:var(--teal);cursor:pointer;font-size:16px;font-weight:600;padding:10px 0;min-height:44px}
+.bs-sheet .ix-panel,.bd-sheet .ix-panel{margin:0}
+.bd-scrim{display:none}
+@media(max-width:1199px){
+  .bd{display:block}
+  .bd-sheet{position:fixed;z-index:30;top:0;right:0;bottom:0;max-height:none;width:min(460px,94vw);background:var(--bg);margin:0;padding:16px 20px 0;border-left:1px solid var(--rule2);box-shadow:-14px 0 28px -18px rgba(0,0,0,.55);transform:translateX(105%);visibility:hidden;transition:transform .14s ease-out,visibility 0s .14s}
+  .bd-sheet.bs-open{transform:none;visibility:visible;transition:transform .14s ease-out}
+  .bs-x{display:block}
+  .bd-scrim{position:fixed;inset:0;z-index:29;background:color-mix(in oklab,var(--bg) 55%,transparent)}
+  .bd-scrim:not([hidden]){display:block}
+}
+@media(max-width:900px){
+  .bd-head,.bd-row{grid-template-columns:minmax(120px,156px) repeat(3,minmax(0,1fr)) 54px 24px;gap:0 6px}
+  .bd-sp{display:none}
+  .bd-id{padding-left:4px}
+}
+@media(max-width:640px){
+  .bd-head{display:none}
+  .bd-row{grid-template-columns:minmax(0,1fr) auto 28px;grid-template-areas:"id last chev" "r r r";gap:0;padding:4px 0 8px}
+  .bd-id{grid-area:id}.bd-last{grid-area:last}.bd-chev{grid-area:chev}
+  .bd-row .bd-cell{grid-area:auto}
+  .bd-row{display:flex;flex-wrap:wrap;align-items:flex-start}
+  .bd-last{align-self:center}.bd-chev{align-self:center}
+  .bd-id{flex:1 1 60%;order:1}.bd-last{order:2;flex:0 0 auto}.bd-chev{order:3;flex:0 0 28px}
+  .bd-cell{order:4;flex:1 1 30%;width:auto;min-height:52px;padding:6px 4px}
+  .bd-cell::before{content:attr(data-l);font-size:13px;font-weight:600;color:var(--mut);letter-spacing:.06em}
+  .bd-nums{gap:0 6px}
+  .bd-sheet{top:auto;left:0;right:0;width:auto;height:84vh;border-radius:10px 10px 0 0;border-left:0;border-top:2px solid var(--ink);transform:translateY(105%)}
+  .bd-sheet.bs-open{transform:none}
+  .bd-q{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+  .bd-find{margin-left:0;flex:1 1 120px;width:auto}
+  .bd-cell{justify-content:flex-start}
+  .bd-hd{border-top-width:1px}
+  .bd-leg{margin-left:0}
+  .bd-pop{left:0;right:auto}
+}
+@media(prefers-reduced-motion:reduce){.bd-bar.bd-run::after{animation:none}.bd-row,.bd-sheet{transition:none}.fade{animation:none}}
 @media(max-width:1000px){.cmdhint{display:none}}
 @media(max-width:640px){.cr{grid-template-columns:minmax(0,1fr);gap:4px 0}.areas{gap:20px}.areas kbd,.sub kbd{display:none}.chg{grid-template-columns:minmax(0,1fr)}.ix-card{padding:16px 14px}.ix-b.ix-big{flex:1 1 100%}}
 `))
@@ -182,7 +323,7 @@ async function loadData() {
     const c = await api('/api/actions')
     if (c.ok) { CAT = c.body; CAT.keys = keys } else say(`Could not read the action list: ${c.body.error || 'HTTP ' + c.status}`, true)
   }
-  if (DATA && !IXS().some(i => keyOf(i) === sel)) sel = IXS().length ? keyOf(IXS()[0]) : ''
+  if (DATA) { if (!IXS().some(i => keyOf(i) === sel)) sel = ''; measure(); if (!hashApplied) { hashApplied = true; applyHashState() } }
 }
 async function loadJobs() {
   const before = new Set(JOBS.filter(j => j.state === 'running').map(j => j.id))
@@ -201,7 +342,7 @@ const areaBtns = AREAS.map(([id, label, k]) => h('button', { role: 'tab', id: 'a
 const areasBar = h('div', { class: 'areas', role: 'tablist', 'aria-label': 'Areas' }, ...areaBtns, h('span', { class: 'cmdhint' }, h('button', { onclick: () => openPalette(), 'aria-label': 'Open the command bar' }, 'Command bar ', h('kbd', {}, /Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K'))))
 header.insertBefore(areasBar, tabs)
 
-const SUBS = [['switch', 'Indexes'], ['config', 'Config'], ['jobs', 'Jobs']]
+const SUBS = [['switch', 'Pipelines'], ['config', 'Config'], ['jobs', 'Jobs']]
 const subBtns = SUBS.map(([id, label], i) => h('button', { role: 'tab', id: 's-' + id, 'data-s': id, onclick: () => setSub(id) }, label, h('kbd', {}, String(i + 1))))
 const ctl = h('main', { class: 'band', id: 'ctl', hidden: true },
   h('div', { class: 'wrap' },
@@ -216,8 +357,32 @@ obsMain.after(ctl, srch)
 
 function fitHeader() { document.documentElement.style.setProperty('--hh', Math.ceil(header.getBoundingClientRect().height) + 'px') }
 
+// The view state of the board lives in the hash: #control?ix=<index key>&cmd=<command>&f=<row filter>
+const hashQuery = () => new URLSearchParams(location.hash.includes('?') ? location.hash.slice(location.hash.indexOf('?') + 1) : '')
+let hashApplied = false, lastHash = ''
+function writeHash() {
+  if (area !== 'control' || sub !== 'switch') return
+  const p = new URLSearchParams()
+  if (sel) p.set('ix', sel)
+  if (PANEL && SH.mode === 'form') p.set('cmd', PANEL.id)
+  if (rowFilter !== 'all') p.set('f', rowFilter)
+  const hash = '#control' + (p.toString() ? '?' + p : '')
+  lastHash = hash
+  if (location.hash !== hash) history.replaceState(null, '', hash)
+}
+function applyHashState() {
+  if (area !== 'control' || sub !== 'switch' || !DATA) return
+  const q = hashQuery(), ix = q.get('ix'), cmd = q.get('cmd'), f = q.get('f')
+  if (FILTERS.some(x => x[0] === f)) rowFilter = f; else if (!f) rowFilter = 'all'
+  const target = ix && IXS().find(i => keyOf(i) === ix)
+  if (target) sel = ix
+  const a = cmd && target && CAT && catFor(target)?.actions.find(x => x.id === cmd)
+  if (a) openAction(target, a, {}, a.id)
+  else { if (PANEL && !cmd) { PANEL = null; SH.mode = 'list' } renderSwitch(true) }
+  lastHash = location.hash
+}
 function parseHash() {
-  const x = location.hash.slice(1)
+  const x = location.hash.slice(1).split('?')[0]
   if (x === 'control' || x.startsWith('control/')) { const s = x.split('/')[1]; return ['control', SUBS.some(v => v[0] === s) ? s : 'switch'] }
   if (x === 'search') return ['search', 'switch']
   return ['observe', 'switch']
@@ -231,7 +396,7 @@ function setArea(a, s, quiet) {
   areaBtns.forEach(b => { b.setAttribute('aria-selected', b.dataset.a === a); b.tabIndex = b.dataset.a === a ? 0 : -1 })
   const obsView = $('#tabs [aria-selected=true]')?.dataset.v || 'overview'
   const hash = a === 'observe' ? '#' + obsView : a === 'search' ? '#search' : '#control' + (sub === 'switch' ? '' : '/' + sub)
-  if (!quiet && location.hash !== hash) history.replaceState(null, '', hash)
+  if (!quiet && location.hash.split('?')[0] !== hash) history.replaceState(null, '', hash)
   store.set('ixs-area', a)
   if (a !== 'observe') { (a === 'control' ? ctl : srch).classList.remove('fade'); void (a === 'control' ? ctl : srch).offsetWidth; (a === 'control' ? ctl : srch).classList.add('fade') }
   fitHeader()
@@ -249,13 +414,19 @@ window.ixsArea = () => area
 areasBar.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const i = AREAS.findIndex(a => a[0] === area), n = AREAS[(i + (e.key === 'ArrowRight' ? 1 : AREAS.length - 1)) % AREAS.length][0]; setArea(n); $('#a-' + n).focus() } })
 $('.sub', ctl).addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const i = SUBS.findIndex(a => a[0] === sub), n = SUBS[(i + (e.key === 'ArrowRight' ? 1 : SUBS.length - 1)) % SUBS.length][0]; setSub(n) } })
 
-// ---- indexes: one card per index ------------------------------------------------------------------------------------
-const GROUPS = [['maintain', 'Maintenance'], ['report', 'Reports'], ['danger', 'Danger zone']]
-const OPEN = new Set()        // "<key>|<section>" of the sections the reader opened
-const CARDS = new Map()       // index key -> { el, sig }
-const LOGS = new Map()        // index key -> log view
-let PANEL = null              // the one open action panel: { k, id, el }
+// ---- pipelines: one row per index, one column per pipeline stage --------------------------------------------------------
+const GROUPS = [['primary', 'Routine'], ['maintain', 'Maintenance'], ['report', 'Reports'], ['danger', 'Danger']]
+const KIND = { 'session-index': 'Sessions', 'code-index': 'Code', 'specs-index': 'Specs' }
+const LANES = [['read', 'Read'], ['embed', 'Embed'], ['sum', 'Summarize']]
+const FILTERS = [['all', 'All'], ['needs', 'Needs work'], ['running', 'Running'], ['failed', 'Failed']]
+let PANEL = null              // the open run form: { k, id, el, pk }
 let ALL = null                // the server's "update every index" run
+let SH = { mode: 'list', open: false }  // the sheet: the command list or a run form; open matters where it is a drawer
+let curs = { lane: 0 }         // the lane the keyboard is on
+let rowFilter = 'all', nameFilter = '', cmdFilter = ''
+let hlKey = '', jobSel = ''   // the row the pointer is on; the job picked on the timeline
+const MEAS = {}               // measured items per second of a stage, from successive reads: "<key>|<stage>"
+const PREV = {}
 
 async function copy(text, btn) {
   try { await navigator.clipboard.writeText(text) } catch (e) { const t = h('textarea', { style: 'position:fixed;opacity:0' }); t.value = text; document.body.append(t); t.select(); try { document.execCommand('copy') } catch (e2) { /* blocked */ } t.remove() }
@@ -295,42 +466,262 @@ const logView = pfx => {
   return v
 }
 
-// One plain sentence about the index: what is happening, else what is wrong, else that all is well.
-function stateLine(ix) {
-  const j = runningOurs(ix)
-  if (j) return `Running ${actionLabel(ix, j.action).toLowerCase()} now.`
-  const ext = busyElsewhere(ix)
-  if (ext.length) return `A run started elsewhere is going (${ext.map(e => e.job || 'run').join(', ')}).`
-  const emb = (ix.stages || []).find(s => s.id === 'embedded')
-  const top = (ix.attention || []).find(a => a.severity === 'high') || (ix.attention || []).find(a => a.severity === 'medium')
-  if (top) return top.text
-  if (emb?.pending) return `${fmt(emb.pending)} ${emb.unit || 'chunks'} are waiting to be embedded.`
-  const when = ix.last_run?.finished || ix.last_index
-  if (ix.state === 'empty') return 'Nothing is indexed yet.'
-  return when ? `Up to date. Last run ${rel(when)}.` : 'No problem reported.'
+// ---- reading an index as three lanes ---------------------------------------------------------------------------------
+const stage = (ix, id) => (ix.stages || []).find(s => s.id === id)
+const sum = (l, k) => l.reduce((n, s) => n + (s[k] || 0), 0)
+// READ is every stage before `embedded` (all of them when the plugin has none), EMBED is `embedded`, SUMMARIZE is `summarized`.
+function lanesOf(ix) {
+  const stages = ix.stages || []
+  const ei = stages.findIndex(s => s.id === 'embedded')
+  const pre = (ei < 0 ? stages.filter(s => s.id !== 'summarized') : stages.slice(0, ei))
+  const emb = ei < 0 ? null : stages[ei]
+  const sumOff = (ix.checks || []).some(c => c.name === 'summaries' && /^off/.test(c.detail || ''))
+  const sm = stage(ix, 'summarized')
+  const changed = (ix.counts?.files_modified || 0) + (ix.counts?.files_deleted || 0)
+  const L = {}
+  if (pre.length) {
+    const bar = pre[pre.length - 1], head = pre.find(s => s.id === 'files') || pre.find(s => s.id === 'documents') || pre[0]
+    L.read = { id: 'read', stages: pre, total: bar.total, done: bar.done, pending: changed || sum(pre, 'pending'), failed: sum(pre, 'failed'), head, changed }
+  }
+  if (emb) L.embed = { id: 'embed', stages: [emb], total: emb.total, done: emb.done, pending: emb.pending, failed: emb.failed, head: emb }
+  if (sumOff) L.sum = { id: 'sum', off: true, stages: [] }
+  else if (sm) L.sum = { id: 'sum', stages: [sm], total: sm.total, done: sm.done, pending: sm.pending, failed: sm.failed, head: sm, none: !sm.total && ix.plugin !== 'session-index' }
+  return L
 }
-const actionLabel = (ix, id) => catFor(ix)?.actions.find(x => x.id === id)?.label || id
+const workOf = ix => { const L = lanesOf(ix); return (L.read?.changed || 0) + (L.embed?.pending || 0) + (L.sum?.pending || 0) + (L.sum?.failed || 0) }
+const failedOf = ix => ix.state === 'fail' || (ix.attention || []).some(a => a.severity === 'high') || (ix.checks || []).some(c => c.status === 'fail')
+const failedItems = ix => { const L = lanesOf(ix); return (L.read?.failed || 0) + (L.embed?.failed || 0) + (L.sum?.failed || 0) }
+// 0 running, 1 failing, 2 has failed items, 3 work waiting, 4 up to date
+const rankOf = ix => (runningOurs(ix) || busyElsewhere(ix).length ? 0 : failedOf(ix) ? 1 : failedItems(ix) ? 2 : workOf(ix) ? 3 : 4)
+const rateOfStage = (ix, id) => MEAS[`${keyOf(ix)}|${id}`] || ix.rates?.[id] || 0
+const etaText = (n, r) => (!r || !n ? '' : n / r < 60 ? '< 1 min' : n / r < 5400 ? `~${Math.round(n / r / 60)} min` : `~${(n / r / 3600).toFixed(1)} h`)
+// a stage that grows between two reads gives a speed
+function measure() {
+  const now = Date.now()
+  for (const ix of IXS()) for (const s of ix.stages || []) {
+    const id = keyOf(ix) + '|' + s.id, p = PREV[id]
+    if (p && s.done > p.done && now - p.t > 1500) { const r = (s.done - p.done) / ((now - p.t) / 1000); MEAS[id] = MEAS[id] ? MEAS[id] * 0.5 + r * 0.5 : r }
+    if (!p || s.done !== p.done) PREV[id] = { done: s.done, t: now }
+  }
+}
+// which lane a running job is working
+const laneOfJob = j => (['embed', 'work', 'reembed'].includes(j.action) ? 'embed' : j.action === 'summarize' ? 'sum' : ['sweep', 'index'].includes(j.action) && /--embed\b/.test(j.argv || '') ? 'embed' : 'read')
 
-function closePanel() { const p = PANEL; PANEL = null; if (p) { renderAll(true); $(`[data-fid="${CSS.escape(`act-${p.k}-${p.id}`)}"]`)?.focus() } }
+// the action that works a lane, with the arguments that fit it
+function laneAction(ix, lane) {
+  const c = catFor(ix)
+  if (!c?.available) return null
+  const L = lanesOf(ix)[lane]
+  if (!L || L.off || L.none) return null
+  const find = id => c.actions.find(a => a.id === id)
+  let a = null, args = {}
+  if (lane === 'read') a = find('update')
+  else if (lane === 'embed') { if (ix.plugin === 'session-index') a = find('embed'); else if (ix.plugin === 'code-index') { a = find('sweep'); args = { embed: 'embed' } } else a = find('work') }
+  else if (lane === 'sum') { a = find('summarize'); if (a && ix.plugin === 'session-index' && L.failed) args = { retry_failed: true } }
+  return a ? { a, args, key: a.id + JSON.stringify(args) } : null
+}
+const unitOf = L => L?.head?.unit || 'items'
+const noun = (n, u) => `${fmt(n)} ${n === 1 ? u.replace(/s$/, '') : u}`
+// the words on a button that starts work: what it will do and how much
+function workLabel(ix, a, args = {}) {
+  const L = lanesOf(ix), em = L.embed, sm = L.sum, cap = (n, m) => (m ? Math.min(n, Number(m)) : n)
+  const isEmbed = ['embed', 'work', 'reembed'].includes(a.id) || (['sweep', 'index'].includes(a.id) && args.embed === 'embed')
+  if (a.id === 'reembed') return `Re-embed all ${noun(em?.total || 0, unitOf(em))}`
+  if (isEmbed) return em?.pending ? `Embed ${noun(cap(em.pending, args.max), unitOf(em))}` : null
+  if (a.id === 'summarize') {
+    if (args.retry_failed) return sm?.failed ? `Retry ${fmt(sm.failed)} failed` : null
+    return sm?.pending ? `Summarize ${fmt(cap(sm.pending, args.max || args.limit))}` : null
+  }
+  if (['update', 'sweep', 'index'].includes(a.id)) return L.read?.changed ? `Update ${noun(L.read.changed, 'changed files')}` : null
+  if (a.id === 'rebuild') return `Rebuild all ${noun(L.read?.head?.total || 0, unitOf(L.read))}`
+  return null
+}
+// the quiet count beside a command in the list
+function hintFor(ix, a) {
+  const L = lanesOf(ix)
+  if (a.id === 'embed' || a.id === 'work') return L.embed?.pending ? `${fmt(L.embed.pending)} waiting` : ''
+  if (a.id === 'summarize') return L.sum?.pending || L.sum?.failed ? [L.sum.pending && `${fmt(L.sum.pending)} waiting`, L.sum.failed && `${fmt(L.sum.failed)} failed`].filter(Boolean).join(' · ') : ''
+  if (a.id === 'update' || a.id === 'sweep' || a.id === 'index') return L.read?.changed ? `${fmt(L.read.changed)} changed` : ''
+  if (a.id === 'rebuild') return L.read?.head ? `${fmt(L.read.head.total)} ${L.read.head.unit}` : ''
+  return ''
+}
 
-function openPanel(ix, a) {
+// ---- verdict and queue -----------------------------------------------------------------------------------------------
+function queue() {
+  const out = []
+  for (const ix of IXS()) {
+    const c = catFor(ix)
+    if (!c?.available || runningOurs(ix) || busyElsewhere(ix).length) continue
+    const L = lanesOf(ix), push = (rank, a, args, text, weight) => { if (a) out.push({ ix, a, args, text, rank, weight, eta: '' }) }
+    const find = id => c.actions.find(a => a.id === id)
+    if (failedOf(ix)) push(0, find('doctor'), {}, `Check ${ix.id}`, 0)
+    if (L.embed?.pending) { const it = { ix, a: laneAction(ix, 'embed')?.a, args: laneAction(ix, 'embed')?.args || {}, rank: 2, weight: L.embed.pending }; if (it.a) { it.text = workLabel(ix, it.a, it.args); it.eta = etaText(L.embed.pending, rateOfStage(ix, 'embedded')); out.push(it) } }
+    if (L.read?.changed) { const la = laneAction(ix, 'read'); if (la) out.push({ ix, a: la.a, args: la.args, rank: 3, weight: L.read.changed, text: workLabel(ix, la.a), eta: '' }) }
+    if (!L.embed?.pending) {   // the server refuses a summarize run while chunks wait for embedding
+      if (L.sum?.failed && ix.plugin === 'session-index') { const a = find('summarize'); if (a) out.push({ ix, a, args: { retry_failed: true }, rank: 1, weight: L.sum.failed, text: workLabel(ix, a, { retry_failed: true }), eta: etaText(L.sum.failed, rateOfStage(ix, 'summarized')) }) }
+      if (L.sum?.pending) { const a = find('summarize'); if (a) out.push({ ix, a, args: {}, rank: 4, weight: L.sum.pending, text: workLabel(ix, a), eta: etaText(L.sum.pending, rateOfStage(ix, 'summarized')) }) }
+    }
+  }
+  return out.sort((a, b) => a.rank - b.rank || b.weight - a.weight || a.ix.id.localeCompare(b.ix.id)).slice(0, 4)
+}
+function verdict(list, q) {
+  const bad = list.filter(failedOf)
+  const going = JOBS.filter(j => j.state === 'running')
+  const last = list.map(i => i.last_run?.finished || i.last_index).filter(Boolean).sort().pop()
+  const todo = q.length ? `${q.length} ${q.length === 1 ? 'thing' : 'things'} to do · ` : ''
+  if (!list.length) return { text: 'No index to show yet.', tone: 'mut' }
+  if (bad.length) return { text: bad.length === 1 ? `${bad[0].id}: ${((bad[0].attention || []).find(a => a.severity === 'high')?.text || 'failing').replace(/\.$/, '')}` : `${bad.length} indexes are failing: ${bad.slice(0, 3).map(i => i.id).join(', ')}${bad.length > 3 ? '…' : ''}`, tone: 'red' }
+  if (going.length) { const j = going[0]; return { text: `Running ${actionLabel(IXS().find(i => keyOf(i) === `${j.plugin}|${j.path || j.index}`) || list[0], j.action).toLowerCase()} on ${j.index}${going.length > 1 ? ` and ${going.length - 1} more` : ''}`, tone: 'teal' } }
+  const failed = list.map(ix => [ix, failedItems(ix)]).filter(x => x[1]).sort((a, b) => b[1] - a[1])
+  if (failed.length) { const [ix, n] = failed[0]; return { text: `${todo}${fmt(n)} failed in ${ix.id}${failed.length > 1 ? ` and ${failed.length - 1} more` : ''}`, tone: 'red' } }
+  const w = list.map(ix => [ix, lanesOf(ix)]).filter(x => x[1].embed?.pending)
+  if (w.length) { const [ix, L] = w.sort((a, b) => b[1].embed.pending - a[1].embed.pending)[0]; return { text: `${todo}${noun(L.embed.pending, unitOf(L.embed))} wait for embedding in ${ix.id}`, tone: 'amber' } }
+  const any = q[0]
+  if (any) return { text: `${todo}${any.text.charAt(0).toLowerCase() + any.text.slice(1)} in ${any.ix.id}`.replace(/^(\d+ things? to do · )([a-z])/, (m, a, b) => a + b), tone: 'amber' }
+  return { text: `Everything is up to date${last ? ' · last run ' + rel(last) : ''}`, tone: 'teal' }
+}
+
+// ---- board -----------------------------------------------------------------------------------------------------------
+const topIx = () => IXS().slice().sort((a, b) => rankOf(a) - rankOf(b) || workOf(b) - workOf(a) || a.id.localeCompare(b.id))[0] || null
+const sheetIx = () => IXS().find(i => keyOf(i) === sel) || topIx()
+function ordered(all) {
+  const list = IXS().filter(ix => all || passes(ix))
+  const rows = []
+  for (const pn of ['session-index', 'code-index', 'specs-index']) {
+    const g = list.filter(i => i.plugin === pn).sort((a, b) => rankOf(a) - rankOf(b) || workOf(b) - workOf(a) || a.id.localeCompare(b.id))
+    rows.push(...g)
+  }
+  return rows
+}
+function passes(ix) {
+  if (nameFilter && !ix.id.toLowerCase().includes(nameFilter.toLowerCase())) return false
+  const r = rankOf(ix)
+  return rowFilter === 'all' || (rowFilter === 'needs' && r >= 1 && r <= 3) || (rowFilter === 'running' && r === 0) || (rowFilter === 'failed' && (r === 1 || r === 2))
+}
+const countFilter = id => IXS().filter(ix => { const r = rankOf(ix); return id === 'all' || (id === 'needs' && r >= 1 && r <= 3) || (id === 'running' && r === 0) || (id === 'failed' && (r === 1 || r === 2)) }).length
+const pathShort = (p, n = 34) => { if (!p) return ''; if (p.length <= n) return p; const k = Math.floor((n - 1) / 3); return p.slice(0, k) + '…' + p.slice(-(n - 1 - k)) }
+const tail2 = p => { const s = String(p || '').split('/').filter(Boolean); return s.slice(-2).join('/') }
+const ago = iso => { const t = Date.parse(iso); if (!t) return ''; const m = (Date.now() - t) / 60e3; return m < 1 ? 'now' : m < 90 ? Math.round(m) + 'm' : m < 2880 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd' }
+const lastOf = ix => {
+  const js = jobsFor(ix).filter(j => j.finished && !j.dry)
+  const j = js[0]
+  const st = ix.last_run?.finished || ix.last_index || ''
+  if (j && (!st || Date.parse(j.finished) > Date.parse(st))) return { at: j.finished, ok: j.state === 'ok' ? 'ok' : j.state === 'failed' ? 'fail' : 'stop' }
+  return { at: st, ok: ix.last_run?.outcome === 'failed' || ix.state === 'fail' ? 'fail' : st ? 'ok' : '' }
+}
+const dotFor = (kind, label) => h('span', { class: 'bd-dot bd-' + kind, role: 'img', 'aria-label': label, title: label }, kind === 'fail' ? '✕' : '')
+const stateKind = ix => (runningOurs(ix) ? 'run' : failedOf(ix) ? 'fail' : ix.state === 'empty' ? 'empty' : workOf(ix) ? 'wait' : 'ok')
+const stateWord = { run: 'Running', fail: 'Failing', empty: 'Empty', wait: 'Work waiting', ok: 'Up to date' }
+const stateShort = { run: 'running', fail: 'failing', empty: 'empty', wait: 'waiting', ok: 'up to date' }
+
+function barEl(L, running) {
+  const t = L.total || 0
+  const pct = n => (t ? (n / t) * 100 : 0)
+  const seg = (cls, n, min) => (n > 0 ? h('i', { class: cls, style: `flex:${pct(n)} 0 ${min}px` }) : '')
+  return h('span', { class: 'bd-bar' + (running ? ' bd-run' : ''), 'aria-hidden': 'true' }, seg('bd-d', L.done, 0), seg('bd-w', L.pending, 5), seg('bd-x', L.failed, 4))
+}
+function cellText(ix, L, lane, job) {
+  const bits = []
+  const head = lane === 'read' ? `${fmt(L.head?.total ?? L.total)} ${L.head?.unit || ''}`.trim() : fmt(L.done)
+  bits.push(h('b', { class: 'bd-n' }, head))
+  if (job) { const r = rateOfStage(ix, L.stages[0]?.id); const p = L.total ? Math.floor((L.done / L.total) * 100) : 0; bits.push(h('span', { class: 'bd-ru' }, `${p}%`, r ? ` · ${r >= 10 ? Math.round(r) : r.toFixed(1)}/s` : '')); return bits }
+  if (L.pending) bits.push(h('span', { class: 'bd-wt' }, lane === 'read' ? `+${fmt(L.pending)} changed` : `+${fmt(L.pending)} waiting`))
+  if (L.failed) bits.push(h('span', { class: 'bd-fl' }, `${fmt(L.failed)} ✕ failed`))
+  return bits
+}
+function cell(ix, lane, label, L) {
+  const k = keyOf(ix), job = runningOurs(ix), running = job && laneOfJob(job) === lane
+  const act = laneAction(ix, lane)
+  const base = { type: 'button', class: 'bd-cell' + (L && !L.off && !L.none && !L.pending && !L.failed && !(runningOurs(ix) && laneOfJob(runningOurs(ix)) === lane) ? ' bd-full' : '') + (sel === k && curs.lane === LANES.findIndex(l => l[0] === lane) ? ' bd-cur' : ''), 'data-cell': `${k}|${lane}`, 'data-l': label.slice(0, 1), 'data-fid': `cell-${k}-${lane}`, tabindex: sel === k && curs.lane === LANES.findIndex(l => l[0] === lane) ? '0' : '-1' }
+  if (!L || L.none) return h('button', { ...base, 'aria-label': `${label}: not part of this plugin`, onclick: () => pickCell(ix, lane) }, h('span', { class: 'bd-na' }, '–'))
+  if (L.off) return h('button', { ...base, 'aria-label': `${label}: summaries are off`, title: 'Summaries are off in the configuration of this index.', onclick: () => pickCell(ix, lane) }, h('span', { class: 'bd-off' }, 'off'))
+  if (!L.total && !L.head?.total) return h('button', { ...base, 'aria-label': `${label}: nothing indexed yet`, onclick: e => laneClick(ix, lane, e) }, h('span', { class: 'bd-na' }, ix.state === 'empty' ? 'empty' : '0'))
+  const verbs = act ? workLabel(ix, act.a, act.args) : null
+  const desc = [lane === 'read' ? `${fmt(L.head?.total)} ${L.head?.unit}` : `${fmt(L.done)} of ${fmt(L.total)} done`, L.pending ? `${fmt(L.pending)} waiting` : '', L.failed ? `${fmt(L.failed)} failed` : '', running ? 'running now' : ''].filter(Boolean).join(', ')
+  const tip = (L.stages.length > 1 ? L.stages.map(s => `${s.label}: ${fmt(s.done)} of ${fmt(s.total)}${s.pending ? `, ${fmt(s.pending)} waiting` : ''}${s.failed ? `, ${fmt(s.failed)} failed` : ''}`).join('\n') : desc) + (act ? `\n\n${verbs || act.a.label}: click to open, click again to run${act.a.direct ? '' : ' (needs input)'}` : '')
+  return h('button', { ...base, title: tip, 'aria-label': `${label}: ${desc}`, onclick: e => laneClick(ix, lane, e), onkeydown: e => { if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); runCell(ix, lane) } } },
+    barEl(L, running), h('span', { class: 'bd-nums' }, ...cellText(ix, L, lane, running)))
+}
+function spark(ix) {
+  const a = ix.activity || []
+  if (a.length < 2 || !a.some(x => x[1] > 0)) return ''
+  const max = Math.max(...a.map(x => x[1])), W = 56, H = 18, bw = W / a.length
+  const NS = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'bd-spark'); svg.setAttribute('role', 'img')
+  svg.setAttribute('aria-label', `Lines archived per day, last ${a.length} days: ${a.map(x => x[1]).join(', ')}`)
+  a.forEach((x, i) => { const r = document.createElementNS(NS, 'rect'); const hh = x[1] ? Math.max(1.5, (x[1] / max) * H) : 0.8; r.setAttribute('x', i * bw + 0.5); r.setAttribute('y', H - hh); r.setAttribute('width', Math.max(1, bw - 1.5)); r.setAttribute('height', hh); svg.append(r) })
+  const t = document.createElementNS(NS, 'title'); t.textContent = `Lines archived per day, last ${a.length} days`; svg.append(t)
+  return svg
+}
+function rowEl(ix) {
+  const k = keyOf(ix), kind = stateKind(ix), L = lanesOf(ix), last = lastOf(ix), job = runningOurs(ix)
+  const other = busyElsewhere(ix)
+  const plug = DATA.plugins.find(p => p.name === ix.plugin)
+    return h('div', { class: 'bd-row' + (kind === 'fail' ? ' bd-bad' : '') + (sel === k ? ' bd-sel' : '') + (jobSel && JOBS.find(j => j.id === jobSel && `${j.plugin}|${j.path || j.index}` === k) ? ' bd-jobhl' : ''), role: 'row', 'data-key': k, onpointerenter: () => hover(k), onpointerleave: () => hover('') },
+    h('div', { class: 'bd-id' },
+      h('button', { type: 'button', class: 'bd-name', 'data-fid': 'name-' + k, title: `${ix.id}${ix.path ? '\n' + ix.path : ''}\n${stateWord[kind]}`, 'aria-label': `${ix.id}, ${stateWord[kind]}: show its commands`, onclick: () => { SH.mode = 'list'; closeFormOnly(); selectIx(ix, true) } },
+        dotFor(kind, stateWord[kind]), h('span', { class: 'bd-nm' }, ix.id), spark(ix) ? h('span', { class: 'bd-sp' }, spark(ix)) : ''),
+      h('span', { class: 'bd-sub', title: ix.path || '' }, `${ix.plugin === 'session-index' ? 'archive' : ix.plugin.replace('-index', '')} · ${stateShort[kind]}`)),
+    ...LANES.map(([id, label]) => cell(ix, id, label, L[id])),
+    h('div', { class: 'bd-last' }, job ? h('span', { class: 'bd-ru' }, h('span', { 'data-elapsed': job.started }, clock(Date.now() - Date.parse(job.started)))) : other.length ? h('span', { class: 'bd-ru' }, 'running') : last.at ? [h('span', { class: 'bd-ago', title: last.at }, ago(last.at)), dotFor(last.ok === 'ok' ? 'ok' : last.ok === 'fail' ? 'fail' : 'stop', last.ok === 'ok' ? 'last run finished' : last.ok === 'fail' ? 'last run failed' : 'last run stopped')] : h('span', { class: 'bd-na' }, 'never')),
+    h('button', { type: 'button', class: 'bd-chev', 'data-fid': 'chev-' + k, 'aria-label': `Commands of ${ix.id}`, title: 'Commands', onclick: () => { SH.mode = 'list'; closeFormOnly(); selectIx(ix, true) } }, '›'))
+}
+function hover(k) { hlKey = k; applyHl() }
+function applyHl() {
+  for (const r of $$('.bd-row')) r.classList.toggle('bd-hot', !!hlKey && r.dataset.key === hlKey)
+  const tl = $('#bd-runs svg')
+  if (tl) { tl.classList.toggle('bd-focus', !!hlKey); for (const b of $$('.bd-bar-j', tl)) b.classList.toggle('bd-on', b.dataset.ix === hlKey) }
+}
+
+// ---- selecting, opening, running -------------------------------------------------------------------------------------
+function selectIx(ix, open) {
+  sel = keyOf(ix); store.set('ixs-sel', sel)
+  if (open) SH.open = true
+  renderSwitch(true); writeHash()
+}
+function pickCell(ix, lane) { curs.lane = LANES.findIndex(l => l[0] === lane); closeFormOnly(); SH.mode = 'list'; selectIx(ix, true) }
+function closeFormOnly() { PANEL = null }
+function laneClick(ix, lane, e) {
+  const act = laneAction(ix, lane), k = keyOf(ix)
+  curs.lane = LANES.findIndex(l => l[0] === lane)
+  if (!act) { pickCell(ix, lane); return }
+  if (e?.shiftKey && act.a.direct) { runCell(ix, lane); return }
+  if (PANEL?.k === k && PANEL.id === act.a.id && PANEL.pk === act.key && SH.mode === 'form' && act.a.direct && !runningOurs(ix)) { runCell(ix, lane); return }
+  openAction(ix, act.a, act.args, act.key)
+}
+async function runCell(ix, lane) {
+  const act = laneAction(ix, lane)
+  if (!act || !act.a.direct) return
+  if (runningOurs(ix)) { say(`A job is already running on ${ix.id}.`, true); return }
+  const guard = act.a.id === 'summarize' && lanesOf(ix).embed?.pending
+  if (guard) { say(`Embed the ${fmt(lanesOf(ix).embed.pending)} waiting ${unitOf(lanesOf(ix).embed)} first: summaries wait for embedding.`, true); return }
+  const job = await runAction(ix, act.a.id, { args: act.args })
+  if (job) { closeFormOnly(); SH.mode = 'list'; jobSel = job.id; renderSwitch(true); writeHash() }
+}
+function openAction(ix, a, args, pk) {
   const k = keyOf(ix)
-  if (PANEL?.k === k && PANEL.id === a.id) { closePanel(); return }
-  PANEL = { k, id: a.id, el: panelFor(ix, a) }
-  if (a.group !== 'primary') OPEN.add(`${k}|${a.group}`)
-  renderAll(true)
-  PANEL.el.scrollIntoView({ block: 'nearest' })
+  if (PANEL?.k === k && PANEL.id === a.id && PANEL.pk === (pk || a.id)) { SH.open = true; sel = k; renderSwitch(true); return }
+  sel = k; store.set('ixs-sel', k)
+  PANEL = { k, id: a.id, pk: pk || a.id, el: panelFor(ix, a, args || {}) }
+  SH.mode = 'form'; SH.open = true
+  renderSwitch(true); writeHash()
   PANEL.el.querySelector('input,select,button')?.focus({ preventScroll: true })
+}
+function closePanel() {
+  const p = PANEL; PANEL = null; SH.mode = 'list'
+  renderSwitch(true); writeHash()
+  if (p) $(`[data-fid="${CSS.escape(`cmd-${p.k}-${p.id}`)}"]`)?.focus({ preventScroll: true })
 }
 
 // The options, the exact command, what it does, and (when asked for) the dry run, confirmation and passphrase.
-function panelFor(ix, a) {
+function panelFor(ix, a, preset = {}) {
   const fid = n => `p-${keyOf(ix)}-${a.id}-${n}`
-  const values = {}
+  const values = { ...preset }
   let pre = null, seq = 0, dryJob = '', dryState = '', shown = null, wait = 0
   const danger = a.group === 'danger'
   const cmd = h('code', {}, '…')
-  const copyBtn = h('button', { class: 'ix-b ix-small', type: 'button', 'data-fid': fid('copy'), onclick: e => copy(pre?.command || '', e.target) }, 'Copy command')
+  const copyBtn = h('button', { class: 'ix-b ix-small', type: 'button', 'data-fid': fid('copy'), onclick: e => copy(pre?.command || '', e.target) }, 'Copy')
   const note = h('p', { class: 'ix-warn', hidden: true })
   const err = h('p', { class: 'red', role: 'alert', hidden: true })
   const confirm = h('input', { type: 'text', 'data-fid': fid('confirm'), autocomplete: 'off', spellcheck: 'false', oninput: () => gate() })
@@ -370,7 +761,8 @@ function panelFor(ix, a) {
     }
     return ''
   }
-  function gate() { const w = why(); runBtn.setAttribute('aria-disabled', w ? 'true' : 'false'); reason.textContent = w && w !== 'not ready' ? w : '' }
+  const runText = () => (danger ? `Run ${a.label.toLowerCase()}` : workLabel(ix, a, argsNow()) || `Run ${a.label.toLowerCase()}`)
+  function gate() { const w = why(); runBtn.setAttribute('aria-disabled', w ? 'true' : 'false'); runBtn.textContent = runText(); reason.textContent = w && w !== 'not ready' ? w : '' }
   async function preview() {
     const n = ++seq, sent = body()
     dryJob = ''; dryState = ''; dryText.hidden = true
@@ -394,14 +786,14 @@ function panelFor(ix, a) {
     if (!pre) return
     const job = await runAction(ix, a.id, { args: argsNow(), dry: true })
     if (!job) return
-    dryJob = job.id; dryState = 'running'; dryText.hidden = false; dryText.textContent = `Dry run running: ${job.argv}. Its output is in the log below.`
+    dryJob = job.id; dryState = 'running'; dryText.hidden = false; dryText.textContent = `Dry run running: ${job.argv}. Its output is in the log below the board.`
     gate()
   }
   const changed = () => { seq++; pre = null; gate(); clearTimeout(wait); wait = setTimeout(preview, 250) }
   const fields = a.args.map(g => {
-    if (g.type === 'bool') return h('label', { class: 'chk' }, h('input', { type: 'checkbox', 'data-fid': fid(g.name), onchange: e => { values[g.name] = e.target.checked; changed() } }), g.label)
-    if (g.type === 'enum') return h('label', {}, g.label, h('select', { 'data-fid': fid(g.name), onchange: e => { values[g.name] = e.target.value; changed() } }, ...g.values.map(x => h('option', { value: x }, x))))
-    return h('label', {}, g.label + (g.required ? ' (required)' : ''), h('input', { type: g.type === 'int' ? 'number' : 'text', min: g.min, max: g.max, inputmode: g.type === 'int' ? 'numeric' : null, 'data-fid': fid(g.name), autocomplete: 'off', spellcheck: 'false', oninput: e => { values[g.name] = e.target.value; changed() } }))
+    if (g.type === 'bool') return h('label', { class: 'chk' }, h('input', { type: 'checkbox', 'data-fid': fid(g.name), checked: values[g.name] ? true : null, onchange: e => { values[g.name] = e.target.checked; changed() } }), g.label)
+    if (g.type === 'enum') return h('label', {}, g.label, h('select', { 'data-fid': fid(g.name), onchange: e => { values[g.name] = e.target.value; changed() } }, ...g.values.map(x => h('option', { value: x, selected: values[g.name] === x ? true : null }, x))))
+    return h('label', {}, g.label + (g.required ? ' (required)' : ''), h('input', { type: g.type === 'int' ? 'number' : 'text', min: g.min, max: g.max, inputmode: g.type === 'int' ? 'numeric' : null, 'data-fid': fid(g.name), autocomplete: 'off', spellcheck: 'false', value: values[g.name] ?? null, oninput: e => { values[g.name] = e.target.value; changed() } }))
   })
   const submit = async e => {
     e.preventDefault()
@@ -411,122 +803,265 @@ function panelFor(ix, a) {
     const send = { args: argsNow(), ...(pre.confirm ? { confirm: confirm.value } : {}), ...(pre.secret && s1.value ? { secret: s1.value, ...(pre.secret.repeat ? { secret_repeat: s2.value } : {}) } : {}) }
     s1.value = ''; s2.value = ''
     const job = await runAction(ix, a.id, send)
-    if (job) closePanel()
+    if (job) { jobSel = job.id; closePanel() }
     else gate()
   }
   const el = h('form', { class: 'ix-panel fade' + (danger ? ' ix-hot' : ''), 'aria-label': `${a.label} on ${ix.id}`, novalidate: true, onsubmit: submit, onkeydown: e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePanel() } } },
-    h('div', {}, h('h3', {}, `${a.label} · ${ix.id}`), h('p', { class: 'mut' }, a.help)),
+    h('div', {}, h('h3', {}, a.label), h('p', { class: 'mut' }, a.help)),
     ...fields,
     h('div', {}, h('div', { class: 'sm mut' }, 'Exact command'), h('div', { class: 'ix-cmd' }, cmd, copyBtn)),
     note, err, confirmRow, s1Row, s2Row, sNote, dryText,
-    h('div', { class: 'ix-row' }, dryBtn, runBtn, h('button', { class: 'ix-b', type: 'button', 'data-fid': fid('cancel'), onclick: closePanel }, 'Cancel')),
+    h('div', { class: 'ix-row' }, runBtn, dryBtn, h('button', { class: 'ix-b', type: 'button', 'data-fid': fid('cancel'), onclick: closePanel }, 'Cancel')),
     reason)
   el.update = () => {
     const j = dryJob && JOBS.find(x => x.id === dryJob)
-    if (j && j.state !== dryState) { dryState = j.state; dryText.textContent = `Dry run ${j.state === 'ok' ? 'finished' : j.state}: ${j.argv}. ${j.state === 'ok' ? 'Read its output in the log below, then run.' : 'See the log below.'}` }
+    if (j && j.state !== dryState) { dryState = j.state; dryText.textContent = `Dry run ${j.state === 'ok' ? 'finished' : j.state}: ${j.argv}. ${j.state === 'ok' ? 'Read its output in the log, then run.' : 'See the log.'}` }
     gate()
   }
   gate(); preview()
   return el
 }
 
-function actionButton(ix, a, big) {
-  const k = keyOf(ix), busy = !!runningOurs(ix)
-  const open = PANEL?.k === k && PANEL.id === a.id
-  return h('button', { class: 'ix-b' + (big ? ' ix-big' : '') + (big && a.id === 'update' ? ' ix-go' : '') + (a.group === 'danger' ? ' ix-red' : ''), type: 'button', 'data-fid': `act-${k}-${a.id}`, 'aria-disabled': busy && !a.panel ? 'true' : null, 'aria-expanded': a.panel ? String(open) : null, title: a.help,
-    onclick: () => { if (a.panel) openPanel(ix, a); else if (!busy) runAction(ix, a.id, { args: {} }) } }, a.label + (a.panel ? '…' : ''))
+// ---- the sheet -------------------------------------------------------------------------------------------------------
+// the action a suggested command line stands for ("session-index summarize --retry-failed" -> summarize)
+function fixFor(ix, command) {
+  const c = catFor(ix)
+  if (!c?.available || !command) return null
+  const words = command.trim().split(/\s+/).slice(1).filter(w => !w.startsWith('-')).slice(0, 2)
+  const two = words.slice(0, 2).join('-'), one = words[0]
+  const a = c.actions.find(x => x.id === two) || c.actions.find(x => x.id === one)
+  if (!a) return null
+  const args = {}
+  if (/--retry-failed\b/.test(command) && a.args.some(g => g.name === 'retry_failed')) args.retry_failed = true
+  return { a, args }
 }
-
-function liveBox(ix) {
-  const k = keyOf(ix), js = jobsFor(ix), j = runningOurs(ix)
-  if (!js.length) return ''
-  const last = js[0]
-  let log = LOGS.get(k)
-  if (!log) { log = logView(`l-${k}-`); LOGS.set(k, log) }
-  // a new job takes the log over; otherwise it keeps showing the job the reader picked
-  const want = log.newest === last.id && js.some(x => x.id === log.state.id) ? log.state.id : last.id
-  log.newest = last.id
-  log.options(js, want); log.set(want)
-  const title = x => `${actionLabel(ix, x.action)}${x.dry ? ' (dry run)' : ''}`
-  return h('div', { class: 'ix-live' },
-    j ? h('div', { class: 'ix-run' }, h('b', {}, title(j)), h('span', { class: 'mono', 'data-elapsed': j.started }, clock(Date.now() - Date.parse(j.started))),
-      j.stoppable ? h('button', { class: 'ix-b ix-small ix-red', type: 'button', 'data-fid': 'stop-' + j.id, onclick: () => stopJob(j.id) }, 'Stop') : h('span', { class: 'sm mut' }, 'Cannot be stopped: interrupting it is unsafe.'))
-      : h('div', { class: 'ix-run' }, h('b', {}, title(last)), h('span', { class: last.state === 'ok' ? 'teal' : last.state === 'failed' ? 'red' : 'mut' }, last.state === 'ok' ? 'finished' : last.state), h('span', { class: 'sm mut' }, last.finished ? `${dur(Date.parse(last.finished) - Date.parse(last.started))} · ${rel(last.finished)}` : '')),
-    log.el)
-}
-
-function section(k, id, title, ...kids) {
-  const key = `${k}|${id}`
-  return h('details', { class: 'ix-sec' + (id === 'danger' ? ' ix-danger' : ''), open: OPEN.has(key) ? true : null, ontoggle: e => { if (e.target.open) OPEN.add(key); else OPEN.delete(key) } },
-    h('summary', { 'data-fid': `sec-${key}` }, title), h('div', {}, ...kids))
-}
-
-function card(ix) {
-  const k = keyOf(ix), c = catFor(ix), plug = DATA.plugins.find(p => p.name === ix.plugin)
-  const mark = ix.state || 'empty'
-  const acts = c?.available ? c.actions : []
-  const panel = PANEL?.k === k ? PANEL : null
-  const group = g => acts.filter(a => a.group === g)
-  const inGroup = g => panel && group(g).some(a => a.id === panel.id) ? panel.el : ''
+// summarize waits while chunks wait for embedding (the server refuses it too)
+const blocked = (ix, a) => (a.id === 'summarize' && lanesOf(ix).embed?.pending ? `Embed the ${fmt(lanesOf(ix).embed.pending)} waiting ${unitOf(lanesOf(ix).embed)} first: summaries wait for embedding.` : '')
+function attentionBlock(ix) {
   const att = ix.attention || []
-  const nameId = 'ix-name-' + k.replace(/[^A-Za-z0-9]+/g, '-')
-  const copyRow = text => h('div', { class: 'ix-cmd' }, h('code', {}, text), h('button', { class: 'ix-b ix-small', type: 'button', onclick: e => copy(text, e.target) }, 'Copy'))
-  return h('section', { class: 'ix-card ix-s-' + mark, 'data-key': k, 'aria-labelledby': nameId },
-    h('div', { class: 'ix-head' }, h('h2', { id: nameId }, ix.id), h('span', { class: 'ix-word ix-s-' + mark }, { ok: 'Healthy', warn: 'Needs a look', fail: 'Failing', empty: 'Empty' }[mark] || mark)),
-    h('div', { class: 'ix-sub' }, `${ix.plugin} ${plug?.version || ''}`, ix.path ? ` · ${ix.path}` : ''),
-    h('p', { class: 'ix-state' }, stateLine(ix)),
-    c && !c.available ? h('p', { class: 'mut' }, 'Not available: the plugin did not answer.') : h('div', { class: 'ix-row', role: 'group', 'aria-label': 'Main actions' }, ...group('primary').map(a => actionButton(ix, a, true))),
-    inGroup('primary'),
-    liveBox(ix),
-    att.length ? section(k, 'attention', `Needs attention (${att.length})`, h('ul', { class: 'ix-list' }, ...att.map(a => h('li', {}, h('b', { class: a.severity === 'high' ? 'red' : '' }, a.severity + ': '), a.text, a.command ? copyRow(a.command) : '')))) : '',
-    (ix.stages || []).length ? section(k, 'counts', 'What is in it', h('dl', { class: 'ix-counts' }, ...ix.stages.flatMap(s => [h('dt', {}, s.label), h('dd', {}, `${fmt(s.done)} of ${fmt(s.total)}`, s.pending ? `, ${fmt(s.pending)} waiting` : '', s.failed ? h('span', { class: 'red' }, `, ${fmt(s.failed)} failed`) : '')]))) : '',
-    ...GROUPS.map(([g, title]) => {
-      if (!group(g).length) return ''
-      const extra = g === 'danger' && c.terminal.length ? [h('h4', { style: 'margin-top:14px' }, 'Run in a terminal'), ...c.terminal.map(r => h('div', {}, copyRow(r.command), h('p', { class: 'sm mut' }, `No button: it ${r.why}.`)))] : []
-      return section(k, g, title, h('div', { class: 'ix-row' }, ...group(g).map(a => actionButton(ix, a))), inGroup(g), ...extra)
-    }))
+  if (!att.length) return ''
+  return h('section', { class: 'bs-sec' }, h('h4', { class: 'bs-h' }, `Needs attention · ${att.length}`),
+    h('ul', { class: 'bs-att' }, ...att.map(a => {
+      const f = fixFor(ix, a.command)
+      const label = f ? (f.a.group === 'danger' ? `${f.a.label}…` : workLabel(ix, f.a, f.args) || f.a.label + (f.a.panel ? '…' : '')) : ''
+      return h('li', { class: 'bs-a bs-' + a.severity },
+        h('span', { class: 'bs-sev' }, a.severity === 'high' ? '✕ ' : '', a.severity), h('span', { class: 'bs-t' }, a.text),
+        h('span', { class: 'bs-fix' }, f ? h('button', { type: 'button', class: 'ix-b ix-small' + (f.a.group === 'danger' ? ' ix-red' : ''), 'aria-disabled': blocked(ix, f.a) ? 'true' : null, title: blocked(ix, f.a) || f.a.help, onclick: () => { const b = blocked(ix, f.a); if (b) say(b, true); else if (f.a.direct && !f.a.panel) runAction(ix, f.a.id, { args: f.args }); else openAction(ix, f.a, f.args) } }, label) : '',
+          a.command ? h('button', { type: 'button', class: 'ix-b ix-small', onclick: e => copy(a.command, e.target), title: a.command }, 'Copy command') : ''))
+    })))
+}
+function commandList(ix) {
+  const c = catFor(ix)
+  if (!c) return h('p', { class: 'mut' }, 'Reading the commands…')
+  if (!c.available) return h('p', { class: 'mut' }, 'Not available: the plugin did not answer.')
+  const frag = h('div', { class: 'bs-cmds' })
+  for (const [g, title] of GROUPS) {
+    const list = c.actions.filter(a => a.group === g)
+    if (!list.length) continue
+    frag.append(h('div', { class: 'bs-grp' + (g === 'danger' ? ' bs-dg' : ''), 'data-g': g }, title),
+      ...list.map(a => {
+        const cmdline = a.cmd || `${ix.plugin} … (needs input)`
+        const hint = hintFor(ix, a)
+        return h('button', { type: 'button', class: 'bs-c' + (g === 'danger' ? ' bs-dg' : ''), 'data-fid': `cmd-${keyOf(ix)}-${a.id}`, 'data-t': `${a.label} ${a.help} ${a.cmd || ''}`.toLowerCase(), 'data-g': g, onclick: () => openAction(ix, a, {}, a.id) },
+          h('span', { class: 'bs-l' }, h('b', {}, a.label + (a.panel ? '…' : '')), hint ? h('span', { class: 'bs-hint' }, hint) : ''), h('span', { class: 'bs-e' }, a.help), h('code', { class: 'bs-m' }, cmdline))
+      }))
+  }
+  if (c.terminal.length) frag.append(h('div', { class: 'bs-grp bs-dg' }, 'Run in a terminal'), ...c.terminal.map(r => h('div', { class: 'bs-term' }, h('div', { class: 'ix-cmd' }, h('code', {}, r.command), h('button', { class: 'ix-b ix-small', type: 'button', onclick: e => copy(r.command, e.target) }, 'Copy')), h('p', { class: 'sm mut' }, `No button: it ${r.why}.`))))
+  return frag
+}
+function applyCmdFilter() {
+  const q = cmdFilter.trim().toLowerCase(), box = $('.bs-cmds')
+  if (!box) return
+  const seen = {}
+  for (const b of $$('.bs-c', box)) { const on = !q || b.dataset.t.includes(q); b.hidden = !on; if (on) seen[b.dataset.g] = true }
+  for (const g of $$('.bs-grp[data-g]', box)) g.hidden = !seen[g.dataset.g]
+  const none = $('.bs-none', box.parentElement)
+  if (none) none.hidden = !q || Object.keys(seen).length > 0
+}
+let sheetSig = ''
+function renderSheet() {
+  const root = $('#bd-sheet'), ix = sheetIx()
+  if (!root) return
+  root.classList.toggle('bs-open', SH.open)
+  $('#bd-back')?.toggleAttribute('hidden', !SH.open)
+  if (!ix) { sheetSig = 'none'; root.replaceChildren(h('p', { class: 'mut' }, 'No index to show.')); return }
+  const k = keyOf(ix)
+  const sig = JSON.stringify([k, SH.mode, PANEL?.id || '', PANEL?.pk || '', ix.state, ix.stages, ix.attention, ix.last_run, catFor(ix)?.available, !!runningOurs(ix), !!CAT])
+  if (sig === sheetSig) { PANEL?.el.update(); return }
+  const keep = $('.bs-body', root)?.scrollTop || 0, focus = document.activeElement?.closest?.('#bd-sheet') ? document.activeElement.dataset?.fid : ''
+  sheetSig = sig
+  const plug = DATA.plugins.find(p => p.name === ix.plugin)
+  const kind = stateKind(ix)
+  const head = h('header', { class: 'bs-head' },
+    h('div', { class: 'bs-top' }, h('h2', { class: 'bs-title' }, dotFor(kind, stateWord[kind]), ix.id), h('button', { type: 'button', class: 'bs-x', 'data-fid': 'sheet-close', 'aria-label': 'Close the commands', onclick: () => { SH.open = false; PANEL = null; SH.mode = 'list'; renderSwitch(true); writeHash() } }, '✕')),
+    h('div', { class: 'bs-meta' }, `${ix.plugin} ${plug?.version || ''}`, ix.path ? h('span', { class: 'bs-path', title: ix.path }, pathShort(ix.path, 46)) : ''),
+    h('p', { class: 'bs-state' }, h('b', {}, stateWord[kind] + '. '), stateLine(ix)),
+    runningOurs(ix) ? runBlock(runningOurs(ix), ix) : '')
+  let bodyKids
+  if (SH.mode === 'form' && PANEL?.k === k) {
+    const a = catFor(ix)?.actions.find(x => x.id === PANEL.id)
+    bodyKids = [h('button', { type: 'button', class: 'bs-back', 'data-fid': 'sheet-back', onclick: closePanel }, '‹ Commands'), PANEL.el]
+  } else {
+    bodyKids = [attentionBlock(ix), h('section', { class: 'bs-sec' }, h('div', { class: 'bs-hrow' }, h('h4', { class: 'bs-h' }, 'Commands'),
+      h('input', { type: 'search', class: 'bs-f', 'data-fid': 'cmd-filter', placeholder: 'Filter  /', 'aria-label': 'Filter the commands', value: cmdFilter, autocomplete: 'off', spellcheck: 'false', oninput: e => { cmdFilter = e.target.value; applyCmdFilter() }, onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); if (cmdFilter) { cmdFilter = ''; e.target.value = ''; applyCmdFilter() } else e.target.blur() } } })),
+      commandList(ix), h('p', { class: 'mut bs-none', hidden: true }, 'No command matches.'))]
+  }
+  root.replaceChildren(head, h('div', { class: 'bs-body' }, ...bodyKids))
+  $('.bs-body', root).scrollTop = keep
+  applyCmdFilter()
+  if (focus) $(`[data-fid="${CSS.escape(focus)}"]`, root)?.focus({ preventScroll: true })
+  PANEL?.el.update()
+}
+// what is running on the index, with the way to stop it (absent where stopping is unsafe)
+function runBlock(j, ix) {
+  return h('div', { class: 'bs-run' }, h('span', { class: 'bd-ru' }, `${actionLabel(ix, j.action)} `, h('span', { 'data-elapsed': j.started, class: 'mono' }, clock(Date.now() - Date.parse(j.started)))),
+    j.stoppable ? h('button', { class: 'ix-b ix-small ix-red', type: 'button', 'data-fid': 'sheet-stop-' + j.id, title: 'Stops this job. Nothing is lost: what it finished stays, and it can run again.', onclick: () => stopJob(j.id) }, 'Stop job · nothing is lost') : h('span', { class: 'sm mut' }, 'Cannot be stopped: interrupting it is unsafe.'))
+}
+// One plain sentence about the index: what is happening, else what is wrong, else that all is well.
+function stateLine(ix) {
+  const j = runningOurs(ix)
+  if (j) return `${actionLabel(ix, j.action)} is running.`
+  const ext = busyElsewhere(ix)
+  if (ext.length) return `A run started elsewhere is going (${ext.map(e => e.job || 'run').join(', ')}).`
+  const L = lanesOf(ix)
+  if (ix.state === 'empty') return 'Nothing is indexed yet.'
+  const bits = []
+  if (L.read?.changed) bits.push(`${noun(L.read.changed, 'files')} changed since the last run`)
+  if (L.embed?.pending) bits.push(`${noun(L.embed.pending, unitOf(L.embed))} wait for embedding`)
+  if (L.sum?.pending) bits.push(`${fmt(L.sum.pending)} wait for a summary`)
+  if (failedItems(ix)) bits.push(`${fmt(failedItems(ix))} failed`)
+  if (bits.length) return bits.join('; ') + '.'
+  const when = ix.last_run?.finished || ix.last_index
+  return when ? `Nothing waits. Last run ${rel(when)}.` : 'No problem reported.'
+}
+const actionLabel = (ix, id) => catFor(ix)?.actions.find(x => x.id === id)?.label || id
+
+// ---- runs: timeline and log ------------------------------------------------------------------------------------------
+const JCOL = { ok: 'var(--teal)', failed: 'var(--red)', stopped: 'var(--mut)', running: 'var(--teal)' }
+const BLOG = logView('bl-')
+let tipEl = null
+function tip(e, j) {
+  if (!tipEl) { tipEl = h('div', { class: 'bd-tip', role: 'tooltip' }); document.body.append(tipEl) }
+  if (!j) { tipEl.hidden = true; return }
+  const took = (j.finished ? Date.parse(j.finished) : Date.now()) - Date.parse(j.started)
+  tipEl.replaceChildren(h('b', {}, `${j.id} · ${j.action}${j.dry ? ' (dry run)' : ''}`), h('div', {}, `${j.index} · ${j.state}`), h('div', {}, `${dur(took)} · ${j.exit == null ? 'exit –' : j.signal ? j.signal : 'exit ' + j.exit}`), h('div', { class: 'mut' }, hms(j.started)))
+  tipEl.hidden = false
+  const r = e.target.getBoundingClientRect()
+  tipEl.style.left = Math.min(innerWidth - tipEl.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tipEl.offsetWidth / 2)) + 'px'
+  tipEl.style.top = Math.max(8, r.top - tipEl.offsetHeight - 8) + 'px'
+}
+function pickJob(id) { jobSel = id; const j = JOBS.find(x => x.id === id); if (j) { const ix = IXS().find(i => keyOf(i) === `${j.plugin}|${j.path || j.index}`); if (ix) { sel = keyOf(ix); curs.lane = LANES.findIndex(l => l[0] === laneOfJob(j)) } } renderSwitch(true) }
+let runsSig = ''
+function renderRuns(force) {
+  const host = $('#bd-runs'), logHost = $('#bd-log')
+  if (!host) return
+  const running = JOBS.filter(j => j.state === 'running')
+  const sig = JSON.stringify([JOBS.map(j => [j.id, j.state, j.finished]), jobSel, innerWidth, sel, running.length ? Math.floor(Date.now() / 2000) : Math.floor(Date.now() / 30000)])
+  if (!force && sig === runsSig) return
+  runsSig = sig
+  tip(null, null)
+  if (!JOBS.length) { host.replaceChildren(h('p', { class: 'bd-quiet' }, 'Nothing has run in this session.')); logHost.replaceChildren(); logHost.hidden = true; return }
+  if (!jobSel || !JOBS.some(j => j.id === jobSel)) jobSel = (running[running.length - 1] || JOBS[JOBS.length - 1]).id
+  const now = Date.now(), lanes = [...new Set(JOBS.map(j => `${j.plugin}|${j.path || j.index}`))]
+  const laneName = l => { const j = JOBS.find(x => `${x.plugin}|${x.path || x.index}` === l); return lanes.filter(m => m.endsWith('|') ? false : JOBS.find(x => `${x.plugin}|${x.path || x.index}` === m).index === j.index).length > 1 ? `${j.index} · ${j.plugin.replace('-index', '')}` : j.index }
+  const kids = []
+  if (innerWidth <= 640) {
+    kids.push(h('ul', { class: 'bd-rl' }, ...JOBS.slice().reverse().slice(0, 8).map(j => h('li', {}, h('button', { type: 'button', class: 'bd-rb' + (j.id === jobSel ? ' bd-on' : ''), 'data-fid': 'run-' + j.id, onclick: () => pickJob(j.id) }, h('span', { class: 'bd-jd', style: `background:${JCOL[j.state] || 'var(--mut)'}` }, ''), h('b', {}, `${j.action}${j.dry ? ' (dry)' : ''}`), h('span', {}, ` ${j.index}`), h('span', { class: 'mut' }, ` · ${j.state === 'failed' ? '✕ failed' : j.state} · ${dur((j.finished ? Date.parse(j.finished) : now) - Date.parse(j.started))}`))))))
+  } else {
+    const W = Math.max(320, Math.min(1320, host.clientWidth || 800)), ml = W < 700 ? 96 : 150, mr = 14, lh = 28, H = lanes.length * lh + 28
+    const t0 = Math.min(...JOBS.map(j => Date.parse(j.started)))
+    const hi = Math.max(now, ...JOBS.map(j => (j.finished ? Date.parse(j.finished) : now)))
+    const span = Math.max(15 * 60e3, hi - t0 + 30e3)
+    const dom0 = hi - Math.max(span, 15 * 60e3) + 20e3
+    const x = d3.scaleTime().domain([new Date(Math.min(t0 - 20e3, dom0)), new Date(hi + 20e3)]).range([ml, W - mr])
+    const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('class', 'bd-svg').attr('role', 'group').attr('aria-label', 'Jobs of this server session on one time axis, one lane per index')
+    const defs = svg.append('defs'), pat = defs.append('pattern').attr('id', 'bd-stripe').attr('width', 6).attr('height', 6).attr('patternUnits', 'userSpaceOnUse').attr('patternTransform', 'rotate(45)')
+    pat.append('rect').attr('width', 6).attr('height', 6).attr('fill', 'var(--teal2)'); pat.append('rect').attr('width', 3).attr('height', 6).attr('fill', 'var(--teal)')
+    lanes.forEach((l, i) => {
+      svg.append('line').attr('x1', ml).attr('x2', W - mr).attr('y1', i * lh + lh - 1).attr('y2', i * lh + lh - 1).attr('stroke', 'var(--rule)')
+      const n = laneName(l)
+      svg.append('text').attr('x', 0).attr('y', i * lh + 18).attr('class', 'bd-lt').text(n.length > ml / 8 ? n.slice(0, Math.floor(ml / 8) - 1) + '…' : n).append('title').text(l.split('|')[1])
+    })
+    svg.append('g').attr('transform', `translate(0,${lanes.length * lh + 2})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((W - ml - mr) / 120))).tickFormat(d3.timeFormat('%H:%M')).tickSizeOuter(0)).call(g => { g.select('.domain').attr('stroke', 'var(--rule2)'); g.selectAll('line').attr('stroke', 'var(--rule2)'); g.selectAll('text').attr('class', 'bd-ax') })
+    JOBS.forEach(j => {
+      const k = `${j.plugin}|${j.path || j.index}`, i = lanes.indexOf(k), a = x(Date.parse(j.started)), b = x(j.finished ? Date.parse(j.finished) : now), w = Math.max(5, b - a)
+      const g = svg.append('rect').attr('class', 'bd-bar-j' + (j.id === jobSel ? ' bd-pick' : '')).attr('data-ix', k).attr('data-fid', 'bar-' + j.id).attr('x', a).attr('y', i * lh + 5).attr('width', w).attr('height', 15).attr('rx', 2)
+        .attr('fill', j.state === 'running' ? 'url(#bd-stripe)' : JCOL[j.state] || 'var(--mut)').attr('tabindex', 0).attr('role', 'button').attr('aria-label', `${j.id} ${j.action} on ${j.index}, ${j.state}${j.id === jobSel ? ', open' : ''}`)
+        .on('click', () => pickJob(j.id)).on('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickJob(j.id) } })
+        .on('pointerenter', e => tip(e, j)).on('pointerleave', () => tip(null, null)).on('focus', e => tip(e, j)).on('blur', () => tip(null, null))
+      if (j.state === 'failed') svg.append('text').attr('x', a + w + 3).attr('y', i * lh + 17).attr('class', 'bd-xm').text('✕')
+    })
+    svg.append('line').attr('class', 'bd-now').attr('x1', x(now)).attr('x2', x(now)).attr('y1', 0).attr('y2', lanes.length * lh + 2)
+    kids.push(svg.node())
+  }
+  host.replaceChildren(h('div', { class: 'bd-hd' }, h('span', { class: 'bd-cap' }, 'Runs'), h('span', { class: 'bd-leg' }, ...[['ok', 'ok', 'var(--teal)'], ['failed ✕', 'failed', 'var(--red)'], ['stopped', 'stopped', 'var(--mut)']].map(([t, , c]) => h('span', {}, h('i', { style: `background:${c}` }), t)), h('span', {}, h('i', { class: 'bd-stripe-i' }), 'running'))), ...kids)
+  // the log of the picked job
+  const j = JOBS.find(x => x.id === jobSel)
+  logHost.hidden = !j
+  if (!j) return
+  const ixj = IXS().find(i => keyOf(i) === `${j.plugin}|${j.path || j.index}`)
+  BLOG.options([], j.id); BLOG.set(j.id)
+  const head = h('div', { class: 'bd-lh' }, h('b', { class: 'mono' }, j.id), h('span', {}, `${ixj ? actionLabel(ixj, j.action) : j.action}${j.dry ? ' (dry run)' : ''}`), h('span', {}, j.index), h('span', { class: j.state === 'ok' ? 'teal' : j.state === 'failed' ? 'red' : j.state === 'running' ? 'teal' : 'mut' }, j.state === 'failed' ? '✕ failed' : j.state),
+    h('span', { class: 'mono' }, j.state === 'running' ? h('span', { 'data-elapsed': j.started }, clock(now - Date.parse(j.started))) : dur(Date.parse(j.finished) - Date.parse(j.started))),
+    j.state === 'running' ? (j.stoppable ? h('button', { class: 'ix-b ix-small ix-red bd-stop', type: 'button', 'data-fid': 'stop-' + j.id, title: 'Stops this job. Nothing is lost: what it finished stays, and it can run again.', onclick: () => stopJob(j.id) }, 'Stop job', h('span', { class: 'bd-stopnote' }, ' · nothing is lost')) : h('span', { class: 'sm mut' }, 'Cannot be stopped: interrupting it is unsafe.')) : '')
+  logHost.replaceChildren(head, h('div', { class: 'mono sm mut bd-argv' }, j.argv), BLOG.el)
+  BLOG.follow()
 }
 
-function allBar() {
-  const going = ALL?.state === 'running'
-  const word = { waiting: 'waiting', running: 'running', ok: 'done', failed: 'failed', skipped: 'skipped', stopped: 'stopped' }
-  return h('div', { class: 'ix-all' },
-    h('button', { class: 'ix-b ix-go ix-big', type: 'button', style: 'flex:0 1 220px', 'data-fid': 'run-all', 'aria-disabled': going ? 'true' : null, onclick: () => { if (!going) runAll() } }, 'Run all'),
-    going ? h('button', { class: 'ix-b ix-red', type: 'button', 'data-fid': 'run-all-stop', onclick: stopAll }, 'Stop run all') : '',
-    h('p', {}, going ? 'Updating every index, one after the other.' : ALL ? `Last run of every index: ${{ ok: 'all finished', failed: 'some did not finish', stopped: 'stopped' }[ALL.state]}, ${rel(ALL.finished)}.` : 'Updates every index, one after the other. Nothing is deleted or rebuilt.'),
-    ALL ? h('ol', { class: 'ix-steps', 'aria-label': 'Run all progress' }, ...ALL.steps.map(s => h('li', {}, `${s.plugin.replace('-index', '')} · ${s.index}: `, h('b', { class: s.state === 'failed' ? 'red' : s.state === 'ok' ? 'teal' : '' }, word[s.state] || s.state), s.note ? h('span', { class: 'mut sm' }, ` (${s.note})`) : ''))) : '')
-}
-
-let barSig = ''
-function renderSwitch() {
+// ---- verdict, queue, filter, board -----------------------------------------------------------------------------------
+let boardSig = ''
+function renderSwitch(force) {
   const root = $('#p-switch')
   if (!DATA) { if (!root.firstChild) root.append(h('p', { class: 'mut' }, 'Reading the indexes…')); return }
-  if (!root.querySelector('.ix-cards')) { root.replaceChildren(h('div', { 'data-slot': 'all' }), h('div', { class: 'ix-cards' }), h('div', { 'data-slot': 'rest' })); barSig = ''; CARDS.clear() }
+  if (!$('#bd-main', root)) {
+    root.replaceChildren(h('div', { class: 'bd' },
+      h('div', { class: 'bd-main', id: 'bd-main' }, h('div', { id: 'bd-top' }), h('div', { id: 'bd-queue' }), h('div', { id: 'bd-bar' }), h('div', { id: 'bd-board', role: 'table', 'aria-label': 'Indexes and their pipeline stages' }), h('div', { id: 'bd-runs' }), h('div', { id: 'bd-log', class: 'bd-log', hidden: true })),
+      h('aside', { class: 'bd-sheet', id: 'bd-sheet', 'aria-label': 'Commands of the selected index' }),
+      h('div', { class: 'bd-scrim', id: 'bd-back', hidden: true, onclick: () => { SH.open = false; renderSwitch(true); writeHash() } })))
+    boardSig = ''; sheetSig = ''; runsSig = ''
+  }
   const focusEl = document.activeElement, focus = focusEl?.dataset?.fid
-  const bs = JSON.stringify([ALL, Math.floor(Date.now() / 60000)])
-  if (bs !== barSig) { barSig = bs; $('[data-slot=all]', root).replaceChildren(allBar()) }
-  const grid = $('.ix-cards', root)
-  const list = ['session-index', 'code-index', 'specs-index'].flatMap(pn => IXS().filter(i => i.plugin === pn))
-  const seen = new Set()
-  list.forEach((ix, at) => {
-    const k = keyOf(ix)
-    seen.add(k)
-    // a card is rebuilt only when something on it changed, so what is typed in an open panel stays
-    const sig = JSON.stringify([ix.state, ix.stages, ix.last_run, ix.last_index, ix.attention, jobsFor(ix).map(j => [j.id, j.state]), busyElsewhere(ix), catFor(ix)?.available, PANEL?.k === k ? PANEL.id : '', Math.floor(Date.now() / 60000)])
-    let c = CARDS.get(k)
-    if (!c || c.sig !== sig) {
-      const el = card(ix)
-      if (c) c.el.replaceWith(el)
-      c = { el, sig }; CARDS.set(k, c)
-      LOGS.get(k)?.follow()
-    }
-    if (grid.children[at] !== c.el) grid.insertBefore(c.el, grid.children[at] || null)
-  })
-  for (const [k, c] of CARDS) if (!seen.has(k)) { c.el.remove(); CARDS.delete(k); LOGS.delete(k) }
-  PANEL?.el.update()
-  const rest = DATA.plugins.filter(p => p.state !== 'ok').map(p => h('p', { class: 'mut' }, `${p.name}: ${p.message || p.state}`))
-  $('[data-slot=rest]', root).replaceChildren(...rest, ...(list.length ? [] : [h('p', { class: 'mut' }, 'No index reported.')]))
+  const ixs = IXS()
+  if (!ixs.some(i => keyOf(i) === sel)) sel = ''
+  const minute = Math.floor(Date.now() / 30000)
+  const sig = JSON.stringify([ixs.map(ix => [keyOf(ix), ix.state, ix.stages, ix.counts?.files_modified, ix.last_run, ix.last_index, ix.attention, ix.rates, ix.activity?.length, (ix.checks || []).map(c => c.detail)]), JOBS.map(j => [j.id, j.state]), ALL, sel, curs.lane, rowFilter, nameFilter, PANEL?.id || '', !!CAT, jobSel, SH.mode, minute, Object.keys(MEAS).length ? Math.floor(Date.now() / 4000) : 0])
+  if (force || sig !== boardSig) {
+    boardSig = sig
+    const q = queue(), v = verdict(ixs, q), going = ALL?.state === 'running'
+    const names = ixs.length ? ixs.map(i => i.id) : []
+    $('#bd-top').replaceChildren(h('div', { class: 'bd-verdict' }, h('p', { class: 'bd-v bd-' + v.tone, role: 'status' }, v.text),
+      h('div', { class: 'bd-all' }, ixs.length ? h('button', { class: 'ix-b ix-go', type: 'button', 'data-fid': 'run-all', 'aria-disabled': going ? 'true' : null, title: `Updates ${names.slice(0, 8).join(', ')}${names.length > 8 ? ` and ${names.length - 8} more` : ''}, one after the other. Nothing is deleted or rebuilt.`, onclick: () => { if (!going) runAll() } }, going ? 'Running all…' : `Run all ${ixs.length}`) : '',
+        going ? h('button', { class: 'ix-b ix-red', type: 'button', 'data-fid': 'run-all-stop', title: 'Stops after the current step. Nothing is lost.', onclick: stopAll }, 'Stop run all') : '')),
+    ALL ? h('p', { class: 'bd-steps sm', 'aria-label': 'Run all progress' }, h('span', { class: 'mut' }, going ? 'Run all: ' : `Run all ${{ ok: 'finished', failed: 'did not finish', stopped: 'stopped' }[ALL.state] || ALL.state}, ${rel(ALL.finished)}: `), ...ALL.steps.flatMap(s => [h('span', { class: 'bd-step bd-s-' + s.state }, `${s.index} `, h('b', {}, { waiting: 'waiting', running: 'running', ok: 'done', failed: '✕ failed', skipped: 'skipped', stopped: 'stopped' }[s.state] || s.state), s.note ? ` (${s.note})` : ''), ' '])) : '')
+    $('#bd-queue').replaceChildren(!ixs.length ? h('div', { class: 'bd-nil' }, h('p', {}, 'The dashboard found no session archive, code index or specs index to run.'), h('p', {}, 'Index a project with the code-index or specs-index plugin, or start the dashboard on a folder that has some:'), h('code', {}, 'index-status serve --scan ~/dev'), h('p', { class: 'mut' }, 'Commands, progress and the log of every run appear here as soon as an index exists.')) : q.length ? h('div', { class: 'bd-q', role: 'group', 'aria-label': 'What to do next' }, h('span', { class: 'bd-cap' }, 'Next'), ...q.map((it, i) => h('button', { type: 'button', class: 'bd-nx' + (i === 0 ? ' bd-first' : ''), 'data-fid': `next-${i}`, title: `${it.a.help}\n${it.a.cmd || ''}`, onclick: () => nextRun(it) }, h('b', {}, it.text), h('span', {}, `${it.ix.id}${it.eta ? ' · ' + it.eta : ''}`)))) : '')
+    $('#bd-bar').replaceChildren(h('div', { class: 'bd-filter', role: 'group', 'aria-label': 'Filter the rows' }, ...FILTERS.map(([id, label]) => h('button', { type: 'button', class: 'bd-chip', 'data-fid': 'f-' + id, 'aria-pressed': String(rowFilter === id), onclick: () => { rowFilter = id; renderSwitch(true); writeHash() } }, label, h('span', { class: 'bd-ct' }, ' ' + countFilter(id)))),
+      h('input', { type: 'search', class: 'bd-find', 'data-fid': 'find', 'aria-label': 'Filter indexes by name', placeholder: 'Find an index', value: nameFilter, autocomplete: 'off', spellcheck: 'false', oninput: e => { nameFilter = e.target.value; renderSwitch(true) } }),
+      h('button', { type: 'button', class: 'bd-keys', 'data-fid': 'keys', 'aria-expanded': String(keysOpen), onclick: () => toggleKeys() }, 'Keys ', h('kbd', {}, '?'))))
+    const board = $('#bd-board'), rows = ordered()
+    $('.bd', root).classList.toggle('bd-none', !ixs.length)
+    $('#bd-bar').hidden = !ixs.length; board.hidden = !ixs.length
+    const out = [h('div', { class: 'bd-head', role: 'row' }, h('span', { role: 'columnheader' }, 'Index'), ...LANES.map(([, l]) => h('span', { role: 'columnheader' }, l)), h('span', { role: 'columnheader', class: 'bd-hl' }, 'Last'), h('span', { class: 'bd-hc' }))]
+    let lastPlugin = ''
+    const multi = pn => ixs.filter(i => i.plugin === pn).length > 1
+    for (const ix of rows) { if (ix.plugin !== lastPlugin) { lastPlugin = ix.plugin; if (multi(ix.plugin)) out.push(h('div', { class: 'bd-grp', role: 'presentation' }, `${KIND[ix.plugin]} · ${ixs.filter(i => i.plugin === ix.plugin).length}`)) } out.push(rowEl(ix)) }
+    if (!rows.length) out.push(h('p', { class: 'bd-quiet' }, 'No index matches this filter.'))
+    board.replaceChildren(...out)
+    // exactly one lane cell is in the tab order
+    if (!$('.bd-cell[tabindex="0"]', board)) $('.bd-cell', board)?.setAttribute('tabindex', '0')
+    applyHl()
+  }
+  renderSheet()
+  renderRuns(force)
+  const rest = DATA.plugins.filter(p => p.state !== 'ok' && p.state !== 'idle')
+  let note = $('#bd-note'); if (!note) { note = h('div', { id: 'bd-note' }); $('#bd-main').append(note) }
+  note.replaceChildren(...rest.map(p => h('p', { class: 'mut bd-pn' }, `${p.name}: ${p.message || p.state}`)))
   if (focus && (!focusEl.isConnected || document.activeElement !== focusEl)) { const el = focusEl.isConnected ? focusEl : $(`[data-fid="${CSS.escape(focus)}"]`, root); el?.focus({ preventScroll: true }) }
+}
+async function nextRun(it) {
+  const { ix, a, args } = it
+  if (!a.direct || (a.group === 'danger')) { openAction(ix, a, args); return }
+  const job = await runAction(ix, a.id, { args })
+  if (job) { jobSel = job.id; SH.mode = 'list'; renderSwitch(true) }
 }
 
 async function runAction(ix, action, request) {
@@ -552,6 +1087,48 @@ async function stopAll() {
   const r = await api('/api/run-all/stop', 'POST', {})
   say(r.ok ? 'Stopping after the current step.' : r.body.error || `HTTP ${r.status}`, !r.ok)
   await loadJobs(); renderAll(true)
+}
+
+// ---- keyboard on the board -------------------------------------------------------------------------------------------
+let keysOpen = false
+const KEYS = [['j k  ↑ ↓', 'move between indexes'], ['h l  ← →', 'move between Read, Embed, Summarize'], ['Enter', 'open the commands of that stage'], ['Shift Enter', 'run it now (when it needs no input)'], ['u', 'update this index'], ['.', 'show the command list'], ['/', 'filter the commands'], ['f', 'cycle the row filter'], ['Esc', 'back: form, then list, then selection'], ['g c · g o · g s', 'go to Control · Observe · Search'], ['⌘K', 'command bar']]
+function toggleKeys() {
+  keysOpen = !keysOpen
+  $('#bd-keys')?.remove()
+  const b = $('[data-fid=keys]'); b?.setAttribute('aria-expanded', String(keysOpen))
+  if (keysOpen) { const pop = h('div', { id: 'bd-keys', class: 'bd-pop', role: 'dialog', 'aria-label': 'Keyboard shortcuts' }, h('dl', {}, ...KEYS.flatMap(([k, t]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, t)]))); $('#bd-bar').append(pop) }
+}
+function focusCell() { const ix = IXS().find(i => keyOf(i) === sel); if (!ix) return; const el = $(`[data-cell="${CSS.escape(keyOf(ix))}|${LANES[curs.lane][0]}"]`); for (const c of $$('.bd-cell[tabindex="0"]')) c.tabIndex = -1; if (el) { el.tabIndex = 0; el.focus({ preventScroll: false }) } }
+function boardKey(e) {
+  const rows = ordered()
+  if (!rows.length) {   // a filter that matches nothing must still be left by the keyboard
+    if (e.key === 'f') { rowFilter = FILTERS[(FILTERS.findIndex(f => f[0] === rowFilter) + 1) % FILTERS.length][0]; renderSwitch(true); writeHash(); return true }
+    if (e.key === 'Escape' && rowFilter !== 'all') { rowFilter = 'all'; renderSwitch(true); writeHash(); return true }
+    return false
+  }
+  const at = Math.max(0, rows.findIndex(i => keyOf(i) === sel))
+  const move = d => { const n = rows[Math.min(rows.length - 1, Math.max(0, at + d))]; sel = keyOf(n); store.set('ixs-sel', sel); if (PANEL && PANEL.k !== sel) PANEL = null, SH.mode = 'list'; renderSwitch(true); writeHash(); focusCell() }
+  const lane = d => { curs.lane = Math.min(2, Math.max(0, curs.lane + d)); if (!IXS().some(i => keyOf(i) === sel)) sel = keyOf(rows[0]); renderSwitch(true); focusCell() }
+  const ix = rows[at]
+  const k = e.key
+  if (k === 'j' || k === 'ArrowDown') { if (k === 'ArrowDown' && !e.target.closest?.('#bd-board')) return false; move(1); return true }
+  if (k === 'k' || k === 'ArrowUp') { if (k === 'ArrowUp' && !e.target.closest?.('#bd-board')) return false; move(-1); return true }
+  if (k === 'h' || k === 'ArrowLeft') { if (k === 'ArrowLeft' && !e.target.closest?.('#bd-board')) return false; lane(-1); return true }
+  if (k === 'l' || k === 'ArrowRight') { if (k === 'ArrowRight' && !e.target.closest?.('#bd-board')) return false; lane(1); return true }
+  if (k === 'Enter' && e.shiftKey) { if (!e.target.closest?.('.bd-cell')) { runCell(ix, LANES[curs.lane][0]); return true } return false }
+  if (k === 'Enter') { if (e.target.closest?.('button,a,summary,select,input,[role=button]')) return false; laneClick(ix, LANES[curs.lane][0], e); return true }
+  if (k === 'u') { const c = catFor(ix), a = c?.actions.find(x => x.id === 'update'); if (a) { sel = keyOf(ix); runAction(ix, 'update', { args: {} }).then(j => { if (j) { jobSel = j.id; renderSwitch(true) } }) } return true }
+  if (k === '.') { closeFormOnly(); SH.mode = 'list'; SH.open = true; sel = keyOf(ix); renderSwitch(true); writeHash(); return true }
+  if (k === '/') { SH.open = true; if (SH.mode === 'form') { closeFormOnly(); SH.mode = 'list' } sel = keyOf(ix); renderSwitch(true); $('[data-fid=cmd-filter]')?.focus(); return true }
+  if (k === 'f') { rowFilter = FILTERS[(FILTERS.findIndex(f => f[0] === rowFilter) + 1) % FILTERS.length][0]; renderSwitch(true); writeHash(); say(`Showing: ${FILTERS.find(f => f[0] === rowFilter)[1].toLowerCase()}.`); return true }
+  if (k === '?') { toggleKeys(); return true }
+  if (k === 'Escape') {
+    if (keysOpen) { toggleKeys(); return true }
+    if (PANEL) { closePanel(); return true }
+    if (SH.open) { SH.open = false; renderSwitch(true); return true }
+    if (sel) { sel = ''; store.set('ixs-sel', ''); renderSwitch(true); writeHash(); return true }
+  }
+  return false
 }
 
 // ---- config ---------------------------------------------------------------------------------------------------------
@@ -703,7 +1280,7 @@ async function tick(now) {
       await loadJobs()
       if (!DATA || now === true && !loadedOnce || Date.now() - lastDataAt > wait || (dataAgain && Date.now() > dataAgain)) { if (dataAgain && Date.now() > dataAgain) dataAgain = 0; await loadData(); loadedOnce = true; if (msg.err && Date.now() - msg.at > 8000) say('') }
       renderAll(false)
-      if (sub === 'switch') { for (const l of LOGS.values()) l.pull() } else if (sub === 'jobs') LOGV2.pull()
+      if (sub === 'switch') BLOG.pull(); else if (sub === 'jobs') LOGV2.pull()
     }
   } finally { ticking = false; timer = setTimeout(tick, area === 'control' && anyRunning() ? 1000 : area === 'control' ? Math.min(LIVE.interval * 1000, 5000) : LIVE.interval * 1000) }
 }
@@ -727,8 +1304,8 @@ async function openPalette() {
   for (const [id, l] of SUBS) go(`Control · ${l}`, 'go', () => setSub(id))
   for (const c of CAT?.indexes || []) { const ix = IXS().find(i => keyOf(i) === c.key); if (!ix) continue; for (const a of c.actions) go(`${a.panel ? 'Open' : 'Run'} ${a.label.toLowerCase()} · ${c.index}`, c.plugin, async () => {
     setArea('control', 'switch'); sel = c.key; store.set('ixs-sel', c.key)
-    if (!a.panel) await runAction(ix, a.id, { args: {} })
-    else if (!(PANEL?.k === c.key && PANEL.id === a.id)) openPanel(ix, a)
+    if (!a.panel) { const j = await runAction(ix, a.id, { args: {} }); if (j) { jobSel = j.id; renderSwitch(true) } }
+    else openAction(ix, a, {}, a.id)
   }) }
   go('Run all: update every index', 'run', () => { setArea('control', 'switch'); runAll() })
   for (const f of SHELL.palette) { try { for (const it of f() || []) items.push(it) } catch (e) { /* a view must not break the bar */ } }
@@ -797,13 +1374,14 @@ addEventListener('keydown', e => {
     if (t) { e.preventDefault(); e.stopImmediatePropagation(); setArea(t); return }
   }
   if (e.key === 'g') { gAt = Date.now(); return }
+  if (area === 'control' && sub === 'switch' && DATA && boardKey(e)) { e.preventDefault(); e.stopImmediatePropagation(); return }
   if (area !== 'observe' && /^[1-9]$/.test(e.key)) {
     e.stopImmediatePropagation()
     if (area === 'control' && SUBS[+e.key - 1]) setSub(SUBS[+e.key - 1][0])
     else if (area === 'search') SHELL.onDigit?.(+e.key)
   }
 }, true)
-addEventListener('hashchange', () => { const [a, s] = parseHash(); if (a !== area || (a === 'control' && s !== sub)) setArea(a, s, true) })
+addEventListener('hashchange', () => { const [a, s] = parseHash(); if (a !== area || (a === 'control' && s !== sub)) setArea(a, s, true); else if (a === 'control' && s === 'switch' && location.hash !== lastHash) applyHashState() })
 
 // ---- start ----------------------------------------------------------------------------------------------------------
 {

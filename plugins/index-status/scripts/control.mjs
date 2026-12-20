@@ -732,10 +732,20 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
     return v
   }
 
+  // A command the board may start from one click: nothing to type, nothing to confirm, no passphrase, no mandatory dry run.
+  const isDirect = d => !(d.confirm && typeof d.confirm !== 'function') && !d.secret && !d.dryFirst && !d.args.some(a => a.required) && d.group !== 'danger'
+  // The command line with no argument given, without the folder to run it in (the command list shows it); '' when the command cannot be formed without input.
+  const cmdOf = (ix, d) => {
+    try {
+      const argv = d.build({}, ix)
+      return Array.isArray(argv) && argv.every(x => typeof x === 'string' && x !== '') ? display(ix.plugin, argv) : ''
+    } catch { return '' }
+  }
+
   function catalogue() {
     const idx = indexesNow().filter(i => ACTIONS[i.plugin]).map(ix => ({
       plugin: ix.plugin, index: ix.id, path: ix.path || '', kind: ix.kind, key: keyOf(ix), available: !!binFor(ix.plugin),
-      actions: Object.entries(ACTIONS[ix.plugin]).map(([id, d]) => ({ id, label: d.label, help: d.help, group: d.group, args: d.args.map(({ re: _re, ...a }) => a), panel: !!(d.confirm && typeof d.confirm !== 'function') || !!d.secret || !!d.dry || d.args.some(a => a.required) || (d.args.length > 0 && !d.quick) }))
+      actions: Object.entries(ACTIONS[ix.plugin]).map(([id, d]) => ({ id, label: d.label, help: d.help, group: d.group, args: d.args.map(({ re: _re, ...a }) => a), panel: !!(d.confirm && typeof d.confirm !== 'function') || !!d.secret || !!d.dry || d.args.some(a => a.required) || (d.args.length > 0 && !d.quick), direct: isDirect(d), cmd: cmdOf(ix, d) }))
         .sort((a, b) => ACTION_ORDER.indexOf(a.group) - ACTION_ORDER.indexOf(b.group)),
       terminal: (TERMINAL[ix.plugin] || []).map(r => ({ id: r.id, why: r.why, command: r.command.replace(/^specs-index (\S+)/, (_m, c) => `specs-index ${c} --root ${q(ix.path || '')}`) })),
     }))
