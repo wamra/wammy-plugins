@@ -59,6 +59,13 @@ jobs:
           test -n "$wb" || { echo "missing bash-lsp launcher"; exit 1; }
           test -x "$wb" && echo "launcher is executable"
           sh "$wb" version
+      - name: The rattle-lsp binary is there, executable, and runs
+        run: |
+          cache="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}/cache/wammy-plugins"
+          rl=$(find "$cache/rattle-lsp" -maxdepth 3 -path '*/bin/rattle-lsp' | head -1)
+          test -n "$rl" || { echo "missing rattle-lsp launcher"; exit 1; }
+          test -x "$rl" && echo "launcher is executable"
+          sh "$rl" version
       - name: The mermaid-view encoders are there and write the same link
         run: |
           cache="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$HOME/.claude/plugins}/cache/wammy-plugins"

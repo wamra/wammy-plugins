@@ -43,6 +43,11 @@ wb=$(find "$cache/bash-lsp" -maxdepth 3 -path '*/bin/bash-lsp' | head -1)
 test -n "$wb" || { echo "missing bash-lsp launcher"; exit 1; }
 test -x "$wb" && echo "launcher is executable"
 sh "$wb" version
+echo "== rattle-lsp runs"
+rl=$(find "$cache/rattle-lsp" -maxdepth 3 -path '*/bin/rattle-lsp' | head -1)
+test -n "$rl" || { echo "missing rattle-lsp launcher"; exit 1; }
+test -x "$rl" && echo "launcher is executable"
+sh "$rl" version
 echo "== mermaid-view encoders agree"
 js=$(find "$cache/mermaid-view" -maxdepth 6 -name mmlink.mjs | head -1)
 py=$(find "$cache/mermaid-view" -maxdepth 6 -name mmlink.py | head -1)

@@ -28,6 +28,7 @@ flowchart LR
     subgraph servers["🛠️ Language servers"]
         BASH["🐚 bash-lsp"]
         PS["💠 powershell-lsp"]
+        RAT["🐍 rattle-lsp"]
     end
 
     SESSIONS -->|"archived losslessly"| SESS
@@ -44,7 +45,7 @@ flowchart LR
     classDef agent fill:#4c1d95,color:#e2e8f0,stroke:#a78bfa;
     classDef ext fill:#374151,color:#e2e8f0,stroke:#9ca3af,stroke-dasharray: 4 3;
     class SESS,SPEC,CODE idx;
-    class BASH,PS lsp;
+    class BASH,PS,RAT lsp;
     class AUD agent;
     class OLL,SESSIONS ext;
 ```
@@ -68,6 +69,7 @@ Exact definitions and references for your scripts.
 | Plugin | Version | What you get |
 |---|---|---|
 | [`bash-lsp`](https://github.com/wamra/bash-lsp) | 1.0.0 | Bash language server: definition, references, call hierarchy, diagnostics, and a rename that refuses when it cannot prove safety. |
+| [`rattle-lsp`](https://github.com/wamra/rattle-lsp) | 0.1.0 | Rattle language server for `.rt` files: definition, references, hover with contract clauses, call hierarchy, syntax diagnostics, and a rename command that refuses unless every use is found. |
 | [`powershell-lsp`](plugins/powershell-lsp) | 1.0.0 | PowerShell language server (Microsoft PowerShell Editor Services): cross-file definition, references, hover, rename. |
 
 ## Diagrams
@@ -95,13 +97,14 @@ claude plugin install session-index@wammy-plugins
 claude plugin install code-index@wammy-plugins
 claude plugin install specs-index@wammy-plugins
 claude plugin install bash-lsp@wammy-plugins
+claude plugin install rattle-lsp@wammy-plugins
 claude plugin install powershell-lsp@wammy-plugins
 claude plugin install mermaid-view@wammy-plugins
 ```
 
 Restart Claude Code after installing; plugins and their language servers load at session start. Install any subset.
 
-- The three indexes and `bash-lsp` bundle their binaries for macOS, Linux and Windows.
+- The three indexes, `bash-lsp` and `rattle-lsp` bundle their binaries for macOS, Linux and Windows.
 - `code-index` requires Claude Code v2.1.287 or later.
 - `powershell-lsp` needs PowerShell 7+ (`pwsh`) and Claude Code 2.1.50+, and downloads PowerShell Editor Services on first run.
 - `mermaid-view` needs `node` 18+ or Python 3.8+ on PATH; it has no other dependencies.

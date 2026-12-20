@@ -106,6 +106,26 @@
       }
     },
     {
+      "name": "rattle-lsp",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/wamra/rattle-lsp.git",
+        "ref": "plugin"
+      },
+      "description": "Rattle language server for Claude Code: go to definition, references, hover with contract clauses, call hierarchy, symbols and syntax diagnostics for .rt files, and a rename command that refuses unless every use is found. Reads source and never runs it. Binaries for macOS, Linux and Windows are bundled.",
+      "category": "development",
+      "tags": [
+        "rattle",
+        "rt",
+        "lsp",
+        "language-server",
+        "rename"
+      ],
+      "author": {
+        "name": "wamra"
+      }
+    },
+    {
       "name": "mermaid-view",
       "version": "0.1.0",
       "source": "./plugins/mermaid-view",
