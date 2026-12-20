@@ -116,16 +116,16 @@ document.head.append(h('style', {}, `
 #ctl .wrap{max-width:1480px}
 .bd{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0 34px;align-items:start}
 .bd-main{min-width:0;padding-top:14px}
-.bd-verdict{display:flex;gap:14px 28px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-bottom:16px;border-bottom:2px solid var(--ink)}
-.bd-v{font:400 clamp(21px,2.2vw,28px)/1.2 "Libre Caslon Text",Georgia,serif;margin:0;flex:1 1 360px;letter-spacing:-.005em}
-.bd-v.bd-red{color:var(--red)}.bd-v.bd-amber{color:var(--amber)}.bd-v.bd-teal{color:var(--ink)}.bd-v.bd-mut{color:var(--mut)}
+.bd-verdict{display:flex;gap:14px 28px;align-items:center;justify-content:space-between;padding-bottom:14px;border-bottom:2px solid var(--ink)}
+.bd-v{font:400 22px/1.3 "Libre Caslon Text",Georgia,serif;margin:0;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bd-v.bd-red{color:var(--red)}.bd-v.bd-ink{color:var(--ink)}.bd-v.bd-mut{color:var(--mut)}
 .bd-all{display:flex;gap:10px;flex-wrap:wrap}
 .bd-steps{margin:10px 0 0;color:var(--ink)}
 .bd-step{white-space:nowrap}.bd-s-failed b{color:var(--red)}.bd-s-ok b{color:var(--teal)}
-.bd-q{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;padding:14px 0;border-bottom:1px solid var(--rule)}
+.bd-q{display:flex;flex-wrap:nowrap;gap:10px;align-items:stretch;padding:12px 0;border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:thin}
 .bd-cap{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);align-self:center;margin-right:4px;white-space:nowrap;flex:none}
-.bd-nx{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:7px 14px 8px;min-height:52px;border:1.5px solid var(--rule2);border-radius:3px;background:none;color:var(--ink);cursor:pointer;flex:0 0 auto}
-.bd-nx b{font-size:16px;font-weight:600}
+.bd-nx{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:1px;text-align:left;padding:6px 14px;min-height:44px;white-space:nowrap;border:1.5px solid var(--rule2);border-radius:3px;background:none;color:var(--ink);cursor:pointer;flex:0 0 auto}
+.bd-nx b{font-size:15px;font-weight:600}
 .bd-nx span{font-size:14px;color:var(--mut)}
 .bd-nx:hover{border-color:var(--teal)}
 .bd-nx.bd-first{background:var(--teal);border-color:var(--teal);color:var(--bg)}
@@ -143,19 +143,23 @@ document.head.append(h('style', {}, `
 .bd-pop dt{white-space:nowrap}.bd-pop dd{margin:0;font-size:15px;color:var(--mut)}
 .bd-pop kbd{font:14px "JetBrains Mono",ui-monospace,monospace;color:var(--ink)}
 #bd-board{margin-top:4px}
-.bd-head,.bd-row{display:grid;grid-template-columns:minmax(150px,214px) repeat(3,minmax(0,1fr)) 76px 28px;gap:0 10px;align-items:center}
+.bd-head,.bd-row{display:grid;grid-template-columns:minmax(120px,164px) repeat(3,minmax(0,1fr)) 66px 24px;gap:0 8px;align-items:center}
 .bd-head{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:8px 0 6px;border-bottom:1px solid var(--ink)}
 .bd-head span{padding-left:8px}.bd-head span:first-child{padding-left:0}
 .bd-head .bd-hl{text-align:right;padding-right:2px}
 .bd-grp{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:14px 0 4px}
-.bd-row{min-height:57px;border-bottom:1px solid var(--rule);transition:background .12s}
+.bd-row{min-height:42px;border-bottom:1px solid var(--rule);transition:background .12s}
 .bd-row:hover,.bd-row.bd-hot{background:color-mix(in oklab,var(--ink) 4%,transparent)}
 .bd-row.bd-sel{background:var(--panel);box-shadow:inset 3px 0 0 var(--teal)}
 .bd-row.bd-bad:not(.bd-sel){box-shadow:inset 3px 0 0 var(--red)}
 .bd-cell.bd-full .bd-d{background:color-mix(in oklab,var(--teal) 42%,var(--bg))}
 .bd-cell.bd-full .bd-n{font-weight:400;color:var(--mut)}
 .bd-row.bd-jobhl:not(.bd-sel){box-shadow:inset 3px 0 0 var(--mut)}
-.bd-id{display:flex;flex-direction:column;gap:0;padding:6px 0 6px 10px;min-width:0}
+.bd-id{display:flex;flex-direction:column;gap:0;padding:0 0 0 10px;min-width:0}
+.bd-line{grid-column:1/-1;padding:0 8px 7px 28px;font-size:14px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bd-why{color:var(--red)}.bd-tailrow{color:var(--mut)}
+.bd-settled .bd-nm{font-weight:500;color:var(--mut)}.bd-settled.bd-sel .bd-nm{color:var(--ink)}
+.bd-div{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);padding:12px 0 3px 10px}
 .bd-name{display:flex;gap:8px;align-items:center;background:none;border:0;padding:0;text-align:left;cursor:pointer;color:var(--ink);font:600 16px/1.3 Inter,system-ui,sans-serif;min-height:28px}
 .bd-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .bd-sp{margin-left:auto;flex:none;display:inline-flex;color:var(--mut)}
@@ -165,17 +169,18 @@ document.head.append(h('style', {}, `
 .bd-dot.bd-wait{background:var(--amber)}.bd-dot.bd-run{background:var(--teal);box-shadow:0 0 0 3px var(--teal2)}
 .bd-dot.bd-empty,.bd-dot.bd-stop{background:transparent;border:1.5px solid var(--mut)}
 .bd-dot.bd-fail{background:none;color:var(--red);width:10px;font-size:15px}
-.bd-cell{display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:55px;padding:5px 8px;background:none;border:0;border-radius:3px;text-align:left;cursor:pointer;color:var(--ink);font:inherit;min-width:0;width:100%}
+.bd-cell{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:36px;padding:3px 8px;background:none;border:0;border-radius:3px;text-align:left;cursor:pointer;color:var(--ink);font:inherit;min-width:0;width:100%}
 .bd-cell:hover{background:color-mix(in oklab,var(--ink) 6%,transparent)}
 .bd-cell.bd-cur{box-shadow:inset 0 0 0 1.5px var(--teal)}
-.bd-bar{position:relative;display:flex;height:9px;width:100%;background:var(--rule);border-radius:1px;overflow:hidden}
+.bd-bar{position:relative;display:flex;height:6px;width:100%;background:var(--rule);border-radius:1px;overflow:hidden}
 .bd-bar i{display:block;height:100%}
 .bd-d{background:var(--teal)}
 .bd-w{background:repeating-linear-gradient(135deg,var(--amber) 0 2px,transparent 2px 5px);background-color:var(--amber2)}
 .bd-x{background:var(--red)}
 .bd-bar.bd-run::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,rgba(255,255,255,.4) 0 5px,transparent 5px 10px);background-size:14px 14px;animation:bdrun .9s linear infinite}
 @keyframes bdrun{to{background-position:14px 0}}
-.bd-nums{display:flex;flex-wrap:wrap;gap:0 10px;font-size:14px;line-height:1.3;font-variant-numeric:tabular-nums;min-width:0}
+.bd-nums{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;line-height:1.3;font-variant-numeric:tabular-nums;min-width:0}
+.bd-nums>*{margin-right:9px}
 .bd-n{font-weight:600}
 .bd-wt{color:var(--amber);font-weight:600}.bd-fl{color:var(--red);font-weight:600}.bd-ru{color:var(--teal);font-weight:600}
 .bd-na,.bd-off{color:var(--mut);font-size:14px;padding-left:2px}
@@ -222,8 +227,9 @@ document.head.append(h('style', {}, `
 .bs-title{font-size:26px;display:flex;gap:10px;align-items:center;margin:0;overflow-wrap:anywhere}
 .bs-x{display:none;background:none;border:0;font-size:20px;min-width:44px;min-height:44px;cursor:pointer;color:var(--mut)}
 .bs-meta{display:flex;flex-direction:column;font-size:14px;color:var(--mut);margin-top:4px}
-.bs-path{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13.5px;overflow-wrap:anywhere}
+.bs-path{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bs-run{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.bs-tail{flex:1 1 100%;margin:2px 0 0;height:178px;overflow:auto;font:14px/1.45 "JetBrains Mono",ui-monospace,monospace;background:var(--panel);padding:8px 10px;border-radius:3px;white-space:pre-wrap;overflow-wrap:anywhere}
 .bs-state{margin:8px 0 0;font-size:16px;line-height:1.4}
 .bs-body{overflow:auto;padding:4px 4px 28px 0;flex:1 1 auto;min-height:0}
 .bs-sec{margin-top:16px}
@@ -269,12 +275,12 @@ document.head.append(h('style', {}, `
   .bd-row{display:flex;flex-wrap:wrap;align-items:flex-start}
   .bd-last{align-self:center}.bd-chev{align-self:center}
   .bd-id{flex:1 1 60%;order:1}.bd-last{order:2;flex:0 0 auto}.bd-chev{order:3;flex:0 0 28px}
-  .bd-cell{order:4;flex:1 1 30%;width:auto;min-height:52px;padding:6px 4px}
-  .bd-cell::before{content:attr(data-l);font-size:13px;font-weight:600;color:var(--mut);letter-spacing:.06em}
-  .bd-nums{gap:0 6px}
+  .bd-cell{order:5;flex:1 1 30%;width:auto;min-height:48px;padding:4px 4px}
+  .bd-line{order:4;flex:1 1 100%;padding-left:20px}
+  .bd-cell::before{content:attr(data-l);font-size:13px;font-weight:600;color:var(--mut);letter-spacing:.07em;text-transform:uppercase}
+  .bd-nums{white-space:normal}.bd-nums>*{margin-right:6px}
   .bd-sheet{top:auto;left:0;right:0;width:auto;height:84vh;border-radius:10px 10px 0 0;border-left:0;border-top:2px solid var(--ink);transform:translateY(105%)}
   .bd-sheet.bs-open{transform:none}
-  .bd-q{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
   .bd-find{margin-left:0;flex:1 1 120px;width:auto}
   .bd-cell{justify-content:flex-start}
   .bd-hd{border-top-width:1px}
@@ -491,8 +497,8 @@ function lanesOf(ix) {
 const workOf = ix => { const L = lanesOf(ix); return (L.read?.changed || 0) + (L.embed?.pending || 0) + (L.sum?.pending || 0) + (L.sum?.failed || 0) }
 const failedOf = ix => ix.state === 'fail' || (ix.attention || []).some(a => a.severity === 'high') || (ix.checks || []).some(c => c.status === 'fail')
 const failedItems = ix => { const L = lanesOf(ix); return (L.read?.failed || 0) + (L.embed?.failed || 0) + (L.sum?.failed || 0) }
-// 0 running, 1 failing, 2 has failed items, 3 work waiting, 4 up to date
-const rankOf = ix => (runningOurs(ix) || busyElsewhere(ix).length ? 0 : failedOf(ix) ? 1 : failedItems(ix) ? 2 : workOf(ix) ? 3 : 4)
+// 0 running, 1 failing, 2 has failed items, 3 work waiting, 4 up to date, 5 empty
+const rankOf = ix => (runningOurs(ix) || busyElsewhere(ix).length ? 0 : failedOf(ix) ? 1 : failedItems(ix) ? 2 : workOf(ix) ? 3 : ix.state === 'empty' ? 5 : 4)
 const rateOfStage = (ix, id) => MEAS[`${keyOf(ix)}|${id}`] || ix.rates?.[id] || 0
 const etaText = (n, r) => (!r || !n ? '' : n / r < 60 ? '< 1 min' : n / r < 5400 ? `~${Math.round(n / r / 60)} min` : `~${(n / r / 3600).toFixed(1)} h`)
 // a stage that grows between two reads gives a speed
@@ -571,14 +577,14 @@ function verdict(list, q) {
   const todo = q.length ? `${q.length} ${q.length === 1 ? 'thing' : 'things'} to do · ` : ''
   if (!list.length) return { text: 'No index to show yet.', tone: 'mut' }
   if (bad.length) return { text: bad.length === 1 ? `${bad[0].id}: ${((bad[0].attention || []).find(a => a.severity === 'high')?.text || 'failing').replace(/\.$/, '')}` : `${bad.length} indexes are failing: ${bad.slice(0, 3).map(i => i.id).join(', ')}${bad.length > 3 ? '…' : ''}`, tone: 'red' }
-  if (going.length) { const j = going[0]; return { text: `Running ${actionLabel(IXS().find(i => keyOf(i) === `${j.plugin}|${j.path || j.index}`) || list[0], j.action).toLowerCase()} on ${j.index}${going.length > 1 ? ` and ${going.length - 1} more` : ''}`, tone: 'teal' } }
+  if (going.length) { const j = going[0]; return { text: `Running ${actionLabel(IXS().find(i => keyOf(i) === `${j.plugin}|${j.path || j.index}`) || list[0], j.action).toLowerCase()} on ${j.index}${going.length > 1 ? ` and ${going.length - 1} more` : ''}`, tone: 'ink' } }
   const failed = list.map(ix => [ix, failedItems(ix)]).filter(x => x[1]).sort((a, b) => b[1] - a[1])
-  if (failed.length) { const [ix, n] = failed[0]; return { text: `${todo}${fmt(n)} failed in ${ix.id}${failed.length > 1 ? ` and ${failed.length - 1} more` : ''}`, tone: 'red' } }
+  if (failed.length) { const [ix, n] = failed[0]; return { text: `${todo}${fmt(n)} failed in ${ix.id}${failed.length > 1 ? ` and ${failed.length - 1} more` : ''}`, tone: 'ink' } }
   const w = list.map(ix => [ix, lanesOf(ix)]).filter(x => x[1].embed?.pending)
-  if (w.length) { const [ix, L] = w.sort((a, b) => b[1].embed.pending - a[1].embed.pending)[0]; return { text: `${todo}${noun(L.embed.pending, unitOf(L.embed))} wait for embedding in ${ix.id}`, tone: 'amber' } }
+  if (w.length) { const [ix, L] = w.sort((a, b) => b[1].embed.pending - a[1].embed.pending)[0]; return { text: `${todo}${noun(L.embed.pending, unitOf(L.embed))} wait for embedding in ${ix.id}`, tone: 'ink' } }
   const any = q[0]
-  if (any) return { text: `${todo}${any.text.charAt(0).toLowerCase() + any.text.slice(1)} in ${any.ix.id}`.replace(/^(\d+ things? to do · )([a-z])/, (m, a, b) => a + b), tone: 'amber' }
-  return { text: `Everything is up to date${last ? ' · last run ' + rel(last) : ''}`, tone: 'teal' }
+  if (any) return { text: `${todo}${any.text.charAt(0).toLowerCase() + any.text.slice(1)} in ${any.ix.id}`.replace(/^(\d+ things? to do · )([a-z])/, (m, a, b) => a + b), tone: 'ink' }
+  return { text: `Everything is up to date${last ? ' · last run ' + rel(last) : ''}`, tone: 'ink' }
 }
 
 // ---- board -----------------------------------------------------------------------------------------------------------
@@ -601,13 +607,13 @@ function passes(ix) {
 const countFilter = id => IXS().filter(ix => { const r = rankOf(ix); return id === 'all' || (id === 'needs' && r >= 1 && r <= 3) || (id === 'running' && r === 0) || (id === 'failed' && (r === 1 || r === 2)) }).length
 const pathShort = (p, n = 34) => { if (!p) return ''; if (p.length <= n) return p; const k = Math.floor((n - 1) / 3); return p.slice(0, k) + '…' + p.slice(-(n - 1 - k)) }
 const tail2 = p => { const s = String(p || '').split('/').filter(Boolean); return s.slice(-2).join('/') }
-const ago = iso => { const t = Date.parse(iso); if (!t) return ''; const m = (Date.now() - t) / 60e3; return m < 1 ? 'now' : m < 90 ? Math.round(m) + 'm' : m < 2880 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd' }
+const ago = iso => { const t = Date.parse(iso); if (!t) return ''; const sec = Math.max(0, (Date.now() - t) / 1000); return sec < 10 ? 'now' : sec < 60 ? Math.floor(sec) + 's' : sec < 3600 ? Math.floor(sec / 60) + 'm' : sec < 86400 ? Math.floor(sec / 3600) + 'h' : Math.floor(sec / 86400) + 'd' }
 const lastOf = ix => {
   const js = jobsFor(ix).filter(j => j.finished && !j.dry)
   const j = js[0]
   const st = ix.last_run?.finished || ix.last_index || ''
   if (j && (!st || Date.parse(j.finished) > Date.parse(st))) return { at: j.finished, ok: j.state === 'ok' ? 'ok' : j.state === 'failed' ? 'fail' : 'stop' }
-  return { at: st, ok: ix.last_run?.outcome === 'failed' || ix.state === 'fail' ? 'fail' : st ? 'ok' : '' }
+  return { at: st, ok: ix.last_run?.outcome === 'failed' ? 'fail' : ix.last_run?.outcome === 'stopped' ? 'stop' : st ? 'ok' : '' }
 }
 const dotFor = (kind, label) => h('span', { class: 'bd-dot bd-' + kind, role: 'img', 'aria-label': label, title: label }, kind === 'fail' ? '✕' : '')
 const stateKind = ix => (runningOurs(ix) ? 'run' : failedOf(ix) ? 'fail' : ix.state === 'empty' ? 'empty' : workOf(ix) ? 'wait' : 'ok')
@@ -626,13 +632,13 @@ function cellText(ix, L, lane, job) {
   bits.push(h('b', { class: 'bd-n' }, head))
   if (job) { const r = rateOfStage(ix, L.stages[0]?.id); const p = L.total ? Math.floor((L.done / L.total) * 100) : 0; bits.push(h('span', { class: 'bd-ru' }, `${p}%`, r ? ` · ${r >= 10 ? Math.round(r) : r.toFixed(1)}/s` : '')); return bits }
   if (L.pending) bits.push(h('span', { class: 'bd-wt' }, lane === 'read' ? `+${fmt(L.pending)} changed` : `+${fmt(L.pending)} waiting`))
-  if (L.failed) bits.push(h('span', { class: 'bd-fl' }, `${fmt(L.failed)} ✕ failed`))
+  if (L.failed) bits.push(h('span', { class: 'bd-fl' }, L.pending ? `${fmt(L.failed)} ✕` : `${fmt(L.failed)} ✕ failed`))
   return bits
 }
 function cell(ix, lane, label, L) {
   const k = keyOf(ix), job = runningOurs(ix), running = job && laneOfJob(job) === lane
   const act = laneAction(ix, lane)
-  const base = { type: 'button', class: 'bd-cell' + (L && !L.off && !L.none && !L.pending && !L.failed && !(runningOurs(ix) && laneOfJob(runningOurs(ix)) === lane) ? ' bd-full' : '') + (sel === k && curs.lane === LANES.findIndex(l => l[0] === lane) ? ' bd-cur' : ''), 'data-cell': `${k}|${lane}`, 'data-l': label.slice(0, 1), 'data-fid': `cell-${k}-${lane}`, tabindex: sel === k && curs.lane === LANES.findIndex(l => l[0] === lane) ? '0' : '-1' }
+  const base = { type: 'button', class: 'bd-cell' + (L && !L.off && !L.none && !L.pending && !L.failed && !(runningOurs(ix) && laneOfJob(runningOurs(ix)) === lane) ? ' bd-full' : '') + (sel === k && curs.lane === LANES.findIndex(l => l[0] === lane) ? ' bd-cur' : ''), 'data-cell': `${k}|${lane}`, 'data-l': label, 'data-fid': `cell-${k}-${lane}`, tabindex: sel === k && curs.lane === LANES.findIndex(l => l[0] === lane) ? '0' : '-1' }
   if (!L || L.none) return h('button', { ...base, 'aria-label': `${label}: not part of this plugin`, onclick: () => pickCell(ix, lane) }, h('span', { class: 'bd-na' }, '–'))
   if (L.off) return h('button', { ...base, 'aria-label': `${label}: summaries are off`, title: 'Summaries are off in the configuration of this index.', onclick: () => pickCell(ix, lane) }, h('span', { class: 'bd-off' }, 'off'))
   if (!L.total && !L.head?.total) return h('button', { ...base, 'aria-label': `${label}: nothing indexed yet`, onclick: e => laneClick(ix, lane, e) }, h('span', { class: 'bd-na' }, ix.state === 'empty' ? 'empty' : '0'))
@@ -656,22 +662,45 @@ function spark(ix) {
 }
 function rowEl(ix) {
   const k = keyOf(ix), kind = stateKind(ix), L = lanesOf(ix), last = lastOf(ix), job = runningOurs(ix)
-  const other = busyElsewhere(ix)
-  const plug = DATA.plugins.find(p => p.name === ix.plugin)
-    return h('div', { class: 'bd-row' + (kind === 'fail' ? ' bd-bad' : '') + (sel === k ? ' bd-sel' : '') + (jobSel && JOBS.find(j => j.id === jobSel && `${j.plugin}|${j.path || j.index}` === k) ? ' bd-jobhl' : ''), role: 'row', 'data-key': k, onpointerenter: () => hover(k), onpointerleave: () => hover('') },
+  const other = busyElsewhere(ix), settled = rankOf(ix) >= 4
+  const why = kind === 'fail' ? ((ix.attention || []).find(a => a.severity === 'high')?.text || ix.last_run?.summary || 'failing') : ''
+  const open = () => { SH.mode = 'list'; closeFormOnly(); selectIx(ix, true) }
+  return h('div', { class: 'bd-row' + (kind === 'fail' ? ' bd-bad' : '') + (settled ? ' bd-settled' : '') + (sel === k ? ' bd-sel' : '') + (jobSel && JOBS.find(j => j.id === jobSel && `${j.plugin}|${j.path || j.index}` === k) ? ' bd-jobhl' : ''), role: 'row', 'data-key': k, onpointerenter: () => hover(k), onpointerleave: () => hover('') },
     h('div', { class: 'bd-id' },
-      h('button', { type: 'button', class: 'bd-name', 'data-fid': 'name-' + k, title: `${ix.id}${ix.path ? '\n' + ix.path : ''}\n${stateWord[kind]}`, 'aria-label': `${ix.id}, ${stateWord[kind]}: show its commands`, onclick: () => { SH.mode = 'list'; closeFormOnly(); selectIx(ix, true) } },
-        dotFor(kind, stateWord[kind]), h('span', { class: 'bd-nm' }, ix.id), spark(ix) ? h('span', { class: 'bd-sp' }, spark(ix)) : ''),
-      h('span', { class: 'bd-sub', title: ix.path || '' }, `${ix.plugin === 'session-index' ? 'archive' : ix.plugin.replace('-index', '')} · ${stateShort[kind]}`)),
+      h('button', { type: 'button', class: 'bd-name', 'data-fid': 'name-' + k, title: `${ix.id}${ix.path ? '\n' + ix.path : ''}\n${stateWord[kind]}`, 'aria-label': `${ix.id}, ${stateWord[kind]}: show its commands`, onclick: open },
+        dotFor(kind, stateWord[kind]), h('span', { class: 'bd-nm' }, ix.id), spark(ix) ? h('span', { class: 'bd-sp' }, spark(ix)) : '')),
     ...LANES.map(([id, label]) => cell(ix, id, label, L[id])),
     h('div', { class: 'bd-last' }, job ? h('span', { class: 'bd-ru' }, h('span', { 'data-elapsed': job.started }, clock(Date.now() - Date.parse(job.started)))) : other.length ? h('span', { class: 'bd-ru' }, 'running') : last.at ? [h('span', { class: 'bd-ago', title: last.at }, ago(last.at)), dotFor(last.ok === 'ok' ? 'ok' : last.ok === 'fail' ? 'fail' : 'stop', last.ok === 'ok' ? 'last run finished' : last.ok === 'fail' ? 'last run failed' : 'last run stopped')] : h('span', { class: 'bd-na' }, 'never')),
-    h('button', { type: 'button', class: 'bd-chev', 'data-fid': 'chev-' + k, 'aria-label': `Commands of ${ix.id}`, title: 'Commands', onclick: () => { SH.mode = 'list'; closeFormOnly(); selectIx(ix, true) } }, '›'))
+    h('button', { type: 'button', class: 'bd-chev', 'data-fid': 'chev-' + k, 'aria-label': `Commands of ${ix.id}`, title: 'Commands', onclick: open }, '›'),
+    job ? h('div', { class: 'bd-line bd-tailrow mono', 'data-tailrow': job.id, title: 'Last line of output' }, tailLast(job.id)) : why ? h('div', { class: 'bd-line bd-why', title: why }, why) : '')
 }
 function hover(k) { hlKey = k; applyHl() }
 function applyHl() {
   for (const r of $$('.bd-row')) r.classList.toggle('bd-hot', !!hlKey && r.dataset.key === hlKey)
   const tl = $('#bd-runs svg')
   if (tl) { tl.classList.toggle('bd-focus', !!hlKey); for (const b of $$('.bd-bar-j', tl)) b.classList.toggle('bd-on', b.dataset.ix === hlKey) }
+}
+
+// the last lines of each running job's output (the row shows the last one, the sheet shows several)
+const TAIL = {}
+const cleanLog = t => t.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+const tailLines = id => (TAIL[id]?.buf || '').split('\n').filter(l => l.trim())
+const tailLast = id => tailLines(id).slice(-1)[0] || ''
+async function pullTails() {
+  for (const j of JOBS.filter(x => x.state === 'running')) {
+    const t = TAIL[j.id] ||= { off: 0, buf: '', busy: false }
+    if (t.busy) continue
+    t.busy = true
+    try {
+      const r = await api(`/api/jobs/${j.id}/log?from=${t.off}`)
+      if (r.ok) { t.buf = (t.buf + cleanLog(r.body.text || '')).slice(-8000); t.off = r.body.next }
+    } finally { t.busy = false }
+  }
+  paintTails()
+}
+function paintTails() {
+  for (const el of $$('[data-tailrow]')) { const v = tailLast(el.dataset.tailrow); if (el.textContent !== v) el.textContent = v }
+  for (const el of $$('pre[data-tail]')) { const v = tailLines(el.dataset.tail).slice(-8).join('\n'); if (el.textContent !== v) { el.textContent = v; el.scrollTop = el.scrollHeight } }
 }
 
 // ---- selecting, opening, running -------------------------------------------------------------------------------------
@@ -854,9 +883,10 @@ function commandList(ix) {
   const c = catFor(ix)
   if (!c) return h('p', { class: 'mut' }, 'Reading the commands…')
   if (!c.available) return h('p', { class: 'mut' }, 'Not available: the plugin did not answer.')
-  const frag = h('div', { class: 'bs-cmds' })
+  const frag = h('div', { class: 'bs-cmds' }), seenCmd = new Set()   // two entries that build the same command line: the routine one stays
   for (const [g, title] of GROUPS) {
-    const list = c.actions.filter(a => a.group === g)
+    const list = c.actions.filter(a => a.group === g && !(a.cmd && seenCmd.has(a.cmd)))
+    for (const a of list) if (a.cmd) seenCmd.add(a.cmd)
     if (!list.length) continue
     frag.append(h('div', { class: 'bs-grp' + (g === 'danger' ? ' bs-dg' : ''), 'data-g': g }, title),
       ...list.map(a => {
@@ -878,44 +908,51 @@ function applyCmdFilter() {
   const none = $('.bs-none', box.parentElement)
   if (none) none.hidden = !q || Object.keys(seen).length > 0
 }
-let sheetSig = ''
+let sheetSig = '', headSig = '', bodySig = ''
+// The header and the body are rebuilt apart: while a run form is open, a refresh of the status only touches the header, so what is typed,
+// the focus and the scroll position of the form stay.
 function renderSheet() {
   const root = $('#bd-sheet'), ix = sheetIx()
   if (!root) return
   root.classList.toggle('bs-open', SH.open)
   $('#bd-back')?.toggleAttribute('hidden', !SH.open)
-  if (!ix) { sheetSig = 'none'; root.replaceChildren(h('p', { class: 'mut' }, 'No index to show.')); return }
-  const k = keyOf(ix)
-  const sig = JSON.stringify([k, SH.mode, PANEL?.id || '', PANEL?.pk || '', ix.state, ix.stages, ix.attention, ix.last_run, catFor(ix)?.available, !!runningOurs(ix), !!CAT])
-  if (sig === sheetSig) { PANEL?.el.update(); return }
-  const keep = $('.bs-body', root)?.scrollTop || 0, focus = document.activeElement?.closest?.('#bd-sheet') ? document.activeElement.dataset?.fid : ''
-  sheetSig = sig
+  if (!ix) { sheetSig = 'none'; headSig = bodySig = ''; root.replaceChildren(h('p', { class: 'mut' }, 'No index to show.')); return }
+  if (!$('.bs-body', root)) { root.replaceChildren(h('div', { id: 'bs-hh' }), h('div', { class: 'bs-body', id: 'bs-bb' })); headSig = bodySig = '' }
+  const k = keyOf(ix), form = SH.mode === 'form' && PANEL?.k === k
   const plug = DATA.plugins.find(p => p.name === ix.plugin)
-  const kind = stateKind(ix)
-  const head = h('header', { class: 'bs-head' },
-    h('div', { class: 'bs-top' }, h('h2', { class: 'bs-title' }, dotFor(kind, stateWord[kind]), ix.id), h('button', { type: 'button', class: 'bs-x', 'data-fid': 'sheet-close', 'aria-label': 'Close the commands', onclick: () => { SH.open = false; PANEL = null; SH.mode = 'list'; renderSwitch(true); writeHash() } }, '✕')),
-    h('div', { class: 'bs-meta' }, `${ix.plugin} ${plug?.version || ''}`, ix.path ? h('span', { class: 'bs-path', title: ix.path }, pathShort(ix.path, 46)) : ''),
-    h('p', { class: 'bs-state' }, h('b', {}, stateWord[kind] + '. '), stateLine(ix)),
-    runningOurs(ix) ? runBlock(runningOurs(ix), ix) : '')
-  let bodyKids
-  if (SH.mode === 'form' && PANEL?.k === k) {
-    const a = catFor(ix)?.actions.find(x => x.id === PANEL.id)
-    bodyKids = [h('button', { type: 'button', class: 'bs-back', 'data-fid': 'sheet-back', onclick: closePanel }, '‹ Commands'), PANEL.el]
-  } else {
-    bodyKids = [attentionBlock(ix), h('section', { class: 'bs-sec' }, h('div', { class: 'bs-hrow' }, h('h4', { class: 'bs-h' }, 'Commands'),
+  const kind = stateKind(ix), job = runningOurs(ix)
+  const hs = JSON.stringify([k, kind, stateLine(ix), job?.id || '', job?.stoppable, plug?.version])
+  if (hs !== headSig) {
+    headSig = hs
+    $('#bs-hh', root).replaceChildren(h('header', { class: 'bs-head' },
+      h('div', { class: 'bs-top' }, h('h2', { class: 'bs-title' }, dotFor(kind, stateWord[kind]), ix.id), h('button', { type: 'button', class: 'bs-x', 'data-fid': 'sheet-close', 'aria-label': 'Close the commands', onclick: () => { SH.open = false; PANEL = null; SH.mode = 'list'; renderSwitch(true); writeHash() } }, '✕')),
+      h('div', { class: 'bs-meta' }, `${ix.plugin} ${plug?.version || ''}`, ix.path ? h('span', { class: 'bs-path', title: ix.path }, pathShort(ix.path, 40)) : ''),
+      h('p', { class: 'bs-state' }, h('b', {}, stateWord[kind] + '. '), stateLine(ix)),
+      job ? runBlock(job, ix) : ''))
+    paintTails()
+  }
+  const bs = JSON.stringify(form ? [k, 'form', PANEL.id, PANEL.pk] : [k, 'list', ix.attention, ix.stages, ix.counts?.files_modified, catFor(ix)?.available, !!CAT, !!job])
+  if (bs !== bodySig) {
+    bodySig = bs
+    const body = $('.bs-body', root)
+    const keep = body.scrollTop, ae = document.activeElement, focus = ae?.closest?.('#bd-sheet') ? ae.dataset?.fid : '', caret = ae?.selectionStart
+    let kids
+    if (form) kids = [h('button', { type: 'button', class: 'bs-back', 'data-fid': 'sheet-back', onclick: closePanel }, '‹ Commands'), PANEL.el]
+    else kids = [attentionBlock(ix), h('section', { class: 'bs-sec' }, h('div', { class: 'bs-hrow' }, h('h4', { class: 'bs-h' }, 'Commands'),
       h('input', { type: 'search', class: 'bs-f', 'data-fid': 'cmd-filter', placeholder: 'Filter  /', 'aria-label': 'Filter the commands', value: cmdFilter, autocomplete: 'off', spellcheck: 'false', oninput: e => { cmdFilter = e.target.value; applyCmdFilter() }, onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); if (cmdFilter) { cmdFilter = ''; e.target.value = ''; applyCmdFilter() } else e.target.blur() } } })),
       commandList(ix), h('p', { class: 'mut bs-none', hidden: true }, 'No command matches.'))]
+    body.replaceChildren(...kids)
+    body.scrollTop = keep
+    applyCmdFilter()
+    if (focus) { const el = $(`[data-fid="${CSS.escape(focus)}"]`, root); if (el) { el.focus({ preventScroll: true }); try { if (caret != null) el.setSelectionRange(caret, caret) } catch (e) { /* not text */ } } }
   }
-  root.replaceChildren(head, h('div', { class: 'bs-body' }, ...bodyKids))
-  $('.bs-body', root).scrollTop = keep
-  applyCmdFilter()
-  if (focus) $(`[data-fid="${CSS.escape(focus)}"]`, root)?.focus({ preventScroll: true })
   PANEL?.el.update()
 }
 // what is running on the index, with the way to stop it (absent where stopping is unsafe)
 function runBlock(j, ix) {
   return h('div', { class: 'bs-run' }, h('span', { class: 'bd-ru' }, `${actionLabel(ix, j.action)} `, h('span', { 'data-elapsed': j.started, class: 'mono' }, clock(Date.now() - Date.parse(j.started)))),
-    j.stoppable ? h('button', { class: 'ix-b ix-small ix-red', type: 'button', 'data-fid': 'sheet-stop-' + j.id, title: 'Stops this job. Nothing is lost: what it finished stays, and it can run again.', onclick: () => stopJob(j.id) }, 'Stop job · nothing is lost') : h('span', { class: 'sm mut' }, 'Cannot be stopped: interrupting it is unsafe.'))
+    j.stoppable ? h('button', { class: 'ix-b ix-small ix-red', type: 'button', 'data-fid': 'sheet-stop-' + j.id, title: 'Stops this job. Nothing is lost: what it finished stays, and it can run again.', onclick: () => stopJob(j.id) }, 'Stop job · nothing is lost') : h('span', { class: 'sm mut' }, 'Cannot be stopped: interrupting it is unsafe.'),
+    h('pre', { class: 'bs-tail', 'data-tail': j.id, 'aria-label': 'Live output of the running job', tabindex: '0' }, tailLines(j.id).slice(-8).join('\n')))
 }
 // One plain sentence about the index: what is happening, else what is wrong, else that all is well.
 function stateLine(ix) {
@@ -1018,7 +1055,7 @@ function renderSwitch(force) {
       h('div', { class: 'bd-main', id: 'bd-main' }, h('div', { id: 'bd-top' }), h('div', { id: 'bd-queue' }), h('div', { id: 'bd-bar' }), h('div', { id: 'bd-board', role: 'table', 'aria-label': 'Indexes and their pipeline stages' }), h('div', { id: 'bd-runs' }), h('div', { id: 'bd-log', class: 'bd-log', hidden: true })),
       h('aside', { class: 'bd-sheet', id: 'bd-sheet', 'aria-label': 'Commands of the selected index' }),
       h('div', { class: 'bd-scrim', id: 'bd-back', hidden: true, onclick: () => { SH.open = false; renderSwitch(true); writeHash() } })))
-    boardSig = ''; sheetSig = ''; runsSig = ''
+    boardSig = ''; sheetSig = headSig = bodySig = ''; runsSig = ''
   }
   const focusEl = document.activeElement, focus = focusEl?.dataset?.fid
   const ixs = IXS()
@@ -1029,11 +1066,11 @@ function renderSwitch(force) {
     boardSig = sig
     const q = queue(), v = verdict(ixs, q), going = ALL?.state === 'running'
     const names = ixs.length ? ixs.map(i => i.id) : []
-    $('#bd-top').replaceChildren(h('div', { class: 'bd-verdict' }, h('p', { class: 'bd-v bd-' + v.tone, role: 'status' }, v.text),
+    $('#bd-top').replaceChildren(h('div', { class: 'bd-verdict' }, h('p', { class: 'bd-v bd-' + v.tone, role: 'status', title: v.text }, v.text),
       h('div', { class: 'bd-all' }, ixs.length ? h('button', { class: 'ix-b ix-go', type: 'button', 'data-fid': 'run-all', 'aria-disabled': going ? 'true' : null, title: `Updates ${names.slice(0, 8).join(', ')}${names.length > 8 ? ` and ${names.length - 8} more` : ''}, one after the other. Nothing is deleted or rebuilt.`, onclick: () => { if (!going) runAll() } }, going ? 'Running all…' : `Run all ${ixs.length}`) : '',
         going ? h('button', { class: 'ix-b ix-red', type: 'button', 'data-fid': 'run-all-stop', title: 'Stops after the current step. Nothing is lost.', onclick: stopAll }, 'Stop run all') : '')),
     ALL ? h('p', { class: 'bd-steps sm', 'aria-label': 'Run all progress' }, h('span', { class: 'mut' }, going ? 'Run all: ' : `Run all ${{ ok: 'finished', failed: 'did not finish', stopped: 'stopped' }[ALL.state] || ALL.state}, ${rel(ALL.finished)}: `), ...ALL.steps.flatMap(s => [h('span', { class: 'bd-step bd-s-' + s.state }, `${s.index} `, h('b', {}, { waiting: 'waiting', running: 'running', ok: 'done', failed: '✕ failed', skipped: 'skipped', stopped: 'stopped' }[s.state] || s.state), s.note ? ` (${s.note})` : ''), ' '])) : '')
-    $('#bd-queue').replaceChildren(!ixs.length ? h('div', { class: 'bd-nil' }, h('p', {}, 'The dashboard found no session archive, code index or specs index to run.'), h('p', {}, 'Index a project with the code-index or specs-index plugin, or start the dashboard on a folder that has some:'), h('code', {}, 'index-status serve --scan ~/dev'), h('p', { class: 'mut' }, 'Commands, progress and the log of every run appear here as soon as an index exists.')) : q.length ? h('div', { class: 'bd-q', role: 'group', 'aria-label': 'What to do next' }, h('span', { class: 'bd-cap' }, 'Next'), ...q.map((it, i) => h('button', { type: 'button', class: 'bd-nx' + (i === 0 ? ' bd-first' : ''), 'data-fid': `next-${i}`, title: `${it.a.help}\n${it.a.cmd || ''}`, onclick: () => nextRun(it) }, h('b', {}, it.text), h('span', {}, `${it.ix.id}${it.eta ? ' · ' + it.eta : ''}`)))) : '')
+    $('#bd-queue').replaceChildren(!ixs.length ? h('div', { class: 'bd-nil' }, h('p', {}, 'The dashboard found no session archive, code index or specs index to run.'), h('p', {}, 'Index a project with the code-index or specs-index plugin, or start the dashboard on a folder that has some:'), h('code', {}, 'index-status serve --scan ~/dev'), h('p', { class: 'mut' }, 'Commands, progress and the log of every run appear here as soon as an index exists.')) : q.length ? h('div', { class: 'bd-q', role: 'group', 'aria-label': 'What to do next' }, h('span', { class: 'bd-cap' }, 'Next'), ...q.map((it, i) => h('button', { type: 'button', class: 'bd-nx' + (i === 0 ? ' bd-first' : ''), 'data-fid': `next-${i}`, title: `${it.a.help}\n${it.a.cmd || ''}`, onclick: () => nextRun(it) }, h('b', {}, it.a.id === 'doctor' ? it.text : `${it.text} in ${it.ix.id}`), it.eta ? h('span', {}, it.eta) : ''))) : '')
     $('#bd-bar').replaceChildren(h('div', { class: 'bd-filter', role: 'group', 'aria-label': 'Filter the rows' }, ...FILTERS.map(([id, label]) => h('button', { type: 'button', class: 'bd-chip', 'data-fid': 'f-' + id, 'aria-pressed': String(rowFilter === id), onclick: () => { rowFilter = id; renderSwitch(true); writeHash() } }, label, h('span', { class: 'bd-ct' }, ' ' + countFilter(id)))),
       h('input', { type: 'search', class: 'bd-find', 'data-fid': 'find', 'aria-label': 'Filter indexes by name', placeholder: 'Find an index', value: nameFilter, autocomplete: 'off', spellcheck: 'false', oninput: e => { nameFilter = e.target.value; renderSwitch(true) } }),
       h('button', { type: 'button', class: 'bd-keys', 'data-fid': 'keys', 'aria-expanded': String(keysOpen), onclick: () => toggleKeys() }, 'Keys ', h('kbd', {}, '?'))))
@@ -1043,7 +1080,16 @@ function renderSwitch(force) {
     const out = [h('div', { class: 'bd-head', role: 'row' }, h('span', { role: 'columnheader' }, 'Index'), ...LANES.map(([, l]) => h('span', { role: 'columnheader' }, l)), h('span', { role: 'columnheader', class: 'bd-hl' }, 'Last'), h('span', { class: 'bd-hc' }))]
     let lastPlugin = ''
     const multi = pn => ixs.filter(i => i.plugin === pn).length > 1
-    for (const ix of rows) { if (ix.plugin !== lastPlugin) { lastPlugin = ix.plugin; if (multi(ix.plugin)) out.push(h('div', { class: 'bd-grp', role: 'presentation' }, `${KIND[ix.plugin]} · ${ixs.filter(i => i.plugin === ix.plugin).length}`)) } out.push(rowEl(ix)) }
+    let lastRank = -1
+    const band = x => (x >= 5 ? 5 : x >= 4 ? 4 : 0)
+    for (const ix of rows) {
+      const r = rankOf(ix)
+      if (ix.plugin !== lastPlugin) { lastPlugin = ix.plugin; lastRank = -1; if (multi(ix.plugin)) out.push(h('div', { class: 'bd-grp', role: 'presentation' }, `${KIND[ix.plugin]} · ${ixs.filter(i => i.plugin === ix.plugin).length}`)) }
+      // a quiet label before the settled rows, so the eye lands on the rows with work
+      if (band(r) && band(r) !== band(lastRank) && (lastRank >= 0 || rows.some(o => o.plugin === ix.plugin && rankOf(o) < 4))) out.push(h('div', { class: 'bd-div', role: 'presentation' }, `${band(r) === 4 ? 'Up to date' : 'Empty'} · ${rows.filter(o => o.plugin === ix.plugin && band(rankOf(o)) === band(r)).length}`))
+      lastRank = r
+      out.push(rowEl(ix))
+    }
     if (!rows.length) out.push(h('p', { class: 'bd-quiet' }, 'No index matches this filter.'))
     board.replaceChildren(...out)
     // exactly one lane cell is in the tab order
@@ -1052,6 +1098,7 @@ function renderSwitch(force) {
   }
   renderSheet()
   renderRuns(force)
+  paintTails()
   const rest = DATA.plugins.filter(p => p.state !== 'ok' && p.state !== 'idle')
   let note = $('#bd-note'); if (!note) { note = h('div', { id: 'bd-note' }); $('#bd-main').append(note) }
   note.replaceChildren(...rest.map(p => h('p', { class: 'mut bd-pn' }, `${p.name}: ${p.message || p.state}`)))
@@ -1280,7 +1327,7 @@ async function tick(now) {
       await loadJobs()
       if (!DATA || now === true && !loadedOnce || Date.now() - lastDataAt > wait || (dataAgain && Date.now() > dataAgain)) { if (dataAgain && Date.now() > dataAgain) dataAgain = 0; await loadData(); loadedOnce = true; if (msg.err && Date.now() - msg.at > 8000) say('') }
       renderAll(false)
-      if (sub === 'switch') BLOG.pull(); else if (sub === 'jobs') LOGV2.pull()
+      if (sub === 'switch') { BLOG.pull(); pullTails() } else if (sub === 'jobs') LOGV2.pull()
     }
   } finally { ticking = false; timer = setTimeout(tick, area === 'control' && anyRunning() ? 1000 : area === 'control' ? Math.min(LIVE.interval * 1000, 5000) : LIVE.interval * 1000) }
 }
