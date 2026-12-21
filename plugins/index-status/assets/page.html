@@ -79,6 +79,7 @@ section[hidden]{display:none}
 .g .gv{font-size:30px;font-weight:500;letter-spacing:-.02em;line-height:1}
 .g .gl{font-size:13px;color:var(--mut);line-height:1.35;margin-top:4px}
 .g.bad .gv{color:var(--red)}
+.g.sv1{grid-template-columns:minmax(0,1fr);cursor:pointer}
 .att{border-top:2px solid var(--ink);margin-top:40px;padding-top:12px}
 .att ol{list-style:none;margin:0;padding:0;counter-reset:a;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:40px}
 .att li{padding:11px 0 12px;border-bottom:1px solid var(--rule);display:grid;grid-template-columns:22px minmax(0,1fr);gap:4px 8px}
@@ -190,6 +191,23 @@ td .sb{display:inline-block;height:9px;background:var(--teal);vertical-align:mid
 .wait{background:var(--panel);padding:12px 14px;font-size:14px;color:var(--mut);margin-top:6px}
 .wait b{color:var(--ink);font-weight:600}
 
+/* savings */
+.svfig{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 28px;border-top:2px solid var(--ink);margin-top:14px}
+.svf{padding:12px 0 14px;border-bottom:1px solid var(--rule)}
+.svf .l{font-size:12.5px;color:var(--mut)}
+.svf .v{font-size:28px;font-weight:500;letter-spacing:-.02em;line-height:1.15;margin:3px 0 2px;white-space:nowrap}
+.svf .v small{font-size:13px;color:var(--mut);font-weight:400;letter-spacing:0}
+.svf .n{font-size:12.5px;color:var(--mut);line-height:1.4}
+.svf.cost .v,.svc{color:var(--amber)}
+.svt{display:inline-block;font-size:11px;border:1px solid var(--rule2);border-radius:3px;padding:0 5px;margin-left:6px;color:var(--mut);vertical-align:1px;white-space:nowrap;font-weight:400;letter-spacing:0}
+.svt.m{border-color:var(--teal);color:var(--teal)}
+.sb.svc{background:var(--amber)}
+.svd{margin-top:30px;border-top:2px solid var(--ink);padding-top:12px}
+.svd svg{display:block;overflow:visible}
+.svx{margin-top:10px;font-size:13px}
+@media(max-width:1000px){.svfig{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.svfig{gap:0 16px}.svf .v{font-size:24px}}
+
 /* specs */
 .empty{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:40px;align-items:start}
 .empty .big{font-family:"Libre Caslon Text",Georgia,serif;font-size:clamp(60px,9vw,120px);line-height:.9;color:var(--rule2)}
@@ -233,7 +251,8 @@ footer ol{padding-left:18px}
    <button role="tab" id="t-code" aria-controls="code" data-v="code"><span class="dot r"></span>Code<kbd>3</kbd></button>
    <button role="tab" id="t-specs" aria-controls="specs" data-v="specs"><span class="dot o"></span>Specs<kbd>4</kbd></button>
    <button role="tab" id="t-models" aria-controls="models" data-v="models">Models<kbd>5</kbd></button>
-   <button role="tab" id="t-console" aria-controls="console" data-v="console">Console<kbd>6</kbd></button>
+   <button role="tab" id="t-savings" aria-controls="savings" data-v="savings">Savings<kbd>6</kbd></button>
+   <button role="tab" id="t-console" aria-controls="console" data-v="console">Console<kbd>7</kbd></button>
   </nav>
  </div>
 </header>
@@ -300,6 +319,11 @@ footer ol{padding-left:18px}
 <section role="tabpanel" id="models" aria-labelledby="t-models" hidden>
  <div class="lede"><div><p class="kick">The models behind the indexes · what they made, how fast, and what search got from them</p><h1 id="m-head"></h1><p id="m-sub"></p></div></div>
  <div id="m-body"></div>
+</section>
+
+<section role="tabpanel" id="savings" aria-labelledby="t-savings" hidden>
+ <div class="lede"><div><p class="kick" id="sv-kick">What the indexes saved · against grep and file reads</p><h1 id="sv-head"></h1><p id="sv-sub"></p></div></div>
+ <div id="sv-body"></div>
 </section>
 
 <section role="tabpanel" id="console" aria-labelledby="t-console" hidden>
@@ -670,17 +694,88 @@ let drawModels=()=>{};
   $('m-body').querySelectorAll('[data-flow]').forEach(el=>flow(el,G.find(x=>x.kind===el.dataset.flow).search))};
 }
 
+/* ---------- savings ---------- */
+/* What index calls saved against a fixed baseline (grep plus file reads). Every figure comes from the server's
+   pure function of the ledgers (D.sv); this block only draws. A rule change is a separate series, never a sum. */
+let drawSavings=()=>{};
+const SV=D.sv;
+{if(SV){
+ const MI='\u2212';
+ const tok=n=>{const a=Math.abs(n),s=n<0?MI:'';return a>=1e6?s+(a/1e6).toFixed(a>=1e7?0:1)+'M':a>=1e3?s+(a/1e3).toFixed(a>=1e4?0:1)+'k':s+Math.round(a)};
+ const stok=n=>(n>0?'+':'')+tok(n);
+ const byt=b=>{const a=Math.abs(b),s=b<0?MI:'';return a>=1e6?s+(a/1e6).toFixed(1)+' MB':a>=1e3?s+Math.round(a/1e3)+' kB':s+Math.round(a)+' B'};
+ const usd=x=>(x<0?MI:'')+'$'+Math.abs(x).toFixed(Math.abs(x)<10?2:0);
+ const dur=s=>s<90?Math.round(s)+' s':s<5400?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h';
+ const M='<span class="svt m">measured</span>',E='<span class="svt">estimated</span>';
+ const DAY=864e5,ut=d=>Date.parse(d+'T00:00:00Z');
+ let per='30d',rl=null;try{per=sessionStorage.getItem('ixs-sper')||'30d'}catch(e){}
+ if(!SV.periods.some(p=>p.id===per))per='30d';
+ const cur=()=>{const p=SV.periods.find(x=>x.id===per),r=p.rules.find(x=>x.rule===rl)||p.rules[0]||null;return {p,r}};
+ const fig=(label,value,tag,note,cost)=>`<div class="svf${cost?' cost':''}"><div class="l">${label}${tag}</div><div class="v num">${value}</div><div class="n">${note||'&nbsp;'}</div></div>`;
+ const params=rule=>{const q=SV.indexer_params[String(rule)];return q?`grep result ${fmt(q.grep_bytes)} B, file read cap ${fmt(q.read_cap)} B, ${fmt(q.read_files)} file read per grep, tool output cap ${fmt(q.tool_output_cap)} B${q.conflict?' (the indexers disagree)':''}`:'not reported for this rule (a ledger states the parameters of its current rule only)'};
+ const tipHtml=r=>`<b>How this is counted</b><br>Rule version ${r?r.rule:SV.rules[0]}. Indexer parameters: ${esc(params(r?r.rule:SV.rules[0]))}.<br>Dashboard: PARAMS version ${SV.params.version}, ${SV.params.bytes_per_token} bytes per token.<br><br>Baseline: what grep plus reading the matched files would have put in the context (estimated). Output: bytes the index wrote at the command line (measured at the CLI; the plugin tools reformat it).<br><br>Saved bytes = baseline &minus; output over search, open and call rows, never clamped, so a loss shows as negative. Saved tokens = saved bytes &divide; ${SV.params.bytes_per_token}. Saved calls = baseline calls &minus; calls.<br><br>Only agent calls count. Calls by people, the dashboard and others are listed apart.<br><br>Dollars need prices from the session archive: dollars = saved tokens &times; input price; context carry = saved tokens &times; turns after &times; cache-read price (an upper bound, compaction ignored); follow-up reads = mean bytes read after an index call &times; calls, deducted. Without prices there is no dollar figure.<br><br>Days count back from the newest day in the ledgers.`;
+ {const b=document.createElement('button');b.type='button';b.className='ib';b.textContent='i';b.setAttribute('aria-label','How the savings are counted');
+  const open=()=>{const r=b.getBoundingClientRect();tip.style.maxWidth='440px';showTip({clientX:Math.min(r.left,innerWidth-460),clientY:r.bottom},tipHtml(cur().r))},close=()=>{hideTip();tip.style.maxWidth=''};
+  b.onmouseenter=b.onfocus=b.onclick=open;b.onmouseleave=b.onblur=close;b.onkeydown=e=>{if(e.key==='Escape')close()};$('sv-kick').append(' ',b)}
+
+ function chart(host,p,r){const W=host.clientWidth||600,H=150,top=16,bot=18;
+  const from=ut(p.from),to=ut(p.to),n0=Math.round((to-from)/DAY)+1,n=Math.min(n0,400),x0=to-(n-1)*DAY,bw=W/n;
+  const by=Object.fromEntries(r.days.map(d=>[d.day,d])),key=t=>new Date(t).toISOString().slice(0,10);
+  const vals=Array.from({length:n},(_,i)=>{const k=key(x0+i*DAY);return {k,v:by[k]?by[k].saved_tokens:0,d:by[k]||null}});
+  const mp=Math.max(0,...vals.map(d=>d.v)),mn=Math.max(0,...vals.map(d=>-d.v)),span=Math.max(1,mp+mn),ph=H-top-bot;
+  const base=top+(mn>0?ph*mp/span:ph),sc=ph/span;
+  const rects=vals.map((d,i)=>d.v?`<rect data-i="${i}" x="${(i*bw+(bw>3?.5:0)).toFixed(2)}" y="${(d.v>0?base-d.v*sc:base).toFixed(2)}" width="${Math.max(1,bw-(bw>3?1:0)).toFixed(2)}" height="${Math.max(1.5,Math.abs(d.v)*sc).toFixed(2)}" fill="${d.v>0?'var(--teal)':'var(--amber)'}"/>`:'').join('');
+  const hi=vals.reduce((a,d)=>d.v>a.v?d:a,vals[0]),lo=vals.reduce((a,d)=>d.v<a.v?d:a,vals[0]);
+  const lab=(d,i,above)=>{const x=i*bw+bw/2,right=x>W*.7;return `<text class="ann" x="${(right?x-4:x+4).toFixed(1)}" y="${above?Math.max(10,base-d.v*sc-4):Math.min(H-bot-2,base-d.v*sc+12)}" text-anchor="${right?'end':'start'}">${stok(d.v)} · ${dfmt(day(d.k))}</text>`};
+  const ticks=[];for(let i=0;i<n;i+=Math.max(1,Math.ceil(n/6)))ticks.push(i);
+  host.innerHTML=`<svg width="${W}" height="${H}" role="img" aria-label="Net tokens saved per day, ${dfmt(day(vals[0].k))} to ${dfmt(day(vals[n-1].k))}: best ${stok(hi.v)} on ${dfmt(day(hi.k))}${lo.v<0?`, worst ${stok(lo.v)} on ${dfmt(day(lo.k))}`:''}">
+   <line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="var(--rule2)"/><text x="0" y="${base-3}" class="ann" style="fill:var(--mut)">0</text>${rects}
+   ${hi.v>0?lab(hi,vals.indexOf(hi),true):''}${lo.v<0?lab(lo,vals.indexOf(lo),false):''}
+   ${ticks.map(i=>`<text x="${(i*bw+bw/2).toFixed(1)}" y="${H-3}" text-anchor="${i===0?'start':'middle'}">${dfmt(day(vals[i].k))}</text>`).join('')}</svg>`;
+  host.querySelectorAll('rect[data-i]').forEach(el=>{const d=vals[+el.dataset.i];el.onmousemove=e=>showTip(e,`<b>${dfmt(day(d.k),{weekday:'short'})}</b><br>Net <b>${stok(d.v)}</b> tokens (estimated)<br>${fmt(d.d.calls)} agent calls<br>Output ${byt(d.d.out_b)} (measured)<br>Baseline ${byt(d.d.base_b)} (estimated)`);el.onmouseleave=hideTip})}
+
+ drawSavings=()=>{const {p,r}=cur(),body=$('sv-body');
+  $('sv-head').textContent=r?r.reading:`No index was called by an agent in the ${p.label}.`;
+  $('sv-sub').textContent=p.from?`${dfmt(day(p.from))} to ${dfmt(day(p.to),{year:'numeric'})}, counted back from the newest day in the ledgers.`:'No call is recorded yet.';
+  const seg=(attr,items,sel)=>`<div class="seg" role="group" aria-label="${attr==='per'?'Period':'Rule version'}">${items.map(([k,l])=>`<button data-${attr}="${k}" aria-pressed="${String(k)===String(sel)}">${l}</button>`).join('')}</div>`;
+  let h=`<div class="mctl"><span>${seg('per',SV.periods.map(x=>[x.id,{'7d':'7 days','30d':'30 days',all:'All time'}[x.id]]),per)}</span>${p.rules.length>1?`<span>${seg('rule',p.rules.map(x=>[x.rule,'Rule '+x.rule]),r.rule)}</span>`:''}</div>`;
+  if(!r){body.innerHTML=h+`<div class="wait"><b>No agent call in this period.</b></div>`;wire();return}
+  const t=r.total,neg=t.saved_tokens<0,o=r.other,oth=o.human+o.lab+o.other,ar=SV.archive;
+  const f=[fig('Net saved',`${stok(t.saved_tokens)}<small> tokens</small>`,E,`${byt(t.saved_bytes)} · ${stok(t.saved_calls)} calls`,neg),
+   fig('Index output',byt(t.out_b),M,`${fmt(t.calls)} agent calls, ${fmt(t.zero)} found nothing`),
+   fig('Grep and reads would have been',byt(t.base_b),E,`${fmt(t.base_c)} tool calls`)];
+  if(t.tokens_after_followup!=null)f.push(fig('After follow-up reads',`${stok(t.tokens_after_followup)}<small> tokens</small>`,E,`${tok(t.followup_tokens)} tokens of file reads that followed index calls`,t.tokens_after_followup<0));
+  if(t.usd!=null)f.push(fig('Input price saved',usd(t.usd),E,`from the session archive${t.followup_usd!=null?` · follow-up reads ${usd(-t.followup_usd)}`:''}${t.carry_usd!=null?` · context carry up to ${usd(t.carry_usd)}`:''}`,t.usd<0));
+  if(SV.build)f.push(fig('Models building the indexes',dur(SV.build.wall_ms/1000),M,`${tok(SV.build.tokens)} tokens · since ${dfmt(new Date(SV.build.since))} · all time`));
+  const cal=SV.calibration;
+  f.push(fig('Parameters vs the archive',cal.state==='calibrated'?'calibrated':cal.state==='differs'?'differ':'not checked',cal.state==='none'?'':M,cal.state==='none'?'needs the session archive':cal.items.map(i=>`${i.label} ${i.indexer==null?'–':fmt(i.indexer)} / ${i.archive==null?'–':fmt(i.archive)}`).join(' · ')));
+  h+=`<div class="svfig">${f.join('')}</div>`;
+  const mx=Math.max(1,...r.by_index.map(x=>Math.abs(x.saved_tokens)));
+  const row=x=>`<tr><td>${esc(x.label)}</td><td>${fmt(x.calls)}</td><td>${fmt(x.zero)}</td><td>${byt(x.out_b)}</td><td>${byt(x.base_b)}</td><td><i class="sb${x.saved_tokens<0?' svc':''}" style="width:${Math.max(1,Math.round(Math.abs(x.saved_tokens)/mx*60))}px"></i><span class="num${x.saved_tokens<0?' svc':''}">${stok(x.saved_tokens)}</span></td><td>${stok(x.saved_calls)}</td></tr>`;
+  h+=`<div class="blk"><div class="secthead"><h2>By index</h2><span class="mut">Agent calls only</span></div><div class="scroll"><table class="mt"><thead><tr><th>Index</th><th>Calls ${M}</th><th>Found nothing ${M}</th><th>Output ${M}</th><th>Grep and reads ${E}</th><th>Saved tokens ${E}</th><th>Saved calls ${E}</th></tr></thead><tbody>${r.by_index.map(row).join('')}</tbody></table></div>
+   ${oth?`<p class="sm mut svx">Not counted: ${[[o.human,'by people'],[o.lab,'by the dashboard'],[o.other,'by other callers']].filter(x=>x[0]).map(x=>`${fmt(x[0])} ${x[1]}`).join(', ')} ${M}</p>`:''}</div>`;
+  h+=`<div class="svd"><div class="secthead"><h2>Net saving per day</h2><span class="mut">tokens, ${'estimated'} · amber is a day that cost more than it saved</span></div><div id="sv-chart"></div>
+   <details class="tv"><summary>The same as a table</summary><div class="scroll"><table class="mt"><thead><tr><th>Day</th><th>Output ${M}</th><th>Grep and reads ${E}</th><th>Saved tokens ${E}</th></tr></thead><tbody>${r.days.slice().reverse().map(d=>`<tr><td>${dfmt(day(d.day),{year:'numeric'})}</td><td>${byt(d.out_b)}</td><td>${byt(d.base_b)}</td><td class="${d.saved_tokens<0?'svc':''}">${stok(d.saved_tokens)}</td></tr>`).join('')}</tbody></table></div></details></div>`;
+  body.innerHTML=h;chart($('sv-chart'),p,r);wire()};
+ function wire(){$('sv-body').querySelectorAll('[data-per]').forEach(b=>b.onclick=()=>{per=b.dataset.per;try{sessionStorage.setItem('ixs-sper',per)}catch(e){}drawSavings()});
+  $('sv-body').querySelectorAll('[data-rule]').forEach(b=>b.onclick=()=>{rl=+b.dataset.rule;drawSavings()})}
+ /* the Overview headline: net tokens, 30 days, newest rule */
+ {const p=SV.periods.find(x=>x.id==='30d'),r=p.rules[0];
+  if(r){const neg=r.total.saved_tokens<0;$('gauges').insertAdjacentHTML('beforeend',`<div class="g sv1" role="link" tabindex="0" data-go="savings"><div><div class="gv num${neg?' svc':''}">${stok(r.total.saved_tokens)}</div><div class="gl"><b style="color:var(--ink);font-weight:500">Tokens saved, 30 days</b>${E}<br>${neg?'cost, rule '+r.rule:'against grep and file reads, rule '+r.rule}</div></div></div>`);
+   const g=$('gauges').querySelector('.sv1');g.onclick=()=>go('savings');g.onkeydown=e=>{if(e.key==='Enter')go('savings')}}}
+}}
+
 /* ---------- routing, keys, resize ---------- */
-const all=['overview','sessions','code','specs','models','console'];const views=all.filter(v=>v==='overview'||v==='console'||D.have[v]);all.forEach(v=>{if(!views.includes(v))$('t-'+v).hidden=true});views.forEach((v,i)=>{const k=$('t-'+v).querySelector('kbd');if(k)k.textContent=i+1});const drawn={};
+const all=['overview','sessions','code','specs','models','savings','console'];const views=all.filter(v=>v==='overview'||v==='console'||D.have[v]);all.forEach(v=>{if(!views.includes(v))$('t-'+v).hidden=true});views.forEach((v,i)=>{const k=$('t-'+v).querySelector('kbd');if(k)k.textContent=i+1});const drawn={};
 function go(v,push=true){if(!views.includes(v))v='overview';views.forEach(x=>{$(x).hidden=x!==v;$('t-'+x).setAttribute('aria-selected',x===v);$('t-'+x).tabIndex=x===v?0:-1});
  if(push&&location.hash.slice(1)!==v)history.replaceState(null,'','#'+v);try{localStorage.setItem('ixs-view',v)}catch(e){}
- if(!drawn[v]){drawn[v]=1;if(v==='overview'&&S.days.length)drawMulti();if(v==='sessions'&&S.days.length){drawCal();drawTM();drawRhythm()}if(v==='code'){drawRepos();drawDetail();drawMap()}if(v==='models')drawModels()}window.scrollTo({top:0})}
+ if(!drawn[v]){drawn[v]=1;if(v==='overview'&&S.days.length)drawMulti();if(v==='sessions'&&S.days.length){drawCal();drawTM();drawRhythm()}if(v==='code'){drawRepos();drawDetail();drawMap()}if(v==='models')drawModels();if(v==='savings')drawSavings()}window.scrollTo({top:0})}
 $('tabs').querySelectorAll('button').forEach((b,i)=>{b.onclick=()=>go(b.dataset.v);b.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const vi=views.indexOf(b.dataset.v),n=views[(vi+(e.key==='ArrowRight'?1:views.length-1))%views.length];go(n);$('t-'+n).focus()}}});
 addEventListener('keydown',e=>{if(e.target.closest('input,textarea')||e.metaKey||e.ctrlKey||e.altKey)return;const n=+e.key;if(n>=1&&n<=views.length)go(views[n-1])});
 addEventListener('hashchange',()=>go(location.hash.slice(1),false));
 let saved=null;try{saved=localStorage.getItem('ixs-view')}catch(e){}
 go(location.hash.slice(1)||saved||'overview',false);
-let rt;const ro=new ResizeObserver(()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('overview').hidden){if(S.days.length)drawMulti()}else drawn.overview=0;if(!$('sessions').hidden){if(S.days.length){drawCal();drawTM();drawRhythm()}}else drawn.sessions=0;if(!$('code').hidden)drawMap();else drawn.code=0;if(!$('models').hidden)drawModels();else drawn.models=0},150)});ro.observe(document.body);
+let rt;const ro=new ResizeObserver(()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('overview').hidden){if(S.days.length)drawMulti()}else drawn.overview=0;if(!$('sessions').hidden){if(S.days.length){drawCal();drawTM();drawRhythm()}}else drawn.sessions=0;if(!$('code').hidden)drawMap();else drawn.code=0;if(!$('models').hidden)drawModels();else drawn.models=0;if(!$('savings').hidden)drawSavings();else drawn.savings=0},150)});ro.observe(document.body);
 }
 </script>
 </body>
