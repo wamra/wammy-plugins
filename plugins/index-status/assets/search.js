@@ -96,7 +96,7 @@ const IXLab = window.IXLab = {
     regs.set(def.id, { def, el, inst: null, mounted: false, order: def.order ?? 100 })
     if (built) { buildSwitch(); layout() }
   },
-  views: () => [...regs.values()].sort((a, b) => a.order - b.order).map(r => r.def),
+  views: () => orderedRegs().map(r => r.def),
   select(key) { if (state.selected !== (key ?? null)) set({ selected: key ?? null }) },
   hover(key) { if (state.hover !== (key ?? null)) set({ hover: key ?? null }) },
   focusStage(id) { set({ focusStage: state.focusStage === id ? null : (id ?? null) }) },
@@ -170,6 +170,8 @@ function setIndex(c, quiet) {
   store.set('ixs-lab-ix', c.key)
   const modes = c.modes || ['auto']
   set({ index: { plugin: c.plugin, index: c.index, kind: c.kind, path: c.path, key: c.key }, result: null, selected: null, hover: null, focusStage: null, error: '', filters: {}, mode: modes.includes(state.mode) ? state.mode : 'auto' })
+  if (!offered(regs.get(activeView))) { activeView = 'results'; state.view = 'results' }   // the view picked belongs to another plugin
+  if (built) { buildSwitch(); layout() }
   if (!quiet) { buildPicker(); buildFilters(); buildModes(); updateStatus() }
 }
 
@@ -437,7 +439,9 @@ function buildFilters() {
 }
 
 // ---- views: switcher and placement --------------------------------------------------------------------------------------
-const orderedRegs = () => [...regs.values()].sort((a, b) => a.order - b.order)
+// a view may be offered for some plugins only: def.only = ['code-index']; def.solo = true hides the Plan strip above it
+const offered = r => !!r && (!r.def.only || r.def.only.includes(state.index?.plugin))
+const orderedRegs = () => [...regs.values()].filter(offered).sort((a, b) => a.order - b.order)
 function buildSwitch() {
   const list = orderedRegs()
   sw.replaceChildren(h('div', { class: 'lab-row', role: 'tablist', 'aria-label': 'Search views' }, ...list.map((r, i) => h('button', { type: 'button', role: 'tab', id: 'vwtab-' + r.def.id, 'data-fid': 'vw-' + r.def.id, 'aria-selected': String(activeView === r.def.id), 'aria-controls': activeView === r.def.id ? 'vwpanel-' + r.def.id : null, tabindex: activeView === r.def.id ? 0 : -1, onclick: () => showView(r.def.id), onkeydown: e => {
@@ -448,7 +452,7 @@ function buildSwitch() {
   centre(); requestAnimationFrame(centre)
 }
 function showView(id) {
-  if (!regs.has(id)) return
+  if (!offered(regs.get(id))) return
   activeView = id
   set({ view: id })
   store.set('ixs-lab-view', id)
@@ -458,7 +462,7 @@ const wide = () => innerWidth >= 1400
 const narrow = () => innerWidth < 900
 function shown() {
   // which views are on screen, and in which slot
-  const plan = { plan: true, a: null, b: null }
+  const plan = { plan: !regs.get(activeView)?.def.solo, a: null, b: null }
   const isPR = activeView === 'plan' || activeView === 'results'
   if (narrow()) { plan.plan = activeView === 'plan'; plan.a = activeView === 'plan' ? null : activeView; return plan }
   if (dense && wide()) { plan.a = 'results'; plan.b = isPR ? (regs.has('map') ? 'map' : null) : activeView; return plan }
@@ -616,7 +620,7 @@ function build() {
   ensureCss()
   buildBar(); buildPicker(); buildFilters(); buildSwitch()
   S.srchWrap.replaceChildren(root)
-  const saved = store.get('ixs-lab-view'); if (saved && regs.has(saved)) { activeView = saved; state.view = saved }
+  const saved = store.get('ixs-lab-view'); if (saved && offered(regs.get(saved))) { activeView = saved; state.view = saved }
   state.theme = resolveTheme()
   new MutationObserver(() => { const t = resolveTheme(); if (t !== state.theme) set({ theme: t }) }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { const t = resolveTheme(); if (t !== state.theme) set({ theme: t }) })

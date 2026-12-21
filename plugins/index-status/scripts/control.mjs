@@ -590,13 +590,13 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
   const labCaps = new Map() // binary argv joined -> { explain, vectors, at }
   async function capsOf(plugin) {
     const bin = binFor(plugin)
-    if (!bin) return { explain: false, vectors: false, available: false }
+    if (!bin) return { explain: false, vectors: false, graph: false, available: false }
     const k = bin.join('\0')
     const hit = labCaps.get(k)
     if (hit) return hit
-    const [s, v] = await Promise.all([runCmd([...bin, 'search', '--help'], undefined, 15_000), runCmd([...bin, 'vectors', '--help'], undefined, 15_000)])
-    const sText = s.stdout + s.stderr, vText = v.stdout + v.stderr
-    const caps = { available: true, explain: /(^|\s)-{1,2}explain\b/m.test(sText), vectors: /Usage of vectors/i.test(vText) && /-limit\b/.test(vText) }
+    const [s, v, g] = await Promise.all([runCmd([...bin, 'search', '--help'], undefined, 15_000), runCmd([...bin, 'vectors', '--help'], undefined, 15_000), plugin === 'code-index' ? runCmd([...bin, 'graph', '--help'], undefined, 15_000) : { stdout: '', stderr: '' }])
+    const sText = s.stdout + s.stderr, vText = v.stdout + v.stderr, gText = g.stdout + g.stderr
+    const caps = { available: true, explain: /(^|\s)-{1,2}explain\b/m.test(sText), vectors: /Usage of vectors/i.test(vText) && /-limit\b/.test(vText), graph: /Usage of graph/i.test(gText) && /-level\b/.test(gText) }
     // a binary that could not even start is not cached: the next call tries again
     if (!s.spawnError) labCaps.set(k, caps)
     return caps
@@ -704,11 +704,44 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
     try { return { status: 200, text: await p } } finally { vecFlight.delete(fk) }
   }
 
+  // GET /api/graph: the call graph around one symbol, file or package, as the code indexer prints it (`graph --json`), verbatim
+  const GRAPH_ENUMS = { dir: ['in', 'out', 'both'], level: ['symbol', 'file', 'package'] }
+  async function doGraph(url, signal) {
+    const ix = findIndex(url.searchParams.get('plugin') || 'code-index', url.searchParams.get('index'), url.searchParams.get('path') || '')
+    if (ix.plugin !== 'code-index') throw bad('only code-index has a graph')
+    const enumParam = (name, def) => { const v = url.searchParams.get(name); if (v === null || v === '') return def; if (!GRAPH_ENUMS[name].includes(v)) throw bad(`${name} must be one of ${GRAPH_ENUMS[name].join(', ')}`); return v }
+    const intParam = (name, def, lo, hi) => { const v = url.searchParams.get(name); if (v === null || v === '') return def; if (!/^\d{1,3}$/.test(v) || +v < lo || +v > hi) throw bad(`${name} must be a whole number from ${lo} to ${hi}`); return +v }
+    const flagParam = name => { const v = url.searchParams.get(name); if (v === null || v === '' || v === '0') return false; if (v === '1') return true; throw bad(`${name} must be 0 or 1`) }
+    const target = (url.searchParams.get('target') || '').replace(/\0/g, '').trim()
+    if (!target) throw bad('target is required')
+    if (target.length > 300 || /[\r\n]/.test(target)) throw bad('target must be one line of at most 300 characters')
+    const dir = enumParam('dir', 'both'), level = enumParam('level', 'symbol')
+    const depth = intParam('depth', 2, 1, 5), cap = intParam('cap', 25, 1, 50)
+    const tests = flagParam('tests'), exact = flagParam('exact')
+    if (tests && (level !== 'symbol' || dir === 'out')) throw bad('tests needs level symbol and a direction of in or both')
+    const bin = binFor(ix.plugin)
+    if (!bin) throw new HttpError(409, `${ix.plugin} is not available`)
+    const caps = await capsOf(ix.plugin)
+    if (!caps.graph) return { ok: false, error: 'binary has no graph command', stderr_tail: '' }
+    const argv = [...bin, 'graph', '--json', '--dir', dir, '--depth', String(depth), '--cap', String(cap), '--level', level, ...(tests ? ['--tests'] : []), ...(exact ? ['--exact'] : []), '--', target]
+    const t0 = Date.now()
+    const r = await runLab(argv, labCwd(ix.plugin, ix), 60_000, signal)
+    log(`graph on ${ix.plugin} ${ix.id}: ${level} ${dir} depth ${depth} -> exit ${r.code} in ${Date.now() - t0} ms`)   // the target is not logged
+    if (r.aborted) return { ok: false, error: 'cancelled', stderr_tail: '' }
+    if (r.code !== 0) {
+      const err = stderrTail(r.stderr)
+      return { ok: false, error: r.killed ? 'the graph did not finish within 60 s' : (err.split('\n').pop() || `exit ${r.code}`), stderr_tail: err }
+    }
+    let out
+    try { out = JSON.parse(r.stdout) } catch { return { ok: false, error: 'the indexer did not print JSON', stderr_tail: stderrTail(r.stderr) } }
+    return isObj(out) ? out : { ok: false, error: 'the indexer printed something other than an object', stderr_tail: '' }
+  }
+
   async function doCapabilities() {
     const list = []
     for (const ix of indexesNow().filter(i => ACTIONS[i.plugin])) {
       const caps = await capsOf(ix.plugin)
-      list.push({ plugin: ix.plugin, index: ix.id, path: ix.path || '', kind: ix.kind, key: keyOf(ix), available: caps.available !== false, explain: !!caps.explain, vectors: !!caps.vectors, modes: LAB_MODES[ix.plugin], filters: Object.entries(LAB_FILTERS[ix.plugin] || {}).map(([name, r]) => ({ name, hint: r.hint })) })
+      list.push({ plugin: ix.plugin, index: ix.id, path: ix.path || '', kind: ix.kind, key: keyOf(ix), available: caps.available !== false, explain: !!caps.explain, vectors: !!caps.vectors, graph: !!caps.graph, modes: LAB_MODES[ix.plugin], filters: Object.entries(LAB_FILTERS[ix.plugin] || {}).map(([name, r]) => ({ name, hint: r.hint })) })
     }
     return { schema: 'index-status-search-capabilities/1', indexes: list }
   }
@@ -777,6 +810,12 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
         const ac = new AbortController()
         res.on('close', () => { if (!res.writableEnded) ac.abort() })
         return json(res, 200, await doSearch(await jsonBody(req), ac.signal))
+      }
+      if (p === '/api/graph') {
+        only('GET')
+        const ac = new AbortController()
+        res.on('close', () => { if (!res.writableEnded) ac.abort() })
+        return json(res, 200, await doGraph(url, ac.signal))
       }
       if (p === '/api/vectors') {
         only('GET')

@@ -17,6 +17,8 @@ const css = `
 .rr .rk{font:600 13px "JetBrains Mono",ui-monospace,monospace;color:var(--mut);padding-top:1px}
 .rr .tt{font-weight:600;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
 .rr .sb{font:11.5px "JetBrains Mono",ui-monospace,monospace;color:var(--mut);overflow-wrap:anywhere}
+.rr .gb{background:none;border:0;border-bottom:1px solid var(--rule2);color:var(--teal);font:11.5px "JetBrains Mono",ui-monospace,monospace;padding:0;margin-left:10px;min-height:20px;cursor:pointer}
+.rr .gb:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .rr .dup{font:11px "JetBrains Mono",ui-monospace,monospace;color:var(--mut);margin-left:8px;border-bottom:1px dotted var(--mut);white-space:nowrap}
 .rr .sn{font-size:12.5px;color:var(--mut);line-height:1.4;margin-top:2px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .rr .lg2{display:flex;flex-wrap:wrap;gap:3px 6px;justify-content:flex-end;max-width:210px}
@@ -55,14 +57,16 @@ L.register({
       const dups = L.logic.duplicates(m.explain, m.hits).of
       const sg = v => (Number(v) < 0 ? '−' + Math.abs(Number(v)).toFixed(sc.digits) : Number(v).toFixed(sc.digits))
       list.append(h('div', { class: 'rr hd', role: 'presentation' }, h('span', {}, '#'), h('span', {}, 'Hit'), h('span', { class: 'lgh' }, 'Rank in each leg'), h('span', { style: 'text-align:right', title: sc.hint }, sc.label + (cmap.size ? ' · cosine' : ''))))
+      const graphable = !!(st.index?.plugin === 'code-index' && typeof L.openGraph === 'function' && L.caps()?.indexes?.find(c => c.key === st.index.key)?.graph)
       for (const x of m.hits) {
         const lab = L.label(x.top, st.index?.plugin, x.key)
+        const canGraph = graphable && !!x.top && !!(x.top.path || x.top.qualified_name || x.top.name)
         const ranks = legIds.map(id => ({ id, v: x.legs?.[id] }))
         const best = Math.min(...ranks.filter(r => r.v).map(r => r.v.rank), Infinity)
         const chips = ranks.map(r => r.v ? h('span', { class: 'chip' + (r.v.rank === best && ranks.filter(q => q.v).length > 1 ? ' top' : ''), 'data-leg': r.id, title: `${r.id}: rank ${r.v.rank}, raw ${r.v.raw}${r.v.cosine != null ? ', cosine ' + r.v.cosine : ''}` }, `${r.id} ${r.v.rank}`) : h('span', { class: 'chip no', 'data-leg': r.id, title: `${r.id}: not found by this leg` }, `${r.id} –`))
         const row = h('div', { class: 'rr', role: 'option', id: idOf(x.key), 'data-key': x.key, 'aria-selected': 'false', 'aria-label': `${x.rank}. ${lab.full}${lab.subFull ? ', ' + lab.subFull : ''}`, onclick: () => L.select(L.state.selected === x.key ? null : x.key), onmouseenter: () => L.hover(x.key), onmouseleave: () => L.hover(null) },
           h('span', { class: 'rk' }, String(x.rank)),
-          h('div', {}, h('div', { class: 'tt', title: lab.full }, lab.title), lab.sub || dups.has(x.key) ? h('div', { class: 'sb' }, h('span', { title: lab.subFull }, lab.sub), dups.has(x.key) ? h('span', { class: 'dup', title: `cosine ${dups.get(x.key).cos.toFixed(3)} to hit ${dups.get(x.key).rank}` }, `same text as #${dups.get(x.key).rank}`) : '') : '', lab.body ? h('div', { class: 'sn' }, clip(lab.body, 220)) : ''),
+          h('div', {}, h('div', { class: 'tt', title: lab.full }, lab.title), lab.sub || dups.has(x.key) || canGraph ? h('div', { class: 'sb' }, h('span', { title: lab.subFull }, lab.sub), canGraph ? h('button', { type: 'button', class: 'gb', title: 'Open the call graph of this hit', 'aria-label': `Open the call graph of ${lab.full}`, onclick: e => { e.stopPropagation(); L.openGraph(x.top) } }, 'Graph') : '', dups.has(x.key) ? h('span', { class: 'dup', title: `cosine ${dups.get(x.key).cos.toFixed(3)} to hit ${dups.get(x.key).rank}` }, `same text as #${dups.get(x.key).rank}`) : '') : '', lab.body ? h('div', { class: 'sn' }, clip(lab.body, 220)) : ''),
           h('div', { class: 'lg2' }, ...chips),
           h('div', { class: 'sc' }, h('div', { title: `${sc.label} ${x.score}` }, sg(x.score)), h('div', { class: 'bar2', 'aria-hidden': 'true' }, h('i', { style: `width:${sc.bar(x.score).toFixed(1)}%` })), cmap.has(x.key) ? h('div', { class: 'rs-cs' }, `cos ${Number(cmap.get(x.key)).toFixed(3)}`) : ''))
         list.append(row); rows.push({ x, row })

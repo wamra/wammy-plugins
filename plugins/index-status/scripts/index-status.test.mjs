@@ -607,14 +607,14 @@ test('control: config reports the active preset and the source of preset values,
 
 // Fake indexers that record argv and the metrics variables of every search and vectors call. `new` ones know
 // --explain and vectors; the `old` one prints no such option in its help and refuses the flag.
-function fakeLab(t) {
+function fakeLab(t, { codeGraph = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-lab-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const root = path.join(dir, 'proj')
   repoDirs(dir, ['proj'], 'code.db', 'specs.db')
   fs.writeFileSync(path.join(root, '.index', 'x.db'), 'db')
   const log = path.join(dir, 'calls.log')
-  const mk = (name, env, { legacy = false } = {}) => {
+  const mk = (name, env, { legacy = false, graph = false } = {}) => {
     const f = path.join(dir, name)
     const envFile = path.join(dir, name + '.json')
     fs.writeFileSync(envFile, JSON.stringify(env))
@@ -625,6 +625,14 @@ function fakeLab(t) {
       legacy
         ? `if [ "$1" = search ] && [ "$2" = --help ]; then echo "Usage of search:" >&2; echo "  -json" >&2; exit 0; fi\nif [ "$1" = vectors ]; then echo "unknown command vectors" >&2; exit 2; fi\nif [ "$1" = search ]; then echo "flag provided but not defined: -explain" >&2; exit 2; fi`
         : `if [ "$1" = search ] && [ "$2" = --help ]; then echo "Usage of search:" >&2; echo "  -explain" >&2; echo "  -json" >&2; exit 0; fi\nif [ "$1" = vectors ] && [ "$2" = --help ]; then echo "Usage of vectors:" >&2; echo "  -limit int" >&2; exit 0; fi`,
+      graph ? [
+        `if [ "$1" = graph ] && [ "$2" = --help ]; then echo "Usage of graph:" >&2; echo "  -level string" >&2; exit 0; fi`,
+        `if [ "$1" = graph ]; then`,
+        `  { echo "CALL ${name} graph"; for a in "$@"; do printf 'ARG[%s]\\n' "$a"; done; echo "ENV c=$CODE_INDEX_METRICS"; } >> "${log}"`,
+        `  case "$*" in *NOSYM*) echo 'graph: no symbol matches "x"' >&2; exit 1;; *NOJSON*) echo "plain text"; exit 0;; *SLOWGRAPH*) exec sleep 30;; esac`,
+        `  echo '{"schema":"code-graph/1","target":{"id":"n1","kind":"function","qualified_name":"f","path":"a.go","line":3,"depth":0,"more_in":0,"more_out":0,"unresolved":0},"dir":"both","depth":1,"cap":25,"level":"symbol","exact":false,"tests_only":false,"stale_files":0,"nodes":[{"id":"n1","kind":"function","qualified_name":"f","path":"a.go","line":3,"depth":0,"more_in":0,"more_out":0,"unresolved":0}],"edges":[],"notes":[]}'; exit 0`,
+        `fi`,
+      ].join('\n') : '',
       legacy ? '' : [
         `if [ "$1" = search ]; then`,
         `  { echo "CALL ${name} search"; for a in "$@"; do printf 'ARG[%s]\\n' "$a"; done; echo "ENV s=$SESSION_INDEX_METRICS c=$CODE_INDEX_METRICS p=$SPECS_INDEX_METRICS"; } >> "${log}"`,
@@ -641,12 +649,12 @@ function fakeLab(t) {
   const oldDoc = envelope('code-index', [{ id: 'old', kind: 'code', path: root, state: 'ok', stages: [stage('files', 'Files', 1, 1)], counts: {}, attention: [], checks: [] }])
   const sessionBin = mk('session-index', sessions)
   const specsBin = mk('specs-index', specs)
-  const codeBin = mk('code-index', oldDoc, { legacy: true })
+  const codeBin = mk('code-index', oldDoc, codeGraph ? { graph: true } : { legacy: true })
   return { dir, root, log, args: ['--only', 'session-index,specs-index,code-index', '--root', root, '--bin', `session-index=${sessionBin}`, '--bin', `specs-index=${specsBin}`, '--bin', `code-index=${codeBin}`] }
 }
 
-async function labSetup(t) {
-  const f = fakeLab(t)
+async function labSetup(t, opts) {
+  const f = fakeLab(t, opts)
   const child = spawn('node', [SCRIPT, 'serve', '--foreground', '--port', '0', '--interval', '5', ...f.args], { cwd: f.dir, env })
   t.after(() => child.kill())
   let stderr = ''
@@ -733,6 +741,96 @@ test('search lab: caps and bad input are 400 and run nothing', async t => {
   assert.ok(!/CALL/.test(c.calls()), 'nothing was run')
 })
 
+// ---- graph view: /api/graph and the capability probe --------------------------------------------------------------------
+const gq = (c, o = {}) => c.api('api/graph?' + new URLSearchParams({ plugin: 'code-index', index: 'old', target: 'f', ...o }).toString())
+const graphArgs = c => [...c.calls().matchAll(/^ARG\[(.*)\]$/gm)].map(m => m[1])
+
+test('graph: the capability probe reports graph per binary, and an old binary is told so instead of being run', async t => {
+  const c = await labSetup(t)
+  const caps = (await c.api('api/search/capabilities')).json.indexes
+  assert.equal(caps.find(x => x.plugin === 'code-index').graph, false, 'a binary without graph')
+  assert.equal(caps.find(x => x.plugin === 'session-index').graph, false)
+  const r = await gq(c)
+  assert.equal(r.status, 200)
+  assert.equal(r.json.ok, false)
+  assert.equal(r.json.error, 'binary has no graph command')
+  assert.ok(!/CALL code-index graph/.test(c.calls()), 'the old binary was never asked for a graph')
+  const g = await labSetup(t, { codeGraph: true })
+  assert.equal((await g.api('api/search/capabilities')).json.indexes.find(x => x.plugin === 'code-index').graph, true)
+})
+
+test('graph: auth, method and the plugin are checked; argv hygiene, the target goes after --, the metrics log is off', async t => {
+  const c = await labSetup(t, { codeGraph: true })
+  assert.equal((await c.api('api/graph?plugin=code-index&index=old&target=f', {})).status, 403, 'token required')
+  assert.equal((await request('POST', c.url + 'api/graph', { headers: c.J, body: '{}' })).status, 405)
+  assert.equal((await c.api('api/graph?plugin=code-index&index=old&target=f', { ...c.H, origin: 'http://evil.example' })).status, 403, 'foreign origin')
+  assert.equal((await c.api('api/graph?plugin=specs-index&index=proj&target=f')).status, 400, 'only code-index has a graph')
+  const r = await gq(c, { target: '--evil -x "$(rm -rf)"', dir: 'in', depth: '3', cap: '10', level: 'file', exact: '1' })
+  assert.equal(r.status, 200)
+  assert.equal(r.json.schema, 'code-graph/1', 'the indexer JSON comes back verbatim')
+  assert.deepEqual(graphArgs(c), ['graph', '--json', '--dir', 'in', '--depth', '3', '--cap', '10', '--level', 'file', '--exact', '--', '--evil -x "$(rm -rf)"'])
+  assert.match(c.calls(), /ENV c=off/)
+  await new Promise(r => setTimeout(r, 200))
+  assert.ok(!c.stderr().includes('evil'), 'the target is never logged')
+  assert.match(c.stderr(), /graph on code-index old: file in depth 3 -> exit 0/)
+  // defaults and the tests flag
+  await gq(c, {})
+  assert.deepEqual(graphArgs(c).slice(-12), ['graph', '--json', '--dir', 'both', '--depth', '2', '--cap', '25', '--level', 'symbol', '--', 'f'], 'the defaults of the server')
+  await gq(c, { tests: '1' })
+  assert.ok(graphArgs(c).includes('--tests'))
+})
+
+test('graph: bad enums, clamps and a missing target are 400 and run nothing', async t => {
+  const c = await labSetup(t, { codeGraph: true })
+  const bad = async (o, re) => { const r = await gq(c, o); assert.equal(r.status, 400, JSON.stringify(o)); assert.match(r.json.error, re) }
+  await bad({ dir: 'sideways' }, /dir must be one of in, out, both/)
+  await bad({ dir: '--db=/x' }, /dir must be/)
+  await bad({ level: 'module' }, /level must be one of symbol, file, package/)
+  await bad({ depth: '0' }, /depth must be a whole number from 1 to 5/)
+  await bad({ depth: '6' }, /depth/)
+  await bad({ depth: '2.5' }, /depth/)
+  await bad({ depth: '-1' }, /depth/)
+  await bad({ cap: '0' }, /cap must be a whole number from 1 to 50/)
+  await bad({ cap: '51' }, /cap/)
+  await bad({ cap: 'abc' }, /cap/)
+  await bad({ tests: 'yes' }, /tests must be 0 or 1/)
+  await bad({ exact: '2' }, /exact must be 0 or 1/)
+  await bad({ tests: '1', level: 'file' }, /tests needs level symbol/)
+  await bad({ tests: '1', dir: 'out' }, /tests needs level symbol/)
+  await bad({ target: '' }, /target is required/)
+  await bad({ target: 'x'.repeat(301) }, /300/)
+  await bad({ target: 'a\nb' }, /one line/)
+  assert.equal((await c.api('api/graph?plugin=code-index&index=nope&target=f')).status, 400, 'unknown index')
+  assert.ok(!/CALL code-index graph/.test(c.calls()), 'nothing was run')
+  // a leading dash is a target, not a flag
+  const ok = await gq(c, { target: '-rf' })
+  assert.equal(ok.status, 200)
+  const a = graphArgs(c)
+  assert.deepEqual(a.slice(-2), ['--', '-rf'])
+})
+
+test('graph: a failing or silent indexer is reported with its stderr tail, and a dropped connection stops it', async t => {
+  const c = await labSetup(t, { codeGraph: true })
+  const a = await gq(c, { target: 'NOSYM' })
+  assert.equal(a.status, 200)
+  assert.equal(a.json.ok, false)
+  assert.match(a.json.error, /no symbol matches/)
+  const b = await gq(c, { target: 'NOJSON' })
+  assert.equal(b.json.ok, false)
+  assert.match(b.json.error, /did not print JSON/)
+  const u = new URL(c.url + 'api/graph?' + new URLSearchParams({ plugin: 'code-index', index: 'old', target: 'SLOWGRAPH' }))
+  const req = http.request({ host: u.hostname, port: u.port, path: u.pathname + u.search, method: 'GET', headers: c.H })
+  req.on('error', () => {})
+  req.end()
+  const t0 = Date.now()
+  while (!/SLOWGRAPH/.test(c.calls()) && Date.now() - t0 < 5000) await new Promise(r => setTimeout(r, 50))
+  assert.match(c.calls(), /SLOWGRAPH/, 'the indexer started')
+  req.destroy()
+  const t1 = Date.now()
+  while (!/graph on code-index old: symbol both depth 2 -> exit -1/.test(c.stderr()) && Date.now() - t1 < 5000) await new Promise(r => setTimeout(r, 50))
+  assert.match(c.stderr(), /graph on code-index old: symbol both depth 2 -> exit -1 in \d+ ms/, 'the child was killed long before its 30 s sleep')
+})
+
 test('search lab: a page that drops the connection stops the indexer it started', async t => {
   const c = await labSetup(t)
   const u = new URL(c.url + 'api/search')
@@ -794,7 +892,7 @@ test('search lab: the live page carries none of the lab, GET /api/lab.js hands i
   const names = r.json.files.map(f => f.name)
   assert.deepEqual(names.filter(n => n.startsWith('vendor/')), fs.readdirSync(path.join(assets, 'vendor')).filter(n => n.endsWith('.js')).sort().map(n => 'vendor/' + n))
   assert.ok(names.indexOf('search.js') > names.findLastIndex(n => n.startsWith('vendor/')), 'vendored libraries first, then the host')
-  for (const id of ['search-plan.js', 'search-results.js', 'search-fusion.js', 'search-dist.js', 'search-compare.js', 'search-logic.js', 'lab-map.js', 'lab-cosine.js']) assert.ok(names.indexOf(id) > names.indexOf('search.js'), `${id} after the host`)
+  for (const id of ['search-plan.js', 'search-results.js', 'search-fusion.js', 'search-dist.js', 'search-compare.js', 'search-logic.js', 'lab-map.js', 'lab-cosine.js', 'lab-graph.js']) assert.ok(names.indexOf(id) > names.indexOf('search.js'), `${id} after the host`)
   assert.ok(names.indexOf('lab-map.js') > names.indexOf('search-results.js'), 'lab-*.js views last')
   const vm = await import('node:vm')
   for (const f of r.json.files) {
