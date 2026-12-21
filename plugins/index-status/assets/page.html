@@ -776,6 +776,8 @@ addEventListener('keydown',e=>{if(e.target.closest('input,textarea')||e.metaKey|
 addEventListener('hashchange',()=>go(location.hash.slice(1),false));
 let saved=null;try{saved=localStorage.getItem('ixs-view')}catch(e){}
 go(location.hash.slice(1)||saved||'overview',false);
+/* a #fragment that names a tab's section makes the browser scroll that section under the sticky header once the page has loaded */
+addEventListener('load',()=>window.scrollTo(0,0),{once:true});
 let rt;const ro=new ResizeObserver(()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('overview').hidden){if(S.days.length)drawMulti()}else drawn.overview=0;if(!$('sessions').hidden){if(S.days.length){drawCal();drawTM();drawRhythm()}}else drawn.sessions=0;if(!$('code').hidden)drawMap();else drawn.code=0;if(!$('models').hidden)drawModels();else drawn.models=0;if(!$('savings').hidden)drawSavings();else drawn.savings=0},150)});ro.observe(document.body);
 }
 </script>
