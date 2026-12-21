@@ -72,9 +72,9 @@ function calibrationOf(tu, params) {
   const cal = tu && typeof tu.calibration === 'object' ? tu.calibration : null
   if (!cal || !params) return { state: 'none', items: [] }
   const items = [
-    { label: 'grep result, bytes', indexer: params.grep_bytes, archive: finite(cal.grep_b_mean) ? Math.round(cal.grep_b_mean) : null, compared: true },
-    { label: 'file read, bytes', indexer: params.read_cap, archive: finite(cal.read_b_mean) ? Math.round(cal.read_b_mean) : null, compared: true },
-    { label: 'reads after a grep', indexer: params.read_files, archive: finite(cal.reads_after_grep_mean) ? cal.reads_after_grep_mean : null, compared: false },
+    { label: 'grep result', unit: ' B', indexer: params.grep_bytes, archive: finite(cal.grep_b_mean) ? Math.round(cal.grep_b_mean) : null, compared: true },
+    { label: 'file read', unit: ' B', indexer: params.read_cap, archive: finite(cal.read_b_mean) ? Math.round(cal.read_b_mean) : null, compared: true },
+    { label: 'reads after a grep', unit: '', indexer: params.read_files, archive: finite(cal.reads_after_grep_mean) ? cal.reads_after_grep_mean : null, compared: false },
   ]
   const cmp = items.filter(i => i.compared)
   const state = cmp.some(i => i.archive == null || !finite(i.indexer)) ? 'none' : cmp.every(i => i.indexer === i.archive) ? 'calibrated' : 'differs'

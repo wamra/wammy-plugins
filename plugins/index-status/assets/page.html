@@ -205,8 +205,9 @@ td .sb{display:inline-block;height:9px;background:var(--teal);vertical-align:mid
 .svd{margin-top:30px;border-top:2px solid var(--ink);padding-top:12px}
 .svd svg{display:block;overflow:visible}
 .svx{margin-top:10px;font-size:13px}
-@media(max-width:1000px){.svfig{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:640px){.svfig{gap:0 16px}.svf .v{font-size:24px}}
+@media(max-width:1000px){.svfig{grid-template-columns:repeat(2,minmax(0,1fr))}.svtab .svh{display:none}}
+@media(max-width:640px){.svfig{gap:0 16px}.svf .v{font-size:24px}.svtab .svh2,.svtab .sb{display:none}.svtab th .svt{display:block;margin:2px 0 0;width:max-content}.svtab th,.svtab td{padding-left:4px;padding-right:4px}.svtab th:first-child,.svtab td:first-child{padding-left:0}.svtab th .svt{margin-left:auto}}
+#sv-head{font-size:clamp(22px,2.5vw,32px);max-width:40ch;line-height:1.2}
 
 /* specs */
 .empty{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:40px;align-items:start}
@@ -726,8 +727,8 @@ const SV=D.sv;
   const base=top+(mn>0?ph*mp/span:ph),sc=ph/span;
   const rects=vals.map((d,i)=>d.v?`<rect data-i="${i}" x="${(i*bw+(bw>3?.5:0)).toFixed(2)}" y="${(d.v>0?base-d.v*sc:base).toFixed(2)}" width="${Math.max(1,bw-(bw>3?1:0)).toFixed(2)}" height="${Math.max(1.5,Math.abs(d.v)*sc).toFixed(2)}" fill="${d.v>0?'var(--teal)':'var(--amber)'}"/>`:'').join('');
   const hi=vals.reduce((a,d)=>d.v>a.v?d:a,vals[0]),lo=vals.reduce((a,d)=>d.v<a.v?d:a,vals[0]);
-  const lab=(d,i,above)=>{const x=i*bw+bw/2,right=x>W*.7;return `<text class="ann" x="${(right?x-4:x+4).toFixed(1)}" y="${above?Math.max(10,base-d.v*sc-4):Math.min(H-bot-2,base-d.v*sc+12)}" text-anchor="${right?'end':'start'}">${stok(d.v)} · ${dfmt(day(d.k))}</text>`};
-  const ticks=[];for(let i=0;i<n;i+=Math.max(1,Math.ceil(n/6)))ticks.push(i);
+  const lab=(d,i,above)=>{const left=(i+.5)*bw>W*.7,x=left?i*bw-4:(i+1)*bw+4;return `<text class="ann" x="${x.toFixed(1)}" y="${above?Math.max(10,base-d.v*sc+4):Math.min(H-bot-2,base-d.v*sc-3)}" text-anchor="${left?'end':'start'}">${stok(d.v)} · ${dfmt(day(d.k))}</text>`};
+  const ticks=[];for(let i=0;i<n;i+=Math.max(1,Math.ceil(n/(W<500?4:6))))ticks.push(i);
   host.innerHTML=`<svg width="${W}" height="${H}" role="img" aria-label="Net tokens saved per day, ${dfmt(day(vals[0].k))} to ${dfmt(day(vals[n-1].k))}: best ${stok(hi.v)} on ${dfmt(day(hi.k))}${lo.v<0?`, worst ${stok(lo.v)} on ${dfmt(day(lo.k))}`:''}">
    <line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="var(--rule2)"/><text x="0" y="${base-3}" class="ann" style="fill:var(--mut)">0</text>${rects}
    ${hi.v>0?lab(hi,vals.indexOf(hi),true):''}${lo.v<0?lab(lo,vals.indexOf(lo),false):''}
@@ -748,11 +749,11 @@ const SV=D.sv;
   if(t.usd!=null)f.push(fig('Input price saved',usd(t.usd),E,`from the session archive${t.followup_usd!=null?` · follow-up reads ${usd(-t.followup_usd)}`:''}${t.carry_usd!=null?` · context carry up to ${usd(t.carry_usd)}`:''}`,t.usd<0));
   if(SV.build)f.push(fig('Models building the indexes',dur(SV.build.wall_ms/1000),M,`${tok(SV.build.tokens)} tokens · since ${dfmt(new Date(SV.build.since))} · all time`));
   const cal=SV.calibration;
-  f.push(fig('Parameters vs the archive',cal.state==='calibrated'?'calibrated':cal.state==='differs'?'differ':'not checked',cal.state==='none'?'':M,cal.state==='none'?'needs the session archive':cal.items.map(i=>`${i.label} ${i.indexer==null?'–':fmt(i.indexer)} / ${i.archive==null?'–':fmt(i.archive)}`).join(' · ')));
+  f.push(fig('Parameters vs the archive',cal.state==='calibrated'?'calibrated':cal.state==='differs'?'differ':'not checked',cal.state==='none'?'':M,cal.state==='none'?'needs the session archive':cal.items.map(i=>`${i.label} ${i.indexer==null?'–':fmt(i.indexer)}${i.unit} vs ${i.archive==null?'–':fmt(i.archive)}${i.unit}`).join(' · ')+' (indexer vs archive)'));
   h+=`<div class="svfig">${f.join('')}</div>`;
   const mx=Math.max(1,...r.by_index.map(x=>Math.abs(x.saved_tokens)));
-  const row=x=>`<tr><td>${esc(x.label)}</td><td>${fmt(x.calls)}</td><td>${fmt(x.zero)}</td><td>${byt(x.out_b)}</td><td>${byt(x.base_b)}</td><td><i class="sb${x.saved_tokens<0?' svc':''}" style="width:${Math.max(1,Math.round(Math.abs(x.saved_tokens)/mx*60))}px"></i><span class="num${x.saved_tokens<0?' svc':''}">${stok(x.saved_tokens)}</span></td><td>${stok(x.saved_calls)}</td></tr>`;
-  h+=`<div class="blk"><div class="secthead"><h2>By index</h2><span class="mut">Agent calls only</span></div><div class="scroll"><table class="mt"><thead><tr><th>Index</th><th>Calls ${M}</th><th>Found nothing ${M}</th><th>Output ${M}</th><th>Grep and reads ${E}</th><th>Saved tokens ${E}</th><th>Saved calls ${E}</th></tr></thead><tbody>${r.by_index.map(row).join('')}</tbody></table></div>
+  const row=x=>`<tr><td>${esc(x.label)}</td><td>${fmt(x.calls)}</td><td class="svh">${fmt(x.zero)}</td><td>${byt(x.out_b)}</td><td class="svh2">${byt(x.base_b)}</td><td><i class="sb${x.saved_tokens<0?' svc':''}" style="width:${Math.max(1,Math.round(Math.abs(x.saved_tokens)/mx*60))}px"></i><span class="num${x.saved_tokens<0?' svc':''}">${stok(x.saved_tokens)}</span></td><td class="svh">${stok(x.saved_calls)}</td></tr>`;
+  h+=`<div class="blk"><div class="secthead"><h2>By index</h2><span class="mut">Agent calls only</span></div><div class="scroll"><table class="mt svtab"><thead><tr><th>Index</th><th>Calls ${M}</th><th class="svh">Found nothing ${M}</th><th>Output ${M}</th><th class="svh2">Grep and reads ${E}</th><th>Saved tokens ${E}</th><th class="svh">Saved calls ${E}</th></tr></thead><tbody>${r.by_index.map(row).join('')}</tbody></table></div>
    ${oth?`<p class="sm mut svx">Not counted: ${[[o.human,'by people'],[o.lab,'by the dashboard'],[o.other,'by other callers']].filter(x=>x[0]).map(x=>`${fmt(x[0])} ${x[1]}`).join(', ')} ${M}</p>`:''}</div>`;
   h+=`<div class="svd"><div class="secthead"><h2>Net saving per day</h2><span class="mut">tokens, ${'estimated'} · amber is a day that cost more than it saved</span></div><div id="sv-chart"></div>
    <details class="tv"><summary>The same as a table</summary><div class="scroll"><table class="mt"><thead><tr><th>Day</th><th>Output ${M}</th><th>Grep and reads ${E}</th><th>Saved tokens ${E}</th></tr></thead><tbody>${r.days.slice().reverse().map(d=>`<tr><td>${dfmt(day(d.day),{year:'numeric'})}</td><td>${byt(d.out_b)}</td><td>${byt(d.base_b)}</td><td class="${d.saved_tokens<0?'svc':''}">${stok(d.saved_tokens)}</td></tr>`).join('')}</tbody></table></div></details></div>`;
