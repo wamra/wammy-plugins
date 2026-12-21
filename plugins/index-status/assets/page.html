@@ -362,13 +362,13 @@ if(hasRepoTools){const b=document.createElement('button');b.type='button';b.clas
  b.onmouseenter=b.onfocus=b.onclick=open;b.onmouseleave=b.onblur=hideTip;b.onkeydown=e=>{if(e.key==='Escape')hideTip()};
  $('kick').append(' ',b)}
 $('headline').textContent=!IX.length?'No index was found to report on.':top&&top.severity!=='low'?top.text.replace(/ Same in \d+ indexes.*$/,'').split(/(?<=\.) /)[0]:`All ${IX.length} ${IX.length===1?'index is':'indexes are'} healthy.`;
-$('subline').textContent=!IX.length?`No index was found. Checked: ${DISC.checked}.`:`${nState('ok')} healthy, ${nState('warn')} to look at, ${nState('fail')} failing, ${nState('empty')} empty.`+(D.plugins.some(p=>p.state==='missing')?` Not installed: ${D.plugins.filter(p=>p.state==='missing').map(p=>p.name).join(', ')}.`:'');
+$('subline').textContent=!IX.length?`No index was found. Checked: ${DISC.names}.`:`${nState('ok')} healthy, ${nState('warn')} to look at, ${nState('fail')} failing, ${nState('empty')} empty.`+(D.plugins.some(p=>p.state==='missing')?` Not installed: ${D.plugins.filter(p=>p.state==='missing').map(p=>p.name).join(', ')}.`:'');
 
 const stage=(l,v,unit,d,f,p,note,tipT)=>({l,v,unit,d,f,p,note,tipT});
 const KIND={sessions:'sessions',code:'code',specs:'specs'},NAME={sessions:'Sessions',code:'Code',specs:'Specs'},PLUG={sessions:'session-index',code:'code-index',specs:'specs-index'};
 const MEANING=/^(embedded|summarized)$/;
 function laneFor(kind){const plug=D.plugins.find(p=>p.name===PLUG[kind]);const ix=IX.filter(i=>i.kind===kind);
- if(!ix.length){const st=plug?.state||'missing';const msg=st==='missing'?`Not installed. <code>claude plugin install ${PLUG[kind]}@wammy-plugins</code>`:st==='old'?'This version has no status command.':st==='idle'?'No index found: tool registry, home walk, Claude Code projects and start folder checked.':(plug?.message||'No answer.');
+ if(!ix.length){const st=plug?.state||'missing';const msg=st==='missing'?`Not installed. <code>claude plugin install ${PLUG[kind]}@wammy-plugins</code>`:st==='old'?'This version has no status command.':st==='idle'?`No index found. Checked: ${DISC.names}.`:(plug?.message||'No answer.');
   return {k:kind,name:NAME[kind],sub:plug?.version||'',cls:'none',vb:st==='old'?'Needs an update':st==='idle'?'No index here':st==='error'?'Could not read':'Not installed',vt:msg.replace(/<[^>]+>/g,''),st:[]}}
  const ids=[];ix.forEach(i=>(i.stages||[]).forEach(s=>{if(!ids.includes(s.id))ids.push(s.id)}));
  const st=ids.map(id=>{const ss=ix.map(i=>(i.stages||[]).find(s=>s.id===id)).filter(Boolean);const T=ss.reduce((a,s)=>a+s.total,0),Dn=ss.reduce((a,s)=>a+s.done,0),F=ss.reduce((a,s)=>a+s.failed,0),Pn=ss.reduce((a,s)=>a+s.pending,0);const m=MEANING.test(id);

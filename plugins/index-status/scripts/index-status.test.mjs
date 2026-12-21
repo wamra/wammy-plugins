@@ -1375,6 +1375,19 @@ test('discovery: with nothing found, the empty state names what was checked', t 
   assert.match(r.stdout, /no index found; checked: tool registry, home walk \(.*depth 5\), Claude Code projects \(.*\), --root and --scan, start folder/)
 })
 
+test('discovery: the page of an empty Code lane names what was checked, without the home walk when it is off', t => {
+  const w = world(t)
+  const code = fakeTool(w.dir, 'code-index')
+  const out = path.join(w.dir, 'page.html')
+  const data = extra => {
+    const r = spawnSync('node', [SCRIPT, '--only', 'code-index', '--bin', `code-index=${code.bin}`, '--html', '--out', out, ...extra], { cwd: w.dir, encoding: 'utf8', env: w.env })
+    assert.equal(r.status, 0, r.stderr)
+    return JSON.parse(fs.readFileSync(out, 'utf8').match(/const D=(\{.*\});\n/)[1]).discovery.names
+  }
+  assert.equal(data([]), 'tool registry, home walk, Claude Code projects, --root and --scan, start folder')
+  assert.equal(data(['--no-walk']), 'tool registry, Claude Code projects, --root and --scan, start folder')
+})
+
 test('discovery: a repository that fails or times out is named and does not blank the others', t => {
   const w = world(t)
   for (const n of ['good', 'bad', 'stuck']) w.make(`home/${n}`, 'code.db')

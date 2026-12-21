@@ -315,6 +315,9 @@ const checkedNames = d => [
   `Claude Code projects (${d.claude})`, '--root and --scan', `start folder (${d.start || 'gone'})`,
 ].join(', ')
 
+// The same without the paths, for text that is always on screen (the paths are behind the (i) button).
+const shortNames = d => ['tool registry', ...(d.walk.enabled ? ['home walk'] : []), 'Claude Code projects', '--root and --scan', 'start folder'].join(', ')
+
 // Repositories of one kind with the same folder name get their parent folder too, so each name means one index.
 function uniqueIds(indexes) {
   const count = new Map()
@@ -676,7 +679,7 @@ function toPage(b) {
   }
   const specs = b.indexes.filter(i => i.kind === 'specs')
   if (specs.length) D.have.specs = true
-  D.discovery = { ...b.discovery, sources: SOURCES, checked: checkedNames(b.discovery) }
+  D.discovery = { ...b.discovery, sources: SOURCES, checked: checkedNames(b.discovery), names: shortNames(b.discovery) }
   D.m = modelsOf(b)
   D.have.models = D.m.some(g => g.models.length || g.search)
   D.versions = b.plugins.filter(p => p.state === 'ok').map(p => `${p.name} ${p.version}`)

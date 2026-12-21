@@ -1203,7 +1203,7 @@ function renderSwitch(force) {
   paintTails()
   const rest = DATA.plugins.filter(p => p.state !== 'ok')
   let note = $('#bd-note'); if (!note) { note = h('div', { id: 'bd-note' }); $('#bd-main').append(note) }
-  note.replaceChildren(...rest.map(p => h('p', { class: 'mut bd-pn' }, `${p.name}: ${p.state === 'idle' ? 'no index found: tool registry, home walk, Claude Code projects and start folder checked' : p.message || p.state}`)))
+  note.replaceChildren(...rest.map(p => h('p', { class: 'mut bd-pn' }, `${p.name}: ${p.state === 'idle' ? `no index found; checked: ${DATA.discovery.names}` : p.message || p.state}`)))
   if (focus && (!focusEl.isConnected || document.activeElement !== focusEl)) { const el = focusEl.isConnected ? focusEl : $(`[data-fid="${CSS.escape(focus)}"]`, root); el?.focus({ preventScroll: true }) }
 }
 async function nextRun(it) {
