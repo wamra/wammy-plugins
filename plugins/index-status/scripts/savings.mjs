@@ -6,7 +6,7 @@
 // not from today, so the same input always gives the same output.
 
 // Dashboard constants. Bumping `version` changes how the ledger bytes are turned into tokens.
-export const PARAMS = { version: 1, bytes_per_token: 4 }
+export const PARAMS = { version: 1, bytes_per_token: 4, calibration_tolerance: 0.05 }
 
 // Every indexer command the dashboard runs is tagged as run from the dashboard, so its calls are counted apart
 // from the calls an agent makes.
@@ -32,15 +32,13 @@ function add(a, r) {
 // What the session archive says about the calls to an index (all absent without `tool_use`).
 function archiveOf(tu) {
   const ic = tu && typeof tu.index_calls === 'object' && tu.index_calls ? tu.index_calls : null
-  if (!ic) return { state: 'none', read_b_after: null, price_in: null, price_cache: null, turns: null, index_calls: null }
+  if (!ic) return { state: 'none', read_b_after: null, price_in: null, index_calls: null }
   const priced = finite(ic.price_in_usd_per_mtok)
   return {
     state: priced ? 'priced' : 'unpriced',
     read_b_after: finite(ic.read_b_after_mean) ? ic.read_b_after_mean : null,
     price_in: priced ? ic.price_in_usd_per_mtok : null,
-    price_cache: priced && finite(ic.price_cache_read_usd_per_mtok) ? ic.price_cache_read_usd_per_mtok : null,
-    turns: finite(ic.turns_after_mean) ? ic.turns_after_mean : null,
-    index_calls: { calls: num(ic.calls), result_b_mean: num(ic.result_b_mean), reads_after_mean: num(ic.reads_after_mean), read_b_after_mean: num(ic.read_b_after_mean), turns_after_mean: num(ic.turns_after_mean) },
+    index_calls: { calls: num(ic.calls), result_b_mean: num(ic.result_b_mean), reads_after_mean: num(ic.reads_after_mean), read_b_after_mean: num(ic.read_b_after_mean) },
   }
 }
 
@@ -56,7 +54,6 @@ function figures(a, arch) {
   if (arch.price_in != null) {
     f.usd = (f.saved_tokens * arch.price_in) / 1e6
     if (f.followup_tokens != null) { f.followup_usd = (f.followup_tokens * arch.price_in) / 1e6; f.usd_after_followup = f.usd - f.followup_usd }
-    if (arch.price_cache != null && arch.turns != null) f.carry_usd = (f.saved_tokens * arch.turns * arch.price_cache) / 1e6 // upper bound
   }
   return f
 }
@@ -70,15 +67,16 @@ const signTok = n => (n > 0 ? '+' : '') + fmtTok(n)
 // The rule the indexers measured with (their `params`) against what the session archive measured.
 function calibrationOf(tu, params) {
   const cal = tu && typeof tu.calibration === 'object' ? tu.calibration : null
-  if (!cal || !params) return { state: 'none', items: [] }
+  if (!cal || !params) return { state: 'none', items: [], tolerance: PARAMS.calibration_tolerance }
+  const pair = (label, unit, indexer, archive, round) => ({ label, unit, indexer: finite(indexer) ? indexer : null, archive: finite(archive) ? archive : null, ok: finite(indexer) && finite(archive) && (round ? Math.round(archive) === indexer : indexer !== 0 ? Math.abs(archive - indexer) / indexer <= PARAMS.calibration_tolerance + 1e-9 : archive === 0) })
+  // means are compared within the tolerance; the number of reads per grep is a whole number in the rule, so the mean is rounded to it
   const items = [
-    { label: 'grep result', unit: ' B', indexer: params.grep_bytes, archive: finite(cal.grep_b_mean) ? Math.round(cal.grep_b_mean) : null, compared: true },
-    { label: 'file read', unit: ' B', indexer: params.read_cap, archive: finite(cal.read_b_mean) ? Math.round(cal.read_b_mean) : null, compared: true },
-    { label: 'reads after a grep', unit: '', indexer: params.read_files, archive: finite(cal.reads_after_grep_mean) ? cal.reads_after_grep_mean : null, compared: false },
+    pair('grep result', ' B', params.grep_bytes, cal.grep_b_mean, false),
+    pair('file read', ' B', params.read_cap, cal.read_b_mean, false),
+    pair('reads after a grep', '', params.read_files, cal.reads_after_grep_mean, true),
   ]
-  const cmp = items.filter(i => i.compared)
-  const state = cmp.some(i => i.archive == null || !finite(i.indexer)) ? 'none' : cmp.every(i => i.indexer === i.archive) ? 'calibrated' : 'differs'
-  return { state, items }
+  const state = items.some(i => i.indexer == null || i.archive == null) ? 'none' : items.every(i => i.ok) ? 'calibrated' : 'differs'
+  return { state, items, tolerance: PARAMS.calibration_tolerance }
 }
 
 function readingOf(period, rule, total, byIndex, anyAgent) {
@@ -164,7 +162,7 @@ export function savingsOf(indexes) {
     newest, first,
     rules: rulesAll,
     indexer_params: Object.fromEntries(Object.entries(paramsByRule).map(([k, v]) => [k, { ...v.params, ...(v.conflict ? { conflict: true } : {}) }])),
-    archive: { state: arch.state, index_calls: arch.index_calls, ...(arch.price_in != null ? { price_in_usd_per_mtok: arch.price_in } : {}), ...(arch.price_cache != null ? { price_cache_read_usd_per_mtok: arch.price_cache } : {}) },
+    archive: { state: arch.state, index_calls: arch.index_calls, ...(arch.price_in != null ? { price_in_usd_per_mtok: arch.price_in } : {}) },
     calibration,
     periods,
     build: build.models ? build : null,

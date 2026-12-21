@@ -1670,12 +1670,12 @@ test('savings: the result is a pure function of the input', () => {
   assert.equal(JSON.stringify(a), JSON.stringify(savingsOf(input)))
 })
 
-test('savings: dollars, context carry and follow-up reads need archive prices', () => {
+test('savings: dollars and follow-up reads need archive prices, and there is no context-carry figure', () => {
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`)
   const priced = savingsOf(ixsOf(savingsFixture({ archive: 'priced' })))
   const t = ruleOf(priced, 'all', 2).total
   near(t.usd, 578750 * 5 / 1e6)
-  near(t.carry_usd, 578750 * 14.2 * 0.5 / 1e6)
+  assert.ok(!/carry/.test(JSON.stringify(priced)), 'the context carry is not computed')
   near(t.followup_bytes, 2353 * 186)
   near(t.followup_usd, (2353 * 186 / 4) * 5 / 1e6)
   near(t.usd_after_followup, t.usd - t.followup_usd)
@@ -1691,12 +1691,21 @@ test('savings: dollars, context carry and follow-up reads need archive prices', 
   assert.equal(ruleOf(none, 'all', 2).total.saved_tokens, 578750)
 })
 
-test('savings: the indexers\' parameters are checked against the archive\'s calibration', () => {
-  const sv = savingsOf(ixsOf(savingsFixture()))
-  assert.equal(sv.calibration.state, 'differs')
-  assert.deepEqual(sv.calibration.items.slice(0, 2).map(i => [i.indexer, i.archive]), [[2400, 2298], [3600, 3513]])
-  const rule1 = ixsOf(savingsFixture()).map(ix => ({ ...ix, savings: { ...ix.savings, rule: 1, params: { grep_bytes: 2298, read_cap: 3513, read_files: 1, tool_output_cap: 30000 }, rows: ix.savings.rows.filter(r => r.rule === 1) } }))
-  assert.equal(savingsOf(rule1).calibration.state, 'calibrated')
+test('savings: the indexers\' parameters are calibrated when within 5 % of the archive\'s means', () => {
+  assert.equal(PARAMS.calibration_tolerance, 0.05)
+  const withCal = (params, cal) => ixsOf(savingsFixture()).map(ix => ({ ...ix, savings: { ...ix.savings, params }, ...(ix.tool_use ? { tool_use: { ...ix.tool_use, calibration: cal } } : {}) }))
+  const P = { grep_bytes: 2298, read_cap: 3513, read_files: 1, tool_output_cap: 30000 }
+  const real = { grep_b_mean: 2308.78, read_b_mean: 3511.73, reads_after_grep_mean: 0.93 }
+  const ok = savingsOf(withCal(P, real))
+  assert.equal(ok.calibration.state, 'calibrated')
+  assert.deepEqual(ok.calibration.items.map(i => [i.indexer, i.archive]), [[2298, 2308.78], [3513, 3511.73], [1, 0.93]], 'both values are always given')
+  // 5 % exactly is still calibrated, a hair more is not
+  assert.equal(savingsOf(withCal(P, { ...real, grep_b_mean: 2298 * 1.05 })).calibration.state, 'calibrated')
+  const off = savingsOf(withCal(P, { ...real, grep_b_mean: 2298 * 1.06 }))
+  assert.equal(off.calibration.state, 'differs')
+  assert.deepEqual(off.calibration.items.map(i => i.ok), [false, true, true])
+  // the reads per grep are compared as a whole number
+  assert.equal(savingsOf(withCal(P, { ...real, reads_after_grep_mean: 0.4 })).calibration.state, 'differs')
   assert.equal(savingsOf(ixsOf(savingsFixture({ archive: 'none' }))).calibration.state, 'none')
 })
 
