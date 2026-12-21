@@ -10,7 +10,7 @@ const { clip } = L.util
 const NS = 'http://www.w3.org/2000/svg'
 const sv = (tag, attrs = {}, ...kids) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v); for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e }
 
-const NH = 40
+const NH = 40, MAXROWS = 9, GAPY = 10, GAPX = 58, COLGAP = 14, PAD = 12
 const OPT_KEY = 'ixs-graph-opts'
 const DEFAULTS = { dir: 'both', depth: 1, level: 'symbol', cap: 25, tests: false, exact: false }
 const ENUMS = { dir: ['both', 'in', 'out'], level: ['symbol', 'file', 'package'], depth: [1, 2, 3, 4, 5], cap: [10, 25, 50] }
@@ -49,9 +49,31 @@ const css = `
 .gr .gr-notes{margin:4px 0;font-size:12.5px;color:var(--mut)}
 .gr .gr-notes summary{cursor:pointer;color:var(--teal);width:max-content;text-decoration:underline;text-decoration-color:var(--rule2);text-underline-offset:3px}
 .gr .gr-notes ul{margin:4px 0 0;padding-left:18px;font:12px/1.45 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}
-.gr .gr-wrap{overflow:auto;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-top:6px;max-height:min(72vh,820px);outline:none}
+.gr .gr-tog{margin:0 0 0 12px}
+.gr .gr-zoom[hidden]+.gr-tog{margin-left:auto}
+.gr .gr-wrap{position:relative;overflow:hidden;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin-top:6px;outline:none;cursor:grab}
+.gr .gr-wrap.gr-drag{cursor:grabbing}
 .gr .gr-wrap:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.lab-view .gr svg.gr-svg{display:block;width:auto;max-width:none;overflow:visible}
+.lab-view .gr svg.gr-svg{display:block;width:100%;max-width:none;overflow:hidden;touch-action:pan-y}
+.gr .gr-zoom{display:flex;gap:4px;margin-left:auto}
+.gr .gr-zoom[hidden]{display:none}
+.gr .gr-zb{background:var(--bg);color:var(--ink);border:1px solid var(--rule2);min-width:30px;min-height:30px;padding:0 8px;font:13px "JetBrains Mono",ui-monospace,monospace;cursor:pointer}
+.gr .gr-zb:hover{border-color:var(--ink)}
+.gr .gr-zb:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.gr .gr-ls{border-top:1px solid var(--rule);margin-top:6px;padding-top:8px}
+.gr .gr-tl{margin:0 0 6px;font-size:14px;overflow-wrap:anywhere}
+.gr .gr-sec h4{font:600 11.5px/1.2 Inter,system-ui,sans-serif;letter-spacing:.07em;text-transform:uppercase;color:var(--mut);margin:14px 0 4px}
+.gr .gr-sec ul{list-style:none;margin:0;padding:0}
+.gr .gr-sec li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 12px;align-items:center;border-top:1px solid var(--rule);padding:6px 0}
+.gr .gr-ln{min-width:0}
+.gr .gr-nm{display:block;font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.gr .gr-wh{display:block;font:11.5px "JetBrains Mono",ui-monospace,monospace;color:var(--mut);overflow-wrap:anywhere}
+.gr .gr-tl .gr-wh{display:inline}
+.gr .gr-ct{font:11.5px "JetBrains Mono",ui-monospace,monospace;color:var(--mut);text-align:right}
+.gr .gr-mo2{color:var(--teal);font-weight:700}
+.gr .gr-go{background:none;border:0;border-bottom:1px solid var(--rule2);color:var(--teal);font:13px Inter,system-ui,sans-serif;min-height:30px;padding:0 2px;cursor:pointer}
+.gr .gr-go:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+@media(max-width:640px){.gr .gr-sec li{grid-template-columns:minmax(0,1fr) auto}.gr .gr-ct{grid-column:1;text-align:left}.gr .gr-go{grid-column:2;grid-row:1/3}}
 .gr svg .gr-e{fill:none;stroke:var(--mut);stroke-opacity:.6;transition:stroke-opacity .12s}
 .gr svg.gr-hv .gr-e{stroke-opacity:.12}
 .gr svg.gr-hv .gr-e.gr-on{stroke-opacity:.95;stroke:var(--teal)}
@@ -96,7 +118,7 @@ L.register({
   mount(el, ctx) {
     if (!cssDone) { document.head.append(h('style', {}, css)); cssDone = true }
     const o = loadOpts()
-    let target = '', cur = null, result = null, busy = false, error = '', trail = [], seq = 0, ctl = null, lastSel = undefined, ixKey = ''
+    let viewMode = null, target = '', cur = null, result = null, busy = false, error = '', trail = [], seq = 0, ctl = null, lastSel = undefined, ixKey = ''
     const root = h('div', { class: 'gr' })
     el.replaceChildren(root)
 
@@ -115,7 +137,9 @@ L.register({
     info.addEventListener('blur', () => { if (!pinned) showTip(false) })
     info.addEventListener('click', () => { pinned = !pinned; showTip(pinned) })
     info.addEventListener('keydown', e => { if (e.key === 'Escape') { pinned = false; showTip(false) } })
-    const head = h('div', { class: 'gr-head' }, h('h3', {}, 'Graph'), info, legend)
+    const toggleBtn = h('button', { type: 'button', class: 'tb ink gr-tog', hidden: true, 'data-fid': 'gr-view', onclick: () => { viewMode = toggleBtn.textContent === 'Show list' ? 'list' : 'drawing'; draw() } }, 'Show list')
+    const zoomBox = h('div', { class: 'gr-zoom', hidden: true })
+    const head = h('div', { class: 'gr-head' }, h('h3', {}, 'Graph'), info, zoomBox, toggleBtn, legend)
 
     // controls
     const tin = h('input', { type: 'text', id: 'gr-target', 'data-fid': 'gr-target', maxlength: 300, autocomplete: 'off', spellcheck: 'false', placeholder: 'symbol name, path:line or file path' })
@@ -187,7 +211,7 @@ L.register({
 
     function draw() {
       const c = caps()
-      body.replaceChildren(); notesEl.hidden = true; staleEl.hidden = true
+      body.replaceChildren(); notesEl.hidden = true; staleEl.hidden = true; toggleBtn.hidden = true; zoomBox.hidden = true
       renderTrail()
       if (c && !c.graph) { read.textContent = ''; body.append(h('p', { class: 'lab-empty' }, 'The installed code-index has no graph command. Update the code-index plugin, then reload this page.')); return }
       if (busy) { read.textContent = 'Reading the graph.'; return }
@@ -209,9 +233,16 @@ L.register({
       const notes = Array.isArray(g.notes) ? g.notes.filter(n => typeof n === 'string' && n) : []
       if (notes.length) { notesEl.replaceChildren(h('details', {}, h('summary', {}, `${notes.length} note${notes.length === 1 ? '' : 's'} from the indexer`), h('ul', {}, ...notes.map(n => h('li', {}, n))))); notesEl.hidden = false }
       if (!window.dagre || !window.dagre.graphlib) { body.append(h('p', { class: 'lab-empty red' }, 'The layout library did not load, so the graph cannot be drawn.')); return }
-      // size of a box from its text
-      const dims = new Map(nodes.map(n => { const name = clip(nodeLabel(n, level), 30); return [n.id, { name, w: Math.max(116, Math.min(236, Math.round(name.length * 7 + 20))) }] }))
-      const dg = new dagre.graphlib.Graph().setGraph({ rankdir: 'LR', nodesep: 10, ranksep: 58, marginx: 10, marginy: 10 }).setDefaultEdgeLabel(() => ({}))
+      const Wf = Math.max(200, Math.round(body.clientWidth || root.clientWidth || 600))
+      const Hmax = Math.max(300, Math.min(Math.round(innerHeight * 0.7), 700))
+      // ---- layout: dagre gives the columns (ranks) and the order inside them; a crowded column is folded into several
+      const dims = new Map(nodes.map(n => {
+        const name = clip(nodeLabel(n, level), 30), more = (Number(n.more_in) || 0) + (Number(n.more_out) || 0)
+        const sub = level === 'symbol' ? `${n.kind} · ${tail(n.path || '', 1)}${n.line > 0 ? ':' + n.line : ''}` : n.kind
+        const subc = clip(sub, 34)
+        return [n.id, { name, sub: subc, more, w: Math.max(120, Math.min(250, Math.round(Math.max(name.length * 7 + 18 + (more ? 62 : 0), subc.length * 6.3 + 16)))) }]
+      }))
+      const dg = new dagre.graphlib.Graph().setGraph({ rankdir: 'LR', nodesep: 10, ranksep: 58, marginx: 0, marginy: 0 }).setDefaultEdgeLabel(() => ({}))
       for (const n of nodes) dg.setNode(n.id, { width: dims.get(n.id).w, height: NH })
       const sites = new Map()
       for (const e of edges) {
@@ -222,16 +253,54 @@ L.register({
         dg.setEdge(e.from, e.to)
       }
       dagre.layout(dg)
-      const gr = dg.graph(), W = Math.ceil(gr.width), H = Math.ceil(gr.height)
-      const svg = sv('svg', { class: 'gr-svg', width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': `Call graph around ${nodeLabel(tg, level)}: ${nodes.length} nodes, ${edges.length} links` })
-      svg.append(sv('defs', {}, sv('marker', { id: 'gr-arr', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, markerUnits: 'userSpaceOnUse', orient: 'auto' }, sv('path', { d: 'M0,0 L8,4 L0,8 z', style: 'fill:var(--mut);fill-opacity:.8' }))))
-      const line = window.d3 && window.d3.line ? window.d3.line().x(p => p.x).y(p => p.y).curve(window.d3.curveBasis) : pts => 'M' + pts.map(p => `${p.x},${p.y}`).join('L')
+      const cols = new Map()
+      for (const n of nodes) { const p = dg.node(n.id), k = Math.round(p.x); (cols.get(k) || cols.set(k, []).get(k)).push({ n, y: p.y }) }
+      const groups = [...cols.entries()].sort((a, b) => a[0] - b[0]).map(([, l]) => l.sort((a, b) => a.y - b.y).map(o => o.n))
+      const pos = new Map(), gi = new Map()
+      const gh = grp => { const rows = Math.ceil(grp.length / Math.ceil(grp.length / MAXROWS)); return rows * NH + (rows - 1) * GAPY }
+      const H = Math.max(...groups.map(gh)) + 2 * PAD
+      let x0 = PAD, loops = false
+      groups.forEach((grp, gix) => {
+        const nc = Math.ceil(grp.length / MAXROWS), rows = Math.ceil(grp.length / nc)
+        const colW = Array.from({ length: nc }, (_, c) => Math.max(...grp.slice(c * rows, (c + 1) * rows).map(n => dims.get(n.id).w)))
+        const y0 = (H - gh(grp)) / 2
+        grp.forEach((n, i) => {
+          const c = Math.floor(i / rows), r = i % rows
+          const off = colW.slice(0, c).reduce((a, b) => a + b + COLGAP, 0)
+          pos.set(n.id, { x: x0 + off + colW[c] / 2, y: y0 + r * (NH + GAPY) + NH / 2, w: dims.get(n.id).w })
+          gi.set(n.id, gix)
+        })
+        x0 += colW.reduce((a, b) => a + b, 0) + (nc - 1) * COLGAP + GAPX
+      })
+      for (const s of sites.values()) if (gi.get(s.a) === gi.get(s.b)) loops = true
+      const W = x0 - GAPX + PAD + (loops ? 34 : 0)
+      const fitK = Math.min((Wf - 16) / W, (Hmax - 16) / H, 1.25)
+      const useList = viewMode ? viewMode === 'list' : (Wf < 640 || fitK < 0.5)
+      toggleBtn.textContent = useList ? 'Show drawing' : 'Show list'
+      toggleBtn.hidden = false
+      if (useList) { drawList(g, level, nodes, sites, tg); return }
+
+      // ---- the drawing, inside a frame that scales it to fit; zoom and pan move a single group
+      const Hf = Math.round(Math.max(220, Math.min(Hmax, H * fitK + 16)))
+      const vp = { k: fitK, tx: (Wf - W * fitK) / 2, ty: (Hf - H * fitK) / 2 }
+      const svg = sv('svg', { class: 'gr-svg', width: Wf, height: Hf, role: 'group', 'aria-label': `Call graph around ${nodeLabel(tg, level)}: ${nodes.length} nodes, ${edges.length} links` })
+      const vg = sv('g', { class: 'gr-vp' })
+      svg.append(sv('defs', {}, sv('marker', { id: 'gr-arr', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, markerUnits: 'userSpaceOnUse', orient: 'auto' }, sv('path', { d: 'M0,0 L8,4 L0,8 z', style: 'fill:var(--mut);fill-opacity:.8' }))), vg)
+      const apply = () => vg.setAttribute('transform', `translate(${vp.tx.toFixed(1)} ${vp.ty.toFixed(1)}) scale(${vp.k.toFixed(4)})`)
+      const zoom = f => { const k = Math.max(0.2, Math.min(4, vp.k * f)), r = k / vp.k, cx = Wf / 2, cy = Hf / 2; vp.tx = cx - (cx - vp.tx) * r; vp.ty = cy - (cy - vp.ty) * r; vp.k = k; apply() }
+      const fit = () => { vp.k = fitK; vp.tx = (Wf - W * fitK) / 2; vp.ty = (Hf - H * fitK) / 2; apply() }
+      const route = (a, b) => {
+        const A = pos.get(a), B = pos.get(b), ga = gi.get(a), gb = gi.get(b)
+        if (ga < gb) { const x1 = A.x + A.w / 2, x2 = B.x - B.w / 2, dx = Math.max(24, (x2 - x1) / 2); return `M${x1},${A.y}C${x1 + dx},${A.y} ${x2 - dx},${B.y} ${x2},${B.y}` }
+        if (ga > gb) { const x1 = A.x - A.w / 2, x2 = B.x + B.w / 2, dx = Math.max(24, (x1 - x2) / 2); return `M${x1},${A.y}C${x1 - dx},${A.y} ${x2 + dx},${B.y} ${x2},${B.y}` }
+        const x1 = A.x + A.w / 2, x2 = B.x + B.w / 2, bx = Math.max(x1, x2) + 30
+        return `M${x1},${A.y}C${bx},${A.y} ${bx},${B.y} ${x2},${B.y}`
+      }
+      const byId = new Map(nodes.map(n => [n.id, n]))
       const edgeEls = [], nodeEls = new Map(), nb = new Map(nodes.map(n => [n.id, new Set()]))
       for (const s of sites.values()) {
-        const pts = dg.edge(s.a, s.b).points
-        const w = Math.max(1, Math.min(6, 1 + Math.sqrt(s.sites - 1) * 0.9))
-        const p = sv('path', { class: 'gr-e', d: line(pts), 'stroke-width': w.toFixed(2), 'stroke-dasharray': s.exact ? null : '5 3', 'marker-end': 'url(#gr-arr)' }, sv('title', {}, `${nodeLabel(nodes.find(n => n.id === s.a), level)} → ${nodeLabel(nodes.find(n => n.id === s.b), level)}\n${s.sites} call site${s.sites === 1 ? '' : 's'}${s.exact ? '' : ' · inferred'}${s.path ? `\n${s.path}${s.line ? ':' + s.line : ''}` : ''}`))
-        edgeEls.push({ s, p }); svg.append(p)
+        const p = sv('path', { class: 'gr-e', d: route(s.a, s.b), 'stroke-width': Math.max(1, Math.min(6, 1 + Math.sqrt(s.sites - 1) * 0.9)).toFixed(2), 'stroke-dasharray': s.exact ? null : '5 3', 'marker-end': 'url(#gr-arr)' }, sv('title', {}, `${nodeLabel(byId.get(s.a), level)} → ${nodeLabel(byId.get(s.b), level)}\n${s.sites} call site${s.sites === 1 ? '' : 's'}${s.exact ? '' : ' · inferred'}${s.path ? `\n${s.path}${s.line ? ':' + s.line : ''}` : ''}`))
+        edgeEls.push({ s, p }); vg.append(p)
         nb.get(s.a)?.add(s.b); nb.get(s.b)?.add(s.a)
       }
       const mark = id => {
@@ -239,28 +308,85 @@ L.register({
         for (const { s, p } of edgeEls) p.classList.toggle('gr-on', !!id && (s.a === id || s.b === id))
         for (const [nid, gEl] of nodeEls) gEl.classList.toggle('gr-on', !!id && (nid === id || nb.get(id)?.has(nid)))
       }
+      const reveal = id => {
+        const p = pos.get(id); if (!p) return
+        const sx = p.x * vp.k + vp.tx, sy = p.y * vp.k + vp.ty, hw = p.w / 2 * vp.k + 8, hh = NH / 2 * vp.k + 8
+        const dx = sx - hw < 0 ? hw - sx : sx + hw > Wf ? Wf - sx - hw : 0, dy = sy - hh < 0 ? hh - sy : sy + hh > Hf ? Hf - sy - hh : 0
+        if (dx || dy) { vp.tx += dx; vp.ty += dy; apply() }
+      }
+      let drag = null, suppress = false
       for (const n of nodes) {
-        const p = dg.node(n.id), d = dims.get(n.id), isT = n.id === tg.id, more = (Number(n.more_in) || 0) + (Number(n.more_out) || 0)
-        const tip = [n.qualified_name, `${n.kind}${n.path ? ` · ${n.path}${n.line ? ':' + n.line : ''}` : ''}`, n.more_in ? `${n.more_in} more caller${n.more_in === 1 ? '' : 's'} not shown` : '', n.more_out ? `${n.more_out} more callee${n.more_out === 1 ? '' : 's'} not shown` : '', n.unresolved ? `${n.unresolved} unresolved call${n.unresolved === 1 ? '' : 's'}` : ''].filter(Boolean).join('\n')
-        const grp = sv('g', { class: 'gr-n' + (isT ? ' gr-tg' : ''), transform: `translate(${(p.x - d.w / 2).toFixed(1)},${(p.y - NH / 2).toFixed(1)})`, tabindex: 0, role: isT ? 'img' : 'button', 'aria-label': `${n.qualified_name}, ${n.kind}${isT ? ', the target' : ', press Enter to centre the graph on it'}${more ? `, ${more} more not shown` : ''}`, 'data-id': n.id })
+        const p = pos.get(n.id), d = dims.get(n.id), isT = n.id === tg.id
+        const tip = [n.qualified_name, `${n.kind}${n.path ? ` · ${n.path}${n.line ? ':' + n.line : ''}` : ''}`, g.tests_only && !isT ? 'a test that reaches the target' : '', n.more_in ? `${n.more_in} more caller${n.more_in === 1 ? '' : 's'} not shown` : '', n.more_out ? `${n.more_out} more callee${n.more_out === 1 ? '' : 's'} not shown` : '', n.unresolved ? `${n.unresolved} unresolved call${n.unresolved === 1 ? '' : 's'}` : ''].filter(Boolean).join('\n')
+        const grp = sv('g', { class: 'gr-n' + (isT ? ' gr-tg' : ''), transform: `translate(${(p.x - d.w / 2).toFixed(1)},${(p.y - NH / 2).toFixed(1)})`, tabindex: 0, role: isT ? 'img' : 'button', 'aria-label': `${n.qualified_name}, ${n.kind}${isT ? ', the target' : ', press Enter to centre the graph on it'}${d.more ? `, ${d.more} more not shown` : ''}`, 'data-id': n.id })
         grp.append(sv('rect', { class: 'bx', width: d.w, height: NH }))
         grp.append(sv('text', { x: 8, y: 16, class: 'ink', style: 'font-weight:600;font-size:12px' }, d.name))
-        grp.append(sv('text', { x: 8, y: 31, class: 'mono', style: 'font-size:10.5px' }, n.kind))
-        if (more) grp.append(sv('text', { x: d.w - 8, y: 31, class: 'mono gr-mo', 'text-anchor': 'end', style: 'font-size:10.5px' }, `+${more} more`))
+        grp.append(sv('text', { x: 8, y: 31, class: 'mono', style: 'font-size:10.5px' }, d.sub))
+        if (d.more) grp.append(sv('text', { x: d.w - 8, y: 16, class: 'mono gr-mo', 'text-anchor': 'end', style: 'font-size:10.5px' }, `+${d.more} more`))
         grp.append(sv('title', {}, tip))
         grp.addEventListener('mouseenter', () => mark(n.id)); grp.addEventListener('mouseleave', () => mark(null))
-        grp.addEventListener('focus', () => mark(n.id)); grp.addEventListener('blur', () => mark(null))
+        grp.addEventListener('focus', () => { mark(n.id); reveal(n.id) }); grp.addEventListener('blur', () => mark(null))
         if (!isT) {
-          const act = () => { if (busy) return; const t = nodeTarget(n, level); if (t) load(t, true) }
+          const act = () => { if (busy || suppress) return; const t = nodeTarget(n, level); if (t) load(t, true) }
           grp.addEventListener('click', act)
           grp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act() } })
         }
-        nodeEls.set(n.id, grp); svg.append(grp)
+        nodeEls.set(n.id, grp); vg.append(grp)
       }
-      const wrap = h('div', { class: 'gr-wrap', tabindex: 0, role: 'region', 'aria-label': 'Call graph, scrollable' }, svg)
+      // drag to pan: capture the pointer only once it has moved, so a plain click still reaches the box under it
+      svg.addEventListener('pointerdown', e => { if (e.button === 0 || e.pointerType === 'touch') drag = { x: e.clientX, y: e.clientY, tx: vp.tx, ty: vp.ty, id: e.pointerId, on: false } })
+      svg.addEventListener('pointermove', e => {
+        if (!drag || e.pointerId !== drag.id) return
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+        if (!drag.on && Math.hypot(dx, dy) > 4) { drag.on = true; try { svg.setPointerCapture(e.pointerId) } catch { /* gone */ } wrap.classList.add('gr-drag') }
+        if (drag.on) { vp.tx = drag.tx + dx; vp.ty = drag.ty + dy; apply() }
+      })
+      const endDrag = e => { if (!drag || e.pointerId !== drag.id) return; if (drag.on) { suppress = true; setTimeout(() => { suppress = false }, 0); wrap.classList.remove('gr-drag') } drag = null }
+      svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag)
+      const zb = (label, text, fn) => h('button', { type: 'button', class: 'gr-zb', 'aria-label': label, title: label, onclick: fn }, text)
+      const wrap = h('div', { class: 'gr-wrap', tabindex: 0, role: 'region', 'aria-label': 'Call graph. Plus and minus zoom, 0 fits, arrow keys move.', style: `height:${Hf}px` }, svg)
+      wrap.addEventListener('keydown', e => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return
+        const st = 48
+        if (e.key === '+' || e.key === '=') zoom(1.25)
+        else if (e.key === '-' || e.key === '_') zoom(0.8)
+        else if (e.key === '0') fit()
+        else if (e.key === 'ArrowLeft') { vp.tx += st; apply() } else if (e.key === 'ArrowRight') { vp.tx -= st; apply() }
+        else if (e.key === 'ArrowUp') { vp.ty += st; apply() } else if (e.key === 'ArrowDown') { vp.ty -= st; apply() }
+        else return
+        e.preventDefault()
+      })
+      wrap.addEventListener('scroll', () => { wrap.scrollLeft = 0; wrap.scrollTop = 0 })   // a focused box must not scroll the frame itself
       body.append(wrap)
-      const tp = dg.node(tg.id)
-      requestAnimationFrame(() => { if (tp && wrap.isConnected) { wrap.scrollLeft = Math.max(0, tp.x - wrap.clientWidth / 2); wrap.scrollTop = Math.max(0, tp.y - wrap.clientHeight / 2) } })
+      zoomBox.replaceChildren(zb('Zoom in', '+', () => zoom(1.25)), zb('Zoom out', '−', () => zoom(0.8)), zb('Fit the whole graph', 'Fit', fit)); zoomBox.hidden = false
+      apply()
+    }
+
+    // the same graph as two lists: who calls the target, and what it calls. Used on a phone and when the drawing would be too small.
+    function drawList(g, level, nodes, sites, tg) {
+      const byId = new Map(nodes.map(n => [n.id, n]))
+      const walk = (start, next) => { const seen = new Set([start]), q = [start]; while (q.length) { const a = q.shift(); for (const b of next(a)) if (!seen.has(b)) { seen.add(b); q.push(b) } } seen.delete(start); return seen }
+      const out = new Map(), inn = new Map()
+      for (const s of sites.values()) { (out.get(s.a) || out.set(s.a, []).get(s.a)).push(s.b); (inn.get(s.b) || inn.set(s.b, []).get(s.b)).push(s.a) }
+      const callers = walk(tg.id, a => inn.get(a) || []), callees = walk(tg.id, a => out.get(a) || [])
+      const direct = (id, fromTarget) => { const s = sites.get(fromTarget ? tg.id + '\0' + id : id + '\0' + tg.id); return s ? s.sites : 0 }
+      const section = (title, ids, fromTarget) => {
+        const rows = [...ids].map(id => byId.get(id)).filter(Boolean).sort((a, b) => (a.depth - b.depth) || (direct(b.id, fromTarget) - direct(a.id, fromTarget)) || String(a.qualified_name).localeCompare(String(b.qualified_name)))
+        return h('section', { class: 'gr-sec' }, h('h4', {}, `${title} (${rows.length})`),
+          rows.length ? h('ul', {}, ...rows.map(n => {
+            const more = (Number(n.more_in) || 0) + (Number(n.more_out) || 0), n_s = direct(n.id, fromTarget)
+            const where = level === 'symbol' ? `${n.kind} · ${n.path || ''}${n.line > 0 ? ':' + n.line : ''}` : n.kind
+            const t = nodeTarget(n, level)
+            return h('li', {}, h('div', { class: 'gr-ln' }, h('span', { class: 'gr-nm', title: n.qualified_name }, nodeLabel(n, level)), h('span', { class: 'gr-wh' }, where, g.tests_only ? ' · test' : '')),
+              h('span', { class: 'gr-ct' }, n_s ? `${n_s} call site${n_s === 1 ? '' : 's'}` : `depth ${n.depth}`, more ? h('span', { class: 'gr-mo2' }, ` · +${more} more`) : ''),
+              h('button', { type: 'button', class: 'gr-go', 'aria-label': `Centre the graph on ${n.qualified_name}`, onclick: () => { if (!busy && t) load(t, true) } }, 'Centre'))
+          })) : h('p', { class: 'lab-empty' }, 'None.'))
+      }
+      const tmore = (Number(tg.more_in) || 0) + (Number(tg.more_out) || 0)
+      body.append(h('div', { class: 'gr-ls' },
+        h('p', { class: 'gr-tl' }, h('b', {}, nodeLabel(tg, level)), ' ', h('span', { class: 'gr-wh' }, level === 'symbol' ? `${tg.kind} · ${tg.path}${tg.line > 0 ? ':' + tg.line : ''}` : tg.kind), tmore ? h('span', { class: 'gr-mo2' }, ` · +${tmore} more`) : ''),
+        o.dir !== 'out' ? section(g.tests_only ? 'Tests that reach it' : 'Called by', callers, false) : '',
+        o.dir !== 'in' ? section('Calls', callees, true) : ''))
     }
 
     // a hit chosen in Results: the box fills with it and the graph opens
@@ -270,6 +396,8 @@ L.register({
       load(t.target, false)
     }
     syncForm(); draw()
+    let lastW = 0
+    new ResizeObserver(() => { const w = Math.round(root.clientWidth); if (w && lastW && Math.abs(w - lastW) > 8 && result && !busy) { lastW = w; draw() } else if (w && !lastW) lastW = w }).observe(root)
     return {
       update(st) {
         if (!st.index || st.index.plugin !== 'code-index') return
