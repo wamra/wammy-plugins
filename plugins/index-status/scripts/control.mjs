@@ -321,12 +321,15 @@ const getPath = (obj, dotted) => dotted.split('.').reduce((o, k) => (isObj(o) ? 
 
 // ---- the control plane -------------------------------------------------------------------------------------------
 
-export function createControl({ getBundle, binFor, refresh, getPort, log = () => {} }) {
+// holding: a reason to refuse new work (the server is handing over to a newer version), or ''.
+export function createControl({ getBundle, binFor, refresh, getPort, holding = () => '', log = () => {} }) {
   const token = crypto.randomBytes(32).toString('hex')
   const tokenHash = crypto.createHash('sha256').update(token).digest()
   const jobs = [] // oldest first
   const children = new Map()
   let seq = 0
+  let requests = 0 // /api/ requests being answered
+  const refuseWhileHolding = () => { const why = holding(); if (why) throw new HttpError(503, why) }
   const runId = crypto.randomBytes(2).toString('hex')
 
   const indexesNow = () => (getBundle()?.indexes || [])
@@ -391,6 +394,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
 
   // request: { args, confirm, secret, secret_repeat, dry }
   function start(plugin, ix, actionId, request = {}) {
+    refuseWhileHolding()
     const def = defOf(plugin, actionId)
     const k = keyOf(ix)
     if (jobs.some(j => j.state === 'running' && `${j.plugin}|${j.path || j.index}` === k)) throw new HttpError(409, `a job is already running on ${ix.id}`)
@@ -471,6 +475,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
   const pubAll = () => (all ? { action: all.action, state: all.state, started: all.started, finished: all.finished, steps: all.steps.map(({ ix: _ix, ...s }) => s) } : null)
   // body: {} updates every index; {action: 'summarize', indexes: [{plugin, index, path}]} runs that one stage on the listed indexes
   function runAll(body = {}) {
+    refuseWhileHolding()
     if (all?.state === 'running') throw new HttpError(409, 'a run of every index is already going')
     const action = body.action === undefined ? 'update' : body.action
     if (action !== 'update' && action !== 'summarize') throw bad('run-all can only update or summarize')
@@ -794,6 +799,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
   }
 
   async function handle(req, res, url) {
+    requests++
     try {
       const port = getPort()
       const origin = req.headers.origin
@@ -865,6 +871,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
         if (Object.keys(b.set).length > 20) throw bad('at most 20 keys at once')
         if (b.global !== undefined && (typeof b.global !== 'boolean' || (b.global && ix.plugin !== 'code-index'))) throw bad('global is a true or false switch of code-index only')
         const cfg = await readConfig(ix.plugin, ix)
+        refuseWhileHolding()
         if (!cfg.supported) return json(res, 200, { supported: false, ok: false, error: `${ix.plugin} does not report settable keys: edit ${cfg.file || 'its config file'}` })
         const pairs = []
         for (const [k, v] of Object.entries(b.set)) {
@@ -886,8 +893,13 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
       if (e instanceof HttpError) return json(res, e.status, { error: e.message })
       log(`ERROR ${req.method} ${req.url}: ${e && e.stack || e}`)
       return json(res, 500, { error: String(e && e.message || e) })
-    }
+    } finally { requests-- }
   }
+
+  // A job or a run of every index that this server started is still going (detached jobs included).
+  const running = () => all?.state === 'running' || jobs.some(j => j.state === 'running')
+  // Nothing is going and no request is being answered: the process may be replaced.
+  const idle = () => !running() && requests === 0
 
   // The jobs of this server and the `running` arrays of status --json, as one list.
   function busy() {
@@ -907,5 +919,5 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
     for (const j of jobs) if (j.stoppable || j.state !== 'running') { try { fs.unlinkSync(j.log) } catch { /* gone */ } }
   }
 
-  return { token, handle, busy, shutdown, jobs: () => jobs.map(pub) }
+  return { token, handle, busy, running, idle, shutdown, jobs: () => jobs.map(pub) }
 }

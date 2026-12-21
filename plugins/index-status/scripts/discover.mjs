@@ -75,6 +75,50 @@ export async function walkHome(templates, { home = os.homedir(), depth = WALK_DE
   return { found, complete }
 }
 
+// The last walk is kept on disk, so a walk cut short (a cold disk) does not lose repositories found before.
+export function cacheFile(env = process.env, platform = process.platform, home = os.homedir()) {
+  const xdg = env.XDG_CACHE_HOME
+  const base = xdg && path.isAbsolute(xdg) ? xdg
+    : platform === 'win32' ? env.LOCALAPPDATA || path.join(home, 'AppData', 'Local')
+      : platform === 'darwin' ? path.join(home, 'Library', 'Caches') : path.join(home, '.cache')
+  return path.join(base, 'index-status', 'discovery.json')
+}
+
+const CACHE_SCHEMA = 'discovery-cache/1'
+
+// Temporary file and rename, so a reader never sees half a file. A cache that cannot be written is not an error.
+function writeAtomic(file, text) {
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' })
+    fs.renameSync(tmp, file)
+  } catch { try { fs.rmSync(tmp, { force: true }) } catch { /* nothing to remove */ } }
+}
+
+// Saves what walkHome found and, when it was cut short, adds the saved repositories whose database still exists.
+// The result counts as complete when the walk finished, or when every tool was filled from a walk that had.
+export function rememberWalk(templates, walked, { home = os.homedir(), file = cacheFile() } = {}) {
+  let saved = {}
+  try {
+    const j = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (j?.schema === CACHE_SCHEMA && j.home === home && j.tools) saved = j.tools
+  } catch { /* no cache yet, or an unreadable one */ }
+  const found = {}
+  const tools = { ...saved } // a run with --only keeps what is saved about the other tools
+  let complete = true
+  for (const [name, template] of Object.entries(templates)) {
+    const old = saved[name]?.template === template && Array.isArray(saved[name].roots) ? saved[name] : null
+    const kept = walked.complete || !old ? [] : old.roots.filter(r => typeof r === 'string' && isFile(dbPathFor(template, r)))
+    found[name] = [...new Set([...walked.found[name], ...kept])]
+    const whole = walked.complete || old?.complete === true
+    tools[name] = { template, roots: found[name], complete: whole }
+    complete &&= whole
+  }
+  writeAtomic(file, JSON.stringify({ schema: CACHE_SCHEMA, home, tools }))
+  return { found, complete }
+}
+
 export function claudeProjects() {
   try { return Object.keys(JSON.parse(fs.readFileSync(claudeJsonPath(), 'utf8')).projects || {}) } catch { return [] }
 }

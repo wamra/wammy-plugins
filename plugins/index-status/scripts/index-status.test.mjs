@@ -11,6 +11,7 @@ import { savingsOf, PARAMS, CALLER_ENV } from './savings.mjs'
 import { savingsFixture, plainFixture } from './savings.fixture.mjs'
 
 import { assignProjects, parseOrigin } from './projects.mjs'
+import { cacheFile, rememberWalk } from './discover.mjs'
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'index-status.mjs')
 
@@ -46,7 +47,7 @@ function setup(t, bins) {
 // An empty home and no walk: no test may look at this machine's repositories, registry or plugins.
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-home-'))
 process.on('exit', () => fs.rmSync(HOME, { recursive: true, force: true }))
-const ISOLATED = { ...process.env, HOME, USERPROFILE: HOME, XDG_CONFIG_HOME: path.join(HOME, '.config'), CLAUDE_CONFIG_DIR: '/nonexistent', CLAUDE_CODE_PLUGIN_CACHE_DIR: '', CLAUDE_PLUGIN_ROOT: '', INDEX_STATUS_SCAN: '', INDEX_STATUS_NO_WALK: '1' }
+const ISOLATED = { ...process.env, HOME, USERPROFILE: HOME, XDG_CONFIG_HOME: path.join(HOME, '.config'), XDG_CACHE_HOME: path.join(HOME, '.cache'), LOCALAPPDATA: path.join(HOME, 'AppData', 'Local'), CLAUDE_CONFIG_DIR: '/nonexistent', CLAUDE_CODE_PLUGIN_CACHE_DIR: '', CLAUDE_PLUGIN_ROOT: '', INDEX_STATUS_SCAN: '', INDEX_STATUS_NO_WALK: '1' }
 
 // A repository folder that has the database of each named tool (an empty file: it is never opened).
 function repoDirs(dir, names, ...dbs) {
@@ -115,6 +116,30 @@ test('--json prints the bundle', t => {
   const j = JSON.parse(run([...args, '--only', 'session-index', '--json'], dir).stdout)
   assert.equal(j.schema, 'index-status-bundle/1')
   assert.equal(j.indexes.length, 1)
+})
+
+test('large output through a pipe arrives whole, with the same exit code', t => {
+  const big = structuredClone(sessions)
+  big.indexes[0].state = 'fail'
+  big.indexes[0].attention = [{ severity: 'high', text: 'x'.repeat(600_000), command: '' }]
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-big-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const data = path.join(dir, 'env.json')
+  fs.writeFileSync(data, JSON.stringify(big))
+  const bin = path.join(dir, 'session-index')
+  fs.writeFileSync(bin, `#!/bin/sh\nif [ "$1" = version ]; then echo "session-index v9.9.9"; exit 0; fi\ncat "${data}"\n`, { mode: 0o755 })
+  for (const mode of [['--json'], []]) {
+    const out = path.join(dir, 'out')
+    const status = path.join(dir, 'status')
+    // a real shell pipe whose reader starts late, so the writer meets a full pipe
+    const r = spawnSync('sh', ['-c', '{ "$@"; echo $? > "$STATUS"; } | { sleep 2; cat > "$OUT"; }', 'sh', process.execPath, SCRIPT, '--only', 'session-index', '--bin', `session-index=${bin}`, ...mode], { cwd: dir, encoding: 'utf8', env: { ...ISOLATED, OUT: out, STATUS: status } })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(fs.readFileSync(status, 'utf8').trim(), '1')
+    const text = fs.readFileSync(out, 'utf8')
+    assert.ok(text.length > 600_000, `only ${text.length} characters arrived`)
+    if (mode.length) assert.equal(JSON.parse(text).indexes.length, 1)
+    else assert.ok(text.endsWith('exit 1 when an index is failing\n'))
+  }
 })
 
 test('unknown option is refused', () => {
@@ -1422,7 +1447,7 @@ function world(t) {
   const home = path.join(dir, 'home')
   const make = (rel, ...dbs) => { const r = path.join(dir, rel); repoDirs(path.dirname(r), [path.basename(r)], ...dbs); return r }
   fs.mkdirSync(home)
-  return { dir, home, make, env: { ...ISOLATED, HOME: home, USERPROFILE: home, INDEX_STATUS_NO_WALK: '' } }
+  return { dir, home, make, env: { ...ISOLATED, HOME: home, USERPROFILE: home, XDG_CACHE_HOME: path.join(dir, 'cache'), INDEX_STATUS_NO_WALK: '' } }
 }
 const collectJson = (w, args, cwd, env = w.env) => {
   const r = spawnSync('node', [SCRIPT, '--json', ...args], { cwd, encoding: 'utf8', env })
@@ -1559,6 +1584,50 @@ test('the installed version of a plugin is preferred over a newer cached one', t
   assert.equal(version(), '2.0.0')
   fs.writeFileSync(path.join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'session-index@any-market': [{ scope: 'user', installPath: old, version: '1.0.0' }] } }))
   assert.equal(version(), '1.0.0')
+})
+
+test('discovery cache: a walk cut short is filled from the last one, without vanished repositories', t => {
+  const w = world(t)
+  const templates = { 'code-index': '{root}/.index/code.db' }
+  const file = path.join(w.dir, 'cache', 'index-status', 'discovery.json')
+  const [a, b, gone, fresh] = ['a', 'b', 'gone', 'fresh'].map(n => w.make(`home/${n}`, 'code.db'))
+  const walk = (complete, ...roots) => rememberWalk(templates, { found: { 'code-index': roots }, complete }, { home: w.home, file })
+  const sorted = r => ({ roots: [...r.found['code-index']].sort(), complete: r.complete })
+  assert.deepEqual(sorted(walk(false, a)), { roots: [a], complete: false }, 'no complete walk yet: something may be missing')
+  assert.deepEqual(sorted(walk(false)), { roots: [a], complete: false })
+  walk(true, a, b, gone)
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  fs.rmSync(gone, { recursive: true })
+  assert.deepEqual(sorted(walk(false, fresh)), { roots: [a, b, fresh].sort(), complete: true })
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(JSON.stringify(gone)), 'the vanished one is forgotten')
+  assert.deepEqual(sorted(walk(true, a)), { roots: [a], complete: true }, 'a finished walk replaces what was saved')
+  const other = rememberWalk({ 'code-index': 'other.db' }, { found: { 'code-index': [] }, complete: false }, { home: w.home, file })
+  assert.deepEqual(sorted(other), { roots: [], complete: false }, 'another database name does not use the saved list')
+  fs.writeFileSync(file, '{ not json')
+  assert.deepEqual(sorted(walk(false, b)), { roots: [b], complete: false })
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['discovery.json'], 'no temporary file is left')
+})
+
+test('discovery cache: written under XDG_CACHE_HOME by a run that walks, not with --no-walk', t => {
+  const w = world(t)
+  const repo = w.make('home/proj', 'code.db')
+  const code = fakeTool(w.dir, 'code-index')
+  const file = path.join(w.dir, 'cache', 'index-status', 'discovery.json')
+  const args = ['--only', 'code-index', '--bin', `code-index=${code.bin}`]
+  collectJson(w, [...args, '--no-walk'], w.dir)
+  assert.ok(!fs.existsSync(file))
+  collectJson(w, args, w.dir)
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).tools['code-index'].roots, [repo])
+})
+
+test('discovery cache: the per-user location of each platform', () => {
+  const at = (base) => path.join(base, 'index-status', 'discovery.json')
+  const abs = path.resolve('/c')
+  assert.equal(cacheFile({ XDG_CACHE_HOME: abs, LOCALAPPDATA: '/l' }, 'win32', '/h'), at(abs))
+  assert.equal(cacheFile({ LOCALAPPDATA: '/l' }, 'win32', '/h'), at('/l'))
+  assert.equal(cacheFile({}, 'win32', '/h'), at(path.join('/h', 'AppData', 'Local')))
+  assert.equal(cacheFile({ XDG_CACHE_HOME: 'relative' }, 'linux', '/h'), at(path.join('/h', '.cache')))
+  assert.equal(cacheFile({}, 'darwin', '/h'), at(path.join('/h', 'Library', 'Caches')))
 })
 
 // ---- projects: which folders are copies of one -------------------------------------------------------------------
@@ -1784,4 +1853,123 @@ test('savings: every indexer command the dashboard runs carries the caller tag',
   const lines = fs.readFileSync(log, 'utf8').trim().split('\n')
   for (const l of lines) assert.match(l, / s=lab c=lab p=lab$/, l)
   for (const w of ['CMD status', 'CMD doctor', 'CMD search --help', 'CMD search']) assert.ok(lines.some(l => l.startsWith(w)), `${w} was run`)
+})
+
+// ---- self-update: a server installed by Claude Code replaces itself with a newer installed one --------------------
+
+const PLUGIN = path.join(path.dirname(SCRIPT), '..')
+const until = async (what, fn, ms = 40_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 200))) {
+    try { const v = await fn(); if (v) return v } catch { /* not there yet */ }
+  }
+  assert.fail(`timed out waiting for ${what}`)
+}
+
+// A throwaway Claude Code plugin cache with a fake session-index and a copy of this plugin as version 1.0.0.
+async function installedServer(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-upd-')))
+  const config = path.join(dir, 'claude')
+  const cache = path.join(config, 'plugins', 'cache', 'm')
+  const release = path.join(dir, 'release')
+  const sweeping = path.join(cache, 'session-index', '1.0.0')
+  fs.mkdirSync(path.join(sweeping, 'bin'), { recursive: true })
+  fs.writeFileSync(path.join(sweeping, 'bin', 'session-index'), `#!/bin/sh\nif [ "$1" = version ]; then echo "session-index 1.0.0"; exit 0; fi\nif [ "$1" = sweep ]; then while [ ! -e "${release}" ]; do sleep 0.2; done; echo swept; exit 0; fi\necho '${JSON.stringify(sessions)}'\n`, { mode: 0o755 })
+  const add = (version, script) => {
+    const root = path.join(cache, 'index-status', version)
+    for (const d of ['scripts', 'assets', '.claude-plugin']) fs.cpSync(path.join(PLUGIN, d), path.join(root, d), { recursive: true })
+    fs.writeFileSync(path.join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'index-status', version }))
+    if (script) fs.writeFileSync(path.join(root, 'scripts', 'index-status.mjs'), script)
+    return root
+  }
+  const install = root => fs.writeFileSync(path.join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: {
+    'session-index@m': [{ scope: 'user', installPath: sweeping, version: '1.0.0' }],
+    'index-status@m': [{ scope: 'user', installPath: root, version: path.basename(root) }],
+  } }))
+  const old = add('1.0.0')
+  install(old)
+  const child = spawn('node', [path.join(old, 'scripts', 'index-status.mjs'), 'serve', '--foreground', '--port', '0', '--interval', '5', '--only', 'session-index'], { cwd: dir, env: { ...env, CLAUDE_CONFIG_DIR: config } })
+  let out = '', log = ''
+  child.stderr.on('data', c => { log += c })
+  const url = await new Promise((resolve, reject) => {
+    child.stdout.on('data', c => { out += c; const m = out.match(/serving (http:\/\/127\.0\.0\.1:\d+\/)/); if (m) resolve(m[1]) })
+    child.on('exit', code => reject(new Error(`server exited ${code}`)))
+  })
+  const health = async () => JSON.parse((await get(url + 'health')).body)
+  t.after(async () => {
+    fs.writeFileSync(release, '')
+    // whichever server holds the spare port now was started by this test
+    try { const h = await health(); if (h.pid !== child.pid) process.kill(h.pid, 'SIGTERM') } catch { /* none */ }
+    child.kill()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  const token = async () => (await get(url)).body.match(/const LIVE=\{[^\n]*"token":"([0-9a-f]+)"/)[1]
+  const post = async (route, key, body) => {
+    const r = await fetch(url + route, { method: 'POST', headers: { 'content-type': 'application/json', 'x-index-status-token': key }, body: JSON.stringify(body) })
+    return { status: r.status, body: await r.json() }
+  }
+  return { url, child, add, install, release, health, token, post, log: () => log }
+}
+
+test('self-update: an idle server hands over to a newer installed version on the same port', async t => {
+  const s = await installedServer(t)
+  const before = await s.health()
+  assert.equal(before.version, '1.0.0')
+  assert.equal(before.selfUpdate, true)
+  const oldToken = await s.token()
+  s.install(s.add('2.0.0'))
+  const after = await until('the new server', async () => { const h = await s.health(); return h.version === '2.0.0' && h })
+  assert.notEqual(after.pid, before.pid)
+  assert.notEqual(after.server, before.server, 'an open page sees another server')
+  assert.equal(after.scope, before.scope, 'same arguments')
+  await until('the old server to leave', () => s.child.exitCode === 0)
+  assert.notEqual(await s.token(), oldToken)
+  assert.equal((await s.post('api/preview', oldToken, {})).status, 403)
+})
+
+test('self-update: deferred while a job runs, which is not interrupted', async t => {
+  const s = await installedServer(t)
+  const key = await s.token()
+  const started = await s.post('api/run', key, { plugin: 'session-index', index: 'archive', action: 'sweep' })
+  assert.equal(started.status, 200, JSON.stringify(started.body))
+  s.install(s.add('2.0.0'))
+  const waiting = await until('the update to be noticed', async () => { const h = await s.health(); return h.update && h })
+  assert.deepEqual(waiting.update, { version: '2.0.0', state: 'waiting' })
+  assert.equal(waiting.version, '1.0.0')
+  process.kill(started.body.job.pid, 0) // throws when the job is gone
+  fs.writeFileSync(s.release, '')
+  await until('the new server', async () => (await s.health()).version === '2.0.0')
+  assert.match(s.log(), /sweep: ok \(exit 0\)/)
+})
+
+test('self-update: a new version that does not start leaves the old server running, and is tried once', async t => {
+  const s = await installedServer(t)
+  const before = await s.health()
+  s.install(s.add('2.0.0', 'process.exit(1)\n'))
+  await until('the failure', async () => (await s.health()).update?.state === 'failed')
+  await new Promise(r => setTimeout(r, 11_000)) // two more checks
+  const h = await s.health()
+  assert.equal(h.pid, before.pid)
+  assert.equal(h.version, '1.0.0')
+  assert.equal((s.log().match(/handing over to/g) || []).length, 1)
+  assert.equal((await get(s.url)).status, 200)
+  const key = await s.token()
+  fs.writeFileSync(s.release, '')
+  assert.equal((await s.post('api/run', key, { plugin: 'session-index', index: 'archive', action: 'sweep' })).status, 200, 'jobs are accepted again')
+})
+
+test('self-update: an older installed version is ignored', async t => {
+  const s = await installedServer(t)
+  const before = await s.health()
+  s.install(s.add('0.9.0'))
+  await new Promise(r => setTimeout(r, 7_000)) // past a check
+  const h = await s.health()
+  assert.equal(h.pid, before.pid)
+  assert.equal(h.update, null)
+  assert.doesNotMatch(s.log(), /handing over/)
+})
+
+test('self-update: off for a development checkout', async t => {
+  const { dir, args } = fakeLive(t)
+  const url = await startServer(t, args, dir)
+  assert.equal(JSON.parse((await get(url + 'health')).body).selfUpdate, false)
 })

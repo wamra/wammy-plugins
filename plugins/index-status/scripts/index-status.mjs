@@ -21,8 +21,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createControl } from './control.mjs'
 import { assignProjects } from './projects.mjs'
+import { cmpVersion, installOf, newerInstalled } from './update.mjs'
 import { CALLER_ENV, savingsOf, savingsLines } from './savings.mjs'
-import { DEFAULT_DB, SOURCES, WALK_DEPTH, claudeDir, claudeJsonPath, mergeRepos, realOr, walkHome } from './discover.mjs'
+import { DEFAULT_DB, SOURCES, WALK_DEPTH, claudeDir, claudeJsonPath, mergeRepos, realOr, rememberWalk, walkHome } from './discover.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PLUGINS = ['session-index', 'code-index', 'specs-index']
@@ -30,6 +31,9 @@ const SCHEMA = 'index-status/1'
 const SEV = { high: 0, medium: 1, low: 2 }
 const DEFAULT_PORT = 7391
 const INDEXERS = ['code-index', 'specs-index'] // one index per repository
+const UPDATE_CHECK_S = 15 // how often a server looks for a newer installed version of itself
+const HANDOVER_LISTEN_MS = 15_000
+const HANDOVER_PAGE_MS = 90_000
 const DISCOVERY_TTL_MS = 5 * 60_000
 const PARALLEL = Math.max(2, Math.min(8, os.availableParallelism?.() || os.cpus().length))
 // The folder this process was started in; it may be a temporary one that is deleted later.
@@ -105,22 +109,18 @@ function parseArgs(argv) {
   return a
 }
 
+// Writes to stdout and waits until it is taken: a pipe takes large output in pieces, and process.exit() drops the rest.
+const print = text => new Promise(resolve => {
+  process.stdout.once('error', () => resolve()) // the reader went away
+  process.stdout.write(text, () => resolve())
+})
+
 function fail(msg) { process.stderr.write(`index-status: ${msg}\n`); process.exit(2) }
 
 // ---- finding and running the plugins' binaries ------------------------------------------------------------------
 
 const exists = p => { try { return fs.statSync(p).isFile() } catch { return false } }
 const isDir = p => { try { return fs.statSync(p).isDirectory() } catch { return false } }
-
-function cmpVersion(a, b) {
-  const pa = a.split(/[.+-]/).map(s => (/^\d+$/.test(s) ? Number(s) : -1))
-  const pb = b.split(/[.+-]/).map(s => (/^\d+$/.test(s) ? Number(s) : -1))
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] ?? -1) - (pb[i] ?? -1)
-    if (d) return d
-  }
-  return 0
-}
 
 // The version Claude Code has installed (<plugins>/installed_plugins.json, format 2), from any marketplace.
 function installedLauncher(name) {
@@ -294,7 +294,7 @@ async function askTool(name, args) {
 let walkCache = null // one walk of the home folder, kept for this process and renewed on a read once it is old
 async function cachedWalk(templates) {
   const key = JSON.stringify([os.homedir(), templates])
-  if (!walkCache || walkCache.key !== key || Date.now() - walkCache.at >= DISCOVERY_TTL_MS) walkCache = { key, at: Date.now(), result: await walkHome(templates) }
+  if (!walkCache || walkCache.key !== key || Date.now() - walkCache.at >= DISCOVERY_TTL_MS) walkCache = { key, at: Date.now(), result: rememberWalk(templates, await walkHome(templates)) }
   return walkCache.result
 }
 
@@ -772,6 +772,12 @@ function probe(port) {
   })
 }
 
+const pageAnswers = (port, ms) => new Promise(resolve => {
+  const req = http.get({ host: '127.0.0.1', port, path: '/', timeout: ms }, res => { res.resume(); res.on('end', () => resolve(res.statusCode === 200)); res.on('error', () => resolve(false)) })
+  req.on('timeout', () => { req.destroy(); resolve(false) })
+  req.on('error', () => resolve(false))
+})
+
 function serveForeground(args) {
   // The start folder may be deleted while the server runs; it stays one of the places checked (START).
   try { process.chdir(os.homedir()) } catch { /* stay */ }
@@ -785,7 +791,13 @@ function serveForeground(args) {
     const c = rec && candidates(name, args).find(x => x.label === rec.launcher)
     return c ? c.argv : null
   }
-  const control = createControl({ getBundle: () => snap.b, binFor, refresh: () => refresh(true), getPort: () => port, log })
+  const instance = `${process.pid} ${started}` // tells an open page that another server answers now
+  // Replacing this server with a newer installed one. Off for a development checkout and with --bin (a test build).
+  const install = Object.keys(args.bins).length ? null : installOf(HERE)
+  let update = null // { version, state: 'waiting' | 'restarting' | 'failed' }
+  let next = null // the new server's process while it is being started
+  const failed = new Set() // versions that did not start: never tried again by this process
+  const control = createControl({ getBundle: () => snap.b, binFor, refresh: () => refresh(true), getPort: () => port, log, holding: () => (update?.state === 'restarting' ? `index-status is restarting into ${update.version}; try again in a moment` : '') })
 
   // One read at a time, shared by every page and request that asks for it.
   let again = false
@@ -816,7 +828,7 @@ function serveForeground(args) {
       const url = new URL(req.url, `http://${host}`)
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return control.handle(req, res, url)
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'index-status: GET only\n')
-      if (url.pathname === '/health') return send(res, 200, 'application/json', JSON.stringify({ app: 'index-status', version: VERSION, pid: process.pid, port, started, scope: scopeOf(args), interval: args.interval }))
+      if (url.pathname === '/health') return send(res, 200, 'application/json', JSON.stringify({ app: 'index-status', version: VERSION, pid: process.pid, port, started, scope: scopeOf(args), interval: args.interval, server: instance, selfUpdate: !!install, update }))
       if (url.pathname === '/state') {
         await fresh()
         return send(res, snap.b || snap.error ? 200 : 503, 'application/json', JSON.stringify({ sig: snap.sig, taken: snap.b?.taken || '', error: snap.error, error_at: snap.error_at, interval: args.interval }))
@@ -824,7 +836,7 @@ function serveForeground(args) {
       if (url.pathname === '/' || url.pathname === '/index.html') {
         await fresh()
         if (!snap.b) return send(res, 503, 'text/plain; charset=utf-8', `index-status: could not read the indexes: ${snap.error || 'no data yet'}\nLog: ${logPath(port)}\n`)
-        return send(res, 200, 'text/html; charset=utf-8', renderHtml(snap.b, { sig: snap.sig, taken: snap.b.taken, interval: args.interval, error: snap.error, token: control.token }))
+        return send(res, 200, 'text/html; charset=utf-8', renderHtml(snap.b, { sig: snap.sig, taken: snap.b.taken, interval: args.interval, error: snap.error, token: control.token, server: instance }))
       }
       if (url.pathname === '/page-data') {
         await fresh()
@@ -840,6 +852,7 @@ function serveForeground(args) {
     }
   })
   server.on('error', e => {
+    if (update?.state === 'restarting') return // listenAgain handles it
     fail(e.code === 'EADDRINUSE' ? `port ${args.port} is already in use (index-status stop, or pass --port)` : `cannot listen on 127.0.0.1:${args.port}: ${e.message}`)
   })
   server.listen(args.port, '127.0.0.1', () => {
@@ -849,8 +862,78 @@ function serveForeground(args) {
     log(`listening on ${url}, version ${VERSION}, interval ${args.interval} s, start folder ${START}`)
     refresh() // the first page should not wait for a full read
     if (args.open) openFile(url)
+    if (install) setInterval(checkUpdate, Math.min(args.interval, UPDATE_CHECK_S) * 1000)
   })
-  const quit = sig => { log(`stopping on ${sig}`); control.shutdown(); server.close(); process.exit(0) }
+
+  async function checkUpdate() {
+    if (update?.state === 'restarting') return
+    const found = newerInstalled(install, VERSION)
+    if (!found) { update = null; return }
+    if (failed.has(found.version)) { update = { version: found.version, state: 'failed' }; return }
+    // Running jobs are waited for, never stopped.
+    if (!control.idle()) { if (control.running()) update = { version: found.version, state: 'waiting' }; return }
+    update = { version: found.version, state: 'restarting' } // from here new jobs are refused
+    try { await handover(found) } catch (e) { log(`ERROR handing over to ${found.version}: ${e && e.stack || e}`); await restore(found.version) }
+  }
+
+  const listenAgain = () => new Promise(resolve => {
+    const no = e => { server.off('listening', yes); resolve(e) }
+    const yes = () => { server.off('error', no); resolve(null) }
+    server.once('error', no).once('listening', yes)
+    server.listen(port, '127.0.0.1')
+  })
+
+  // The new server did not come up: serve again with this one. Gives way only to another index-status.
+  async function restore(version) {
+    failed.add(version)
+    if (next && next.exitCode === null && next.signalCode === null) {
+      const gone = new Promise(r => next.once('exit', r))
+      if (next.kill('SIGKILL')) await gone
+    }
+    next = null
+    while (!server.listening && await listenAgain()) {
+      if ((await probe(port)).state === 'ours') { log(`another index-status serves port ${port}: leaving`); control.shutdown(); process.exit(0) }
+      await sleep(1000)
+    }
+    update = { version, state: 'failed' }
+    log(`${version} did not start; still serving ${VERSION}`)
+  }
+
+  // Same arguments, port and launch folder, run by the new version's script. The token is new and stays in memory.
+  async function handover(found) {
+    log(`handing over to ${found.version}`)
+    const argv = []
+    for (let i = 2; i < process.argv.length; i++) {
+      if (process.argv[i] === '--port') i++
+      else if (!['serve', '--serve', '--foreground', '--open'].includes(process.argv[i])) argv.push(process.argv[i])
+    }
+    server.close()
+    server.closeAllConnections?.()
+    const fd = fs.openSync(logPath(port), 'a', 0o600)
+    const env = process.env.CLAUDE_PLUGIN_ROOT ? { ...process.env, CLAUDE_PLUGIN_ROOT: found.root } : process.env
+    try {
+      next = spawn(process.execPath, [found.script, ...argv, '--port', String(port), '--serve', '--foreground'], { cwd: isDir(START) ? START : os.homedir(), env, detached: true, stdio: ['ignore', fd, fd], windowsHide: true })
+    } finally { fs.closeSync(fd) }
+    const child = next
+    let gone = false
+    child.on('error', () => { gone = true })
+    child.on('exit', () => { gone = true })
+    for (const end = Date.now() + HANDOVER_LISTEN_MS; !gone && Date.now() < end; await sleep(200)) {
+      const p = await probe(port)
+      if (p.state !== 'ours' || p.info.pid !== child.pid) continue
+      // Listening is not enough: it must be able to hand out the page.
+      if (await pageAnswers(port, HANDOVER_PAGE_MS) && !gone) {
+        log(`${found.version} serves port ${port} (pid ${child.pid}): leaving`)
+        child.unref()
+        control.shutdown()
+        process.exit(0)
+      }
+      break
+    }
+    await restore(found.version)
+  }
+
+  const quit = sig => { log(`stopping on ${sig}`); next?.kill('SIGTERM'); control.shutdown(); server.close(); process.exit(0) }
   process.on('SIGTERM', () => quit('SIGTERM'))
   process.on('SIGINT', () => quit('SIGINT'))
 }
@@ -868,12 +951,17 @@ async function serveBackground(args) {
     process.stdout.write(`${url}\n`)
     process.stderr.write(`index-status: already running (pid ${p.info.pid}, version ${p.info.version || '?'}, since ${p.info.started})\n`)
     if (p.info.scope !== scopeOf(args)) process.stderr.write(`index-status: that server was started with other options; it keeps them. To change: index-status stop --port ${args.port}, then serve again.\n`)
-    if (p.info.version && VERSION && p.info.version !== VERSION) process.stderr.write(`index-status: that server runs version ${p.info.version}, this is ${VERSION}; stop and serve again to upgrade it.\n`)
+    const older = p.info.version && VERSION && cmpVersion(VERSION, p.info.version) > 0
+    if (p.info.update?.state === 'failed') process.stderr.write(`index-status: it could not start ${p.info.update.version} and keeps running ${p.info.version}; see ${logPath(args.port)}, or stop and serve again.\n`)
+    else if (p.info.update) process.stderr.write(`index-status: ${p.info.update.version} is installed; it restarts itself when no job is running.\n`)
+    else if (older && p.info.selfUpdate) process.stderr.write(`index-status: that server runs version ${p.info.version}; it restarts itself into an installed newer version when no job is running.\n`)
+    else if (p.info.version && VERSION && p.info.version !== VERSION) process.stderr.write(`index-status: that server runs version ${p.info.version}, this is ${VERSION}; stop and serve again to ${older ? 'upgrade' : 'change'} it.\n`)
     if (args.open) openFile(url)
     return 0
   }
   const lp = logPath(args.port)
-  const fd = fs.openSync(lp, 'w')
+  fs.writeFileSync(lp, '')
+  const fd = fs.openSync(lp, 'a')
   const argv = process.argv.slice(2).filter(a => !['serve', '--serve', '--open'].includes(a))
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv, '--serve', '--foreground'], { cwd: isDir(START) ? START : os.homedir(), detached: true, stdio: ['ignore', fd, fd], windowsHide: true })
   fs.closeSync(fd)
@@ -913,13 +1001,13 @@ async function main() {
   if (args.mode === 'serve') process.exit(await serveBackground(args))
   if (args.mode === 'stop') process.exit(await stopServer(args))
   const b = await collect(args)
-  if (args.mode === 'json') process.stdout.write(JSON.stringify(b, null, 2) + '\n')
+  if (args.mode === 'json') await print(JSON.stringify(b, null, 2) + '\n')
   else if (args.mode === 'html') {
     const out = path.resolve(args.out || path.join(os.tmpdir(), 'index-status.html'))
     fs.writeFileSync(out, renderHtml(b))
-    process.stdout.write(out + '\n')
+    await print(out + '\n')
     if (args.open) openFile(out)
-  } else process.stdout.write(renderText(b, { all: args.all }) + '\n')
+  } else await print(renderText(b, { all: args.all }) + '\n')
   process.exit(b.indexes.some(i => i.state === 'fail') ? 1 : 0)
 }
 

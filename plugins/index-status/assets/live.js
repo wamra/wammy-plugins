@@ -33,8 +33,8 @@
   addEventListener('pointerup', () => { pressed = false }, { capture: true })
 
   // Reload only when the reader has left the page alone for a few seconds, so a drag or a click is not cut off.
-  function reloadWhenIdle() {
-    if (pressed || Date.now() - lastInput < 6000) { show('warn', '● New data: refreshing when you pause'); setTimeout(reloadWhenIdle, 2000); return }
+  function reloadWhenIdle(why = 'New data') {
+    if (pressed || Date.now() - lastInput < 6000) { show('warn', `● ${why}: refreshing when you pause`); setTimeout(() => reloadWhenIdle(why), 2000); return }
     try { sessionStorage.setItem('ixs-live', JSON.stringify({ at: Date.now(), y: scrollY, repo: document.querySelector('#repos tr[aria-selected="true"]')?.dataset.r || '' })) } catch (e) { /* storage off */ }
     location.reload()
   }
@@ -58,6 +58,29 @@
       show('bad', `✕ Server not answering since ${hm(new Date(failSince))}; this is the snapshot from ${hm(taken)}`)
     }
   }
+
+  // The server replaces itself after a plugin update. Say so while it waits for a run, and reload once when another
+  // server answers: its page has the new token. The URL hash stays. /health reads no index.
+  const banner = document.createElement('div')
+  banner.id = 'upd'
+  banner.setAttribute('role', 'status')
+  banner.hidden = true
+  banner.style.cssText = 'padding:8px 16px;text-align:center;font-size:13px;font-weight:600;background:var(--bg);color:var(--ink);border-bottom:2px solid var(--teal)'
+  document.querySelector('header').prepend(banner) // inside the sticky header, so it stays in view
+  let replaced = false
+  async function watch() {
+    if (document.hidden || replaced) return
+    try {
+      const h = await (await fetch('health', { cache: 'no-store' })).json()
+      if (h.app !== 'index-status') return
+      if (h.server !== LIVE.server) { replaced = true; banner.hidden = true; pending = true; reloadWhenIdle('New server'); return }
+      const u = h.update
+      banner.hidden = !u
+      if (u) banner.textContent = u.state === 'waiting' ? `${u.version} ready, restarting when the run ends` : u.state === 'failed' ? `${u.version} could not start; still running ${h.version}` : `${u.version} ready, restarting now`
+    } catch (e) { /* the live pill reports a server that stopped answering */ }
+  }
+  setInterval(watch, 3000)
+  watch()
 
   show(LIVE.error ? 'bad' : 'ok', LIVE.error ? `✕ Re-reading the indexes failed: ${LIVE.error}` : `● Live · every ${LIVE.interval} s`)
   setInterval(poll, LIVE.interval * 1000)
