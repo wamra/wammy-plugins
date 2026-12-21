@@ -20,6 +20,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createControl } from './control.mjs'
+import { assignProjects } from './projects.mjs'
 import { DEFAULT_DB, SOURCES, WALK_DEPTH, claudeDir, claudeJsonPath, mergeRepos, realOr, walkHome } from './discover.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -366,6 +367,7 @@ async function collect(args) {
     indexes.push({ plugin: p.name, ...ix })
   }
   uniqueIds(indexes)
+  if (detail) await assignProjects(indexes) // the Control board folds the copies of a project under one row
   return { schema: 'index-status-bundle/1', taken: new Date().toISOString(), host: os.hostname().replace(/\.local$/, ''), discovery, plugins, indexes, attention: attention(plugins, indexes) }
 }
 

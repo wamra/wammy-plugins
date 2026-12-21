@@ -207,6 +207,18 @@ document.head.append(h('style', {}, `
 .bd-cell:hover,.bd-cell:focus-visible{outline:1.5px solid var(--teal);outline-offset:-1.5px}
 .bd-hintline{display:flex;gap:14px;align-items:center;justify-content:space-between;margin:2px 0 8px;padding:8px 12px;border-left:3px solid var(--teal);background:color-mix(in oklab,var(--teal) 8%,transparent);font-size:15px}
 .bd-hx{flex:0 0 auto;font:600 13px/1 Inter,system-ui,sans-serif;min-height:32px;padding:0 12px;border:1.5px solid var(--ink);border-radius:4px;background:none;color:var(--ink);cursor:pointer;white-space:nowrap}
+.bd-proj .bd-name{font-weight:700}
+.bd-tw{flex:none;width:10px;font-size:12px;color:var(--mut);text-align:center}
+.bd-proj .bd-sub{padding-left:36px}
+.bd-child .bd-id{padding-left:28px}
+.bd-child .bd-nm{font-weight:500}
+.bd-sum{display:flex;gap:4px 10px;align-items:center;flex-wrap:wrap;position:relative;flex:1 1 100%;font-size:14px;color:var(--mut)}
+.bd-i{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--mut);background:none;color:var(--mut);font:italic 600 13px/1 Georgia,serif;cursor:pointer;padding:0;flex:none}
+.bd-i:hover,.bd-i[aria-expanded=true]{color:var(--ink);border-color:var(--ink)}
+.bd-sum .bd-pop{left:0;right:auto;max-width:min(440px,100%);color:var(--ink);font-size:14px;line-height:1.45}
+.bs-copy{display:grid;gap:1px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);padding:9px 4px;min-height:44px;cursor:pointer;color:var(--ink);font:inherit}
+.bs-copy:hover{background:color-mix(in oklab,var(--ink) 5%,transparent)}
+.bs-copy .bs-l{justify-content:flex-start;align-items:center}
 .bd-none{display:block}.bd-none .bd-sheet{display:none}
 .bd-nil{padding:22px 0;max-width:62ch;display:grid;gap:12px;font-size:16px}
 .bd-nil code{display:block;background:var(--panel);padding:10px 12px;border-radius:3px;font-size:15px}
@@ -290,6 +302,8 @@ document.head.append(h('style', {}, `
   .bd-sp{display:none}
   .bd-cl{display:none}
   .bd-id{padding-left:4px}
+  .bd-child .bd-id{padding-left:18px}
+  .bd-proj .bd-cl{display:none}
 }
 @media(max-width:640px){
   .bd-head{display:none}
@@ -310,6 +324,8 @@ document.head.append(h('style', {}, `
   .bd-hd{border-top-width:1px}
   .bd-leg{margin-left:0}
   .bd-pop{left:0;right:auto}
+  .bd-child{padding-left:16px}.bd-child .bd-id{padding-left:0}
+  .bd-proj::after{content:"";order:4;flex:1 1 100%}
 }
 @media(prefers-reduced-motion:reduce){.bd-bar.bd-run::after{animation:none}.bd-row,.bd-sheet{transition:none}.fade{animation:none}}
 @media(max-width:1000px){.cmdhint{display:none}}
@@ -354,7 +370,7 @@ async function loadData() {
     const c = await api('/api/actions')
     if (c.ok) { CAT = c.body; CAT.keys = keys } else say(`Could not read the action list: ${c.body.error || 'HTTP ' + c.status}`, true)
   }
-  if (DATA) { if (!IXS().some(i => keyOf(i) === sel)) sel = ''; measure(); if (!hashApplied) { hashApplied = true; applyHashState() } }
+  if (DATA) { if (!known(sel)) sel = ''; measure(); if (!hashApplied) { hashApplied = true; applyHashState() } }
 }
 async function loadJobs() {
   const before = new Set(JOBS.filter(j => j.state === 'running').map(j => j.id))
@@ -398,6 +414,7 @@ function writeHash() {
   if (PANEL && SH.mode === 'form') p.set('cmd', PANEL.id)
   if (rowFilter !== 'all') p.set('f', rowFilter)
   if (OPEN.size) p.set('open', [...OPEN].join(','))
+  if (EXP.size) p.set('x', [...EXP].join(','))
   const hash = '#control' + (p.toString() ? '?' + p : '')
   lastHash = hash
   if (location.hash !== hash) history.replaceState(null, '', hash)
@@ -406,9 +423,11 @@ function applyHashState() {
   if (area !== 'control' || sub !== 'switch' || !DATA) return
   const q = hashQuery(), ix = q.get('ix'), cmd = q.get('cmd'), f = q.get('f')
   if (FILTERS.some(x => x[0] === f)) rowFilter = f; else if (!f) rowFilter = 'all'
+  EXP.clear(); for (const x of (q.get('x') || '').split(',')) if (x) EXP.add(x)
   const target = ix && IXS().find(i => keyOf(i) === ix)
+  if (ix && projectAt(ix)) sel = ix
   OPEN.clear(); for (const x of (q.get('open') || '').split(',')) if (x) OPEN.add(x)
-  if (target) { sel = ix; if (rankOf(target) >= 4) OPEN.add(target.plugin) }
+  if (target) { sel = ix; revealed = ''; if (unitRank(target) >= 4) OPEN.add(target.plugin) }
   const a = cmd && target && CAT && catFor(target)?.actions.find(x => x.id === cmd)
   if (a) openAction(target, a, {}, a.id)
   else { if (PANEL && !cmd) { PANEL = null; SH.mode = 'list' } renderSwitch(true) }
@@ -639,20 +658,60 @@ const topIx = () => IXS().slice().sort((a, b) => rankOf(a) - rankOf(b) || workOf
 const sheetIx = () => IXS().find(i => keyOf(i) === sel) || topIx()
 // more than six settled rows in a group fold into one row; a Find always unfolds what it matches
 const OPEN = new Set()
+// The copies of a project (worktrees and clones, as the server found them) fold under one row. EXP holds the open ones.
+const EXP = new Set()
+let revealed = sel            // the selection whose project has been opened for it
+const projectKey = (pn, id) => `grp|${pn}|${id}`
+const tokenOf = u => `${u.pn.split('-')[0]}.${u.pid}`
+const copiesOf = ix => (ix.project ? IXS().filter(i => i.plugin === ix.plugin && i.project?.id === ix.project.id) : [ix])
+function projectAt(key) {
+  if (!key.startsWith('grp|')) return null
+  const [, pn, pid] = key.split('|')
+  const all = IXS().filter(i => i.plugin === pn && i.project?.id === pid)
+  return all.length > 1 ? unitOfCopies(pn, pid, all, all) : null
+}
+const known = key => IXS().some(i => keyOf(i) === key) || !!projectAt(key)
+const byRank = (a, b) => rankOf(a) - rankOf(b) || workOf(b) - workOf(a) || a.id.localeCompare(b.id)
+function unitOfCopies(pn, pid, all, shown) {
+  const list = shown.slice().sort(byRank)
+  const u = { group: true, pn, pid, key: projectKey(pn, pid), name: all[0].project.name, all, list, rank: Math.min(...list.map(rankOf)), work: list.reduce((n, i) => n + workOf(i), 0) }
+  u.open = !!nameFilter || EXP.has(tokenOf(u))
+  return u
+}
+const unitRank = ix => Math.min(...copiesOf(ix).map(rankOf))
+function toggleProject(u, open = !u.open) {
+  if (open) EXP.add(tokenOf(u)); else EXP.delete(tokenOf(u))
+  if (!open && u.all.some(i => keyOf(i) === sel)) { sel = u.key; store.set('ixs-sel', sel); PANEL = null; SH.mode = 'list' }
+  revealed = sel
+  renderSwitch(true); writeHash()
+}
 function groups() {
   const out = []
   for (const pn of ['session-index', 'code-index', 'specs-index']) {
-    const g = IXS().filter(i => i.plugin === pn && passes(i)).sort((a, b) => rankOf(a) - rankOf(b) || workOf(b) - workOf(a) || a.id.localeCompare(b.id))
-    if (!g.length) continue
-    const s4 = g.filter(i => rankOf(i) === 4).length, s5 = g.filter(i => rankOf(i) === 5).length
-    const fold = s4 + s5 > 6 && !nameFilter
-    out.push({ pn, g, s4, s5, fold, collapsed: fold && !OPEN.has(pn) })
+    const all = IXS().filter(i => i.plugin === pn), shown = all.filter(passes)
+    if (!shown.length) continue
+    const units = [], done = new Set()
+    for (const ix of shown) {
+      const pid = ix.project?.id
+      const copies = pid ? all.filter(i => i.project?.id === pid) : [ix]
+      if (copies.length < 2) units.push({ group: false, ix, key: keyOf(ix), name: ix.id, list: [ix], rank: rankOf(ix), work: workOf(ix) })
+      else if (!done.has(pid)) { done.add(pid); units.push(unitOfCopies(pn, pid, copies, copies.filter(passes))) }
+    }
+    units.sort((a, b) => a.rank - b.rank || b.work - a.work || a.name.localeCompare(b.name))
+    const count = r => units.filter(u => u.rank === r).reduce((n, u) => n + u.list.length, 0)
+    const s4 = count(4), s5 = count(5)
+    const fold = units.filter(u => u.rank >= 4).length > 6 && !nameFilter
+    out.push({ pn, units, s4, s5, fold, collapsed: fold && !OPEN.has(pn) })
   }
   return out
 }
-const ordered = () => groups().flatMap(x => (x.collapsed ? x.g.filter(i => rankOf(i) < 4) : x.g))
+// the rows on the board, top to bottom
+const ordered = () => groups().flatMap(G => G.units.filter(u => !G.collapsed || u.rank < 4).flatMap(u => (!u.group ? [u] : [u, ...(u.open ? u.list.map(ix => ({ group: false, child: u, ix, key: keyOf(ix) })) : [])])))
+const projectCounts = list => ({ projects: new Set(list.filter(i => i.project).map(i => i.project.id)).size, folders: new Set(list.filter(i => i.project).map(i => i.path)).size })
+const plural = (n, w, many = w + 's') => `${n} ${n === 1 ? w : many}`
+const spread = list => { const n = projectCounts(list); return n.folders ? `${plural(n.projects, 'project')} · ${plural(n.folders, 'folder')}` : '' }
 function passes(ix) {
-  if (nameFilter && !ix.id.toLowerCase().includes(nameFilter.toLowerCase())) return false
+  if (nameFilter && !`${ix.id} ${ix.project?.name || ''}`.toLowerCase().includes(nameFilter.toLowerCase())) return false
   const r = rankOf(ix)
   return rowFilter === 'all' || (rowFilter === 'needs' && r >= 1 && r <= 3) || (rowFilter === 'running' && r === 0) || (rowFilter === 'failed' && (r === 1 || r === 2))
 }
@@ -728,19 +787,58 @@ function spark(ix) {
   const t = document.createElementNS(NS, 'title'); t.textContent = `Lines archived per day, last ${a.length} days`; svg.append(t)
   return svg
 }
-function rowEl(ix) {
+function rowEl(ix, child) {
   const k = keyOf(ix), kind = stateKind(ix), L = lanesOf(ix), last = lastOf(ix), job = runningOurs(ix)
   const other = busyElsewhere(ix), settled = rankOf(ix) >= 4
   const why = kind === 'fail' ? ((ix.attention || []).find(a => a.severity === 'high')?.text || ix.last_run?.summary || 'failing') : ''
   const open = () => { SH.mode = 'list'; closeFormOnly(); selectIx(ix, true) }
-  return h('div', { class: 'bd-row' + (kind === 'fail' ? ' bd-bad' : '') + (settled ? ' bd-settled' : '') + (sel === k ? ' bd-sel' : '') + (jobSel && JOBS.find(j => j.id === jobSel && `${j.plugin}|${j.path || j.index}` === k) ? ' bd-jobhl' : ''), role: 'row', 'data-key': k, onpointerenter: () => hover(k), onpointerleave: () => hover('') },
+  return h('div', { class: 'bd-row' + (child ? ' bd-child' : '') + (kind === 'fail' ? ' bd-bad' : '') + (settled ? ' bd-settled' : '') + (sel === k ? ' bd-sel' : '') + (jobSel && JOBS.find(j => j.id === jobSel && `${j.plugin}|${j.path || j.index}` === k) ? ' bd-jobhl' : ''), role: 'row', 'data-key': k, onpointerenter: () => hover(k), onpointerleave: () => hover('') },
     h('div', { class: 'bd-id' },
       h('button', { type: 'button', class: 'bd-name', 'data-fid': 'name-' + k, title: `${ix.id}${ix.path ? '\n' + ix.path : ''}\n${stateWord[kind]}`, 'aria-label': `${ix.id}, ${stateWord[kind]}: show its commands`, onclick: open },
-        dotFor(kind, stateWord[kind]), h('span', { class: 'bd-nm' }, ix.id), spark(ix) ? h('span', { class: 'bd-sp' }, spark(ix)) : '')),
+        dotFor(kind, stateWord[kind]), h('span', { class: 'bd-nm' }, ix.id), spark(ix) ? h('span', { class: 'bd-sp' }, spark(ix)) : ''),
+      child ? h('div', { class: 'bd-sub' }, ix.project.copy) : ''),
     ...LANES.map(([id, label]) => cell(ix, id, label, L[id])),
     h('div', { class: 'bd-last' }, job ? h('span', { class: 'bd-ru' }, h('span', { 'data-elapsed': job.started }, clock(Date.now() - Date.parse(job.started)))) : other.length ? h('span', { class: 'bd-ru' }, 'running') : last.at ? [h('span', { class: 'bd-ago', title: last.at }, ago(last.at)), dotFor(last.ok === 'ok' ? 'ok' : last.ok === 'fail' ? 'fail' : 'stop', last.ok === 'ok' ? 'last run finished' : last.ok === 'fail' ? 'last run failed' : 'last run stopped')] : h('span', { class: 'bd-na' }, 'never')),
     h('div', { class: 'bd-act' }, rowBtn(ix, job), h('button', { type: 'button', class: 'bd-chev', 'data-fid': 'chev-' + k, 'aria-label': `Commands of ${ix.id}`, title: 'All commands of this index', onclick: open }, h('span', { class: 'bd-cl' }, 'Commands'), h('span', { 'aria-hidden': 'true' }, '›'))),
     job ? h('div', { class: 'bd-line bd-tailrow mono', 'data-tailrow': job.id, title: 'Last line of output' }, tailLast(job.id)) : why ? h('div', { class: 'bd-line bd-why', title: why }, why) : '')
+}
+// one row for the copies of a project: the sums of their stages and the worst of their states
+function sumLane(list, lane) {
+  const all = list.map(ix => lanesOf(ix)[lane]).filter(Boolean)
+  const have = all.filter(L => !L.off && !L.none)
+  if (!have.length) return all.some(L => L.off) ? { off: true } : null
+  const add = k => have.reduce((n, L) => n + (L[k] || 0), 0)
+  return { total: add('total'), done: add('done'), pending: add('pending'), failed: add('failed'), head: { total: have.reduce((n, L) => n + (L.head?.total ?? L.total ?? 0), 0), unit: have[0].head?.unit || 'items' } }
+}
+function projectCell(u, lane, label) {
+  const L = sumLane(u.list, lane), running = u.list.some(ix => { const j = runningOurs(ix); return j && laneOfJob(j) === lane })
+  const base = { type: 'button', class: 'bd-cell' + (L && !L.off && !L.pending && !L.failed && !running ? ' bd-full' : ''), 'data-l': label, 'data-fid': `cell-${u.key}-${lane}`, tabindex: '-1', onclick: () => pickProject(u) }
+  if (!L) return h('button', { ...base, 'aria-label': `${label}: not part of this plugin` }, h('span', { class: 'bd-na' }, '–'))
+  if (L.off) return h('button', { ...base, 'aria-label': `${label}: summaries are off` }, h('span', { class: 'bd-off' }, 'off'))
+  const text = [lane === 'read' ? `${fmt(L.head.total)} ${L.head.unit}` : `${fmt(L.done)} of ${fmt(L.total)} done`, L.pending ? `${fmt(L.pending)} waiting` : '', L.failed ? `${fmt(L.failed)} failed` : '', running ? 'running now' : ''].filter(Boolean).join(', ')
+  return h('button', { ...base, title: text, 'aria-label': `${label}, all copies: ${text}` }, barEl(L, running), h('span', { class: 'bd-nums' }, ...cellText({}, L, lane, running, '')))
+}
+const projectKind = u => ['run', 'fail', 'wait', 'ok', 'empty'].find(k => u.list.some(ix => stateKind(ix) === k)) || 'ok'
+const copyCount = u => (u.list.length === u.all.length ? plural(u.all.length, 'copy', 'copies') : `${u.list.length} of ${u.all.length} copies`)
+function pickProject(u) {
+  const open = !u.open
+  sel = u.key; store.set('ixs-sel', sel); PANEL = null; SH.mode = 'list'
+  toggleProject(u, open)
+}
+function projectRow(u) {
+  const kind = projectKind(u), running = u.list.some(ix => runningOurs(ix) || busyElsewhere(ix).length)
+  const last = u.list.map(lastOf).filter(x => x.at).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]
+  const bad = u.list.filter(failedOf)
+  const flip = () => pickProject(u)
+  return h('div', { class: 'bd-row bd-proj' + (kind === 'fail' ? ' bd-bad' : '') + (u.rank >= 4 ? ' bd-settled' : '') + (sel === u.key ? ' bd-sel' : ''), role: 'row', 'data-key': u.key },
+    h('div', { class: 'bd-id' },
+      h('button', { type: 'button', class: 'bd-name', 'data-fid': 'name-' + u.key, 'aria-expanded': String(u.open), title: `${u.name}, ${copyCount(u)}\n${stateWord[kind]}`, 'aria-label': `${u.name}, ${copyCount(u)}, ${stateWord[kind]}`, onclick: flip },
+        h('span', { class: 'bd-tw', 'aria-hidden': 'true' }, u.open ? '▾' : '▸'), dotFor(kind, stateWord[kind]), h('span', { class: 'bd-nm' }, u.name)),
+      h('div', { class: 'bd-sub' }, copyCount(u))),
+    ...LANES.map(([id, label]) => projectCell(u, id, label)),
+    h('div', { class: 'bd-last' }, running ? h('span', { class: 'bd-ru' }, 'running') : last ? [h('span', { class: 'bd-ago', title: last.at }, ago(last.at)), dotFor(last.ok === 'ok' ? 'ok' : last.ok === 'fail' ? 'fail' : 'stop', 'newest run of the copies')] : h('span', { class: 'bd-na' }, 'never')),
+    h('div', { class: 'bd-act' }, h('button', { type: 'button', class: 'bd-chev', 'data-fid': 'chev-' + u.key, 'aria-label': `${u.open ? 'Hide' : 'Show'} the copies of ${u.name}`, onclick: flip }, h('span', { class: 'bd-cl' }, u.open ? 'Hide' : 'Copies'), h('span', { 'aria-hidden': 'true' }, u.open ? '⌄' : '›'))),
+    bad.length && !u.open ? h('div', { class: 'bd-line bd-why' }, `Failing: ${bad.map(i => i.id).join(', ')}`) : '')
 }
 // the button at the end of a row: Update, or Stop while its job runs and may be stopped
 function rowBtn(ix, job) {
@@ -1006,6 +1104,8 @@ function renderSheet() {
   if (!root) return
   root.classList.toggle('bs-open', SH.open)
   $('#bd-back')?.toggleAttribute('hidden', !SH.open)
+  const proj = projectAt(sel)
+  if (proj) { projectSheet(root, proj); return }
   if (!ix) { sheetSig = 'none'; headSig = bodySig = ''; root.replaceChildren(h('p', { class: 'mut' }, 'No index to show.')); return }
   if (!$('.bs-body', root)) { root.replaceChildren(h('div', { id: 'bs-hh' }), h('div', { class: 'bs-body', id: 'bs-bb' })); headSig = bodySig = '' }
   const k = keyOf(ix), form = SH.mode === 'form' && PANEL?.k === k
@@ -1037,6 +1137,25 @@ function renderSheet() {
     if (focus) { const el = $(`[data-fid="${CSS.escape(focus)}"]`, root); if (el) { el.focus({ preventScroll: true }); try { if (caret != null) el.setSelectionRange(caret, caret) } catch (e) { /* not text */ } } }
   }
   PANEL?.el.update()
+}
+function projectSheet(root, u) {
+  if (!$('.bs-body', root)) { root.replaceChildren(h('div', { id: 'bs-hh' }), h('div', { class: 'bs-body', id: 'bs-bb' })); headSig = bodySig = '' }
+  u.list = u.all.slice().sort(byRank)
+  const kind = projectKind(u)
+  const hs = JSON.stringify([u.key, kind, u.all.length])
+  if (hs !== headSig) {
+    headSig = hs
+    $('#bs-hh', root).replaceChildren(h('header', { class: 'bs-head' },
+      h('div', { class: 'bs-top' }, h('h2', { class: 'bs-title' }, dotFor(kind, stateWord[kind]), u.name), h('button', { type: 'button', class: 'bs-x', 'data-fid': 'sheet-close', 'aria-label': 'Close', onclick: () => { SH.open = false; renderSwitch(true); writeHash() } }, '✕')),
+      h('div', { class: 'bs-meta' }, `${u.pn} · ${plural(u.all.length, 'copy', 'copies')}`),
+      h('p', { class: 'bs-state' }, 'Pick a copy to see its commands.')))
+  }
+  const bs = JSON.stringify([u.key, u.list.map(ix => [keyOf(ix), stateKind(ix), stateLine(ix), ix.project.copy])])
+  if (bs !== bodySig) {
+    bodySig = bs
+    $('.bs-body', root).replaceChildren(...u.list.map(ix => h('button', { type: 'button', class: 'bs-copy', 'data-fid': 'copy-' + keyOf(ix), onclick: () => { SH.mode = 'list'; closeFormOnly(); selectIx(ix, true) } },
+      h('span', { class: 'bs-l' }, dotFor(stateKind(ix), stateWord[stateKind(ix)]), h('b', {}, ix.id), h('span', { class: 'bs-e' }, ix.project.copy)), h('span', { class: 'bs-m mono' }, pathShort(ix.path, 46)), h('span', { class: 'bs-e' }, stateLine(ix)))))
+  }
 }
 // what is running on the index, with the way to stop it (absent where stopping is unsafe)
 function runBlock(j, ix) {
@@ -1136,7 +1255,8 @@ function renderRuns(force) {
 }
 
 // ---- verdict, queue, filter, board -----------------------------------------------------------------------------------
-let boardSig = ''
+let boardSig = '', ruleOpen = false
+const RULE = 'Worktrees of one repository and clones of one origin are one project. “main” is a folder that is neither a worktree nor in a temporary folder: one named like the repository if there is one, else the most recently indexed. The others are a worktree, a clone, or temp (in a temporary folder).'
 function renderSwitch(force) {
   const root = $('#p-switch')
   if (!DATA) { if (!root.firstChild) root.append(h('p', { class: 'mut' }, 'Reading the indexes…')); return }
@@ -1149,9 +1269,15 @@ function renderSwitch(force) {
   }
   const focusEl = document.activeElement, focus = focusEl?.dataset?.fid
   const ixs = IXS()
-  if (!ixs.some(i => keyOf(i) === sel)) sel = ''
+  if (!known(sel)) sel = ''
+  // a copy picked elsewhere (the queue, a run, the command bar) opens its project
+  if (sel !== revealed) {
+    revealed = sel
+    const ix = ixs.find(i => keyOf(i) === sel)
+    if (ix && copiesOf(ix).length > 1) EXP.add(tokenOf({ pn: ix.plugin, pid: ix.project.id }))
+  }
   const minute = Math.floor(Date.now() / 30000)
-  const sig = JSON.stringify([ixs.map(ix => [keyOf(ix), ix.state, ix.stages, ix.counts?.files_modified, ix.last_run, ix.last_index, ix.attention, ix.rates, ix.activity?.length, (ix.checks || []).map(c => c.detail)]), JOBS.map(j => [j.id, j.state]), ALL, sel, curs.lane, rowFilter, nameFilter, [...OPEN].join(), PANEL?.id || '', !!CAT, jobSel, SH.mode, minute, Object.keys(MEAS).length ? Math.floor(Date.now() / 4000) : 0])
+  const sig = JSON.stringify([ixs.map(ix => [keyOf(ix), ix.state, ix.stages, ix.counts?.files_modified, ix.last_run, ix.last_index, ix.attention, ix.rates, ix.activity?.length, (ix.checks || []).map(c => c.detail), ix.project]), [...EXP].join(), JOBS.map(j => [j.id, j.state]), ALL, sel, curs.lane, rowFilter, nameFilter, [...OPEN].join(), PANEL?.id || '', !!CAT, jobSel, SH.mode, minute, Object.keys(MEAS).length ? Math.floor(Date.now() / 4000) : 0])
   if (force || sig !== boardSig) {
     boardSig = sig
     const q = queue(), v = verdict(ixs, q), going = ALL?.state === 'running'
@@ -1163,7 +1289,8 @@ function renderSwitch(force) {
     $('#bd-queue').replaceChildren(!ixs.length ? h('div', { class: 'bd-nil' }, h('p', {}, 'The dashboard found no session archive, code index or specs index to run.'), h('p', {}, 'Index a project with the code-index or specs-index plugin, or start the dashboard on a folder that has some:'), h('code', {}, 'index-status serve --scan ~/dev'), h('p', { class: 'mut' }, 'Commands, progress and the log of every run appear here as soon as an index exists.')) : q.length ? h('div', { class: 'bd-q', role: 'group', 'aria-label': 'What to do next' }, h('span', { class: 'bd-cap' }, 'Next'), ...q.map((it, i) => h('button', { type: 'button', class: 'bd-nx' + (i === 0 ? ' bd-first' : ''), 'data-fid': `next-${i}`, title: it.agg ? `Runs summarize on ${it.agg.list.map(i => i.id).join(', ')}, one after the other.` : `${it.a.help}\n${it.a.cmd || ''}`, onclick: () => nextRun(it) }, h('b', {}, it.agg || it.a.id === 'doctor' ? it.text : `${it.text} in ${it.ix.id}`), it.eta ? h('span', {}, it.eta) : ''))) : '')
     $('#bd-bar').replaceChildren(h('div', { class: 'bd-filter', role: 'group', 'aria-label': 'Filter the rows' }, ...FILTERS.map(([id, label]) => h('button', { type: 'button', class: 'bd-chip', 'data-fid': 'f-' + id, 'aria-pressed': String(rowFilter === id), onclick: () => { rowFilter = id; renderSwitch(true); writeHash() } }, label, h('span', { class: 'bd-ct' }, ' ' + countFilter(id)))),
       h('input', { type: 'search', class: 'bd-find', 'data-fid': 'find', 'aria-label': 'Filter indexes by name', placeholder: 'Find an index', value: nameFilter, autocomplete: 'off', spellcheck: 'false', oninput: e => { nameFilter = e.target.value; renderSwitch(true) } }),
-      h('button', { type: 'button', class: 'bd-keys', 'data-fid': 'keys', 'aria-expanded': String(keysOpen), onclick: () => toggleKeys() }, 'Keys ', h('kbd', {}, '?'))))
+      h('button', { type: 'button', class: 'bd-keys', 'data-fid': 'keys', 'aria-expanded': String(keysOpen), onclick: () => toggleKeys() }, 'Keys ', h('kbd', {}, '?')),
+      spread(ixs) ? h('div', { class: 'bd-sum' }, h('span', { id: 'bd-count' }, spread(ixs)), h('button', { type: 'button', class: 'bd-i', 'data-fid': 'rule', 'aria-label': 'How folders are grouped', 'aria-expanded': String(ruleOpen), title: RULE, onclick: () => { ruleOpen = !ruleOpen; renderSwitch(true) } }, 'i'), ruleOpen ? h('div', { class: 'bd-pop', id: 'bd-rule', role: 'note' }, RULE) : '') : ''))
     const hint = $('#bd-hint')
     hint.replaceChildren(...(ixs.length && store.get('ixs-hint') !== '1' ? [h('div', { class: 'bd-hintline' }, h('span', {}, 'Click a bar to run that stage. All commands for an index are in the panel at the right.'), h('button', { type: 'button', class: 'bd-hx', 'data-fid': 'hint-x', onclick: () => { store.set('ixs-hint', '1'); hint.replaceChildren() } }, 'Got it'))] : []))
     const board = $('#bd-board'), rows = ordered(), grps = groups()
@@ -1173,26 +1300,28 @@ function renderSwitch(force) {
     const multi = pn => ixs.filter(i => i.plugin === pn).length > 1
     const band = x => (x >= 5 ? 5 : x >= 4 ? 4 : 0)
     for (const G of grps) {
-      if (multi(G.pn)) out.push(h('div', { class: 'bd-grp', role: 'presentation' }, `${KIND[G.pn]} · ${ixs.filter(i => i.plugin === G.pn).length}`))
+      const mine = ixs.filter(i => i.plugin === G.pn)
+      if (multi(G.pn)) out.push(h('div', { class: 'bd-grp', role: 'presentation' }, `${KIND[G.pn]} · ${spread(mine) || mine.length}`))
       let lastRank = -1
-      const live = G.g.filter(i => rankOf(i) < 4)
-      for (const ix of live) { lastRank = rankOf(ix); out.push(rowEl(ix)) }
+      const put = u => { if (!u.group) out.push(rowEl(u.ix)); else { out.push(projectRow(u)); if (u.open) out.push(...u.list.map(ix => rowEl(ix, true))) } }
+      const live = G.units.filter(u => u.rank < 4)
+      for (const u of live) { lastRank = u.rank; put(u) }
       if (G.fold) {
         const label = [G.s4 ? `Up to date · ${G.s4}` : '', G.s5 ? `${G.s4 ? 'empty' : 'Empty'} · ${G.s5}` : ''].filter(Boolean).join(' and ')
         out.push(h('button', { type: 'button', class: 'bd-fold', 'data-fid': 'fold-' + G.pn, 'aria-expanded': String(!G.collapsed), title: G.collapsed ? 'Show the rows that need nothing' : 'Hide the rows that need nothing', onclick: () => { if (OPEN.has(G.pn)) OPEN.delete(G.pn); else OPEN.add(G.pn); renderSwitch(true); writeHash() } }, `${label} — ${G.collapsed ? 'show' : 'hide'}`))
       }
       if (G.collapsed) continue
-      for (const ix of G.g.filter(i => rankOf(i) >= 4)) {
-        const r = rankOf(ix)
-        if (!G.fold && band(r) !== band(lastRank) && (lastRank >= 0 || live.length)) out.push(h('div', { class: 'bd-div', role: 'presentation' }, `${band(r) === 4 ? 'Up to date' : 'Empty'} · ${G.g.filter(o => band(rankOf(o)) === band(r)).length}`))
+      for (const u of G.units.filter(u => u.rank >= 4)) {
+        const r = u.rank
+        if (!G.fold && band(r) !== band(lastRank) && (lastRank >= 0 || live.length)) out.push(h('div', { class: 'bd-div', role: 'presentation' }, `${band(r) === 4 ? 'Up to date' : 'Empty'} · ${G.units.filter(o => band(o.rank) === band(r)).reduce((n, o) => n + o.list.length, 0)}`))
         lastRank = r
-        out.push(rowEl(ix))
+        put(u)
       }
     }
     if (!rows.length) out.push(h('p', { class: 'bd-quiet' }, 'No index matches this filter.'))
     board.replaceChildren(...out)
     // the name column takes what the longest name needs (up to 260px); the bars give way, not the names
-    const longest = Math.max(0, ...ixs.map(i => i.id.length)), spark = ixs.some(i => (i.activity || []).some(x => x[1] > 0))
+    const longest = Math.max(0, ...ixs.map(i => i.id.length + (copiesOf(i).length > 1 ? 2 : 0))), spark = ixs.some(i => (i.activity || []).some(x => x[1] > 0))
     board.style.setProperty('--namew', Math.min(260, Math.max(130, longest * 9 + 36 + (spark ? 64 : 0))) + 'px')
     // exactly one lane cell is in the tab order
     if (!$('.bd-cell[tabindex="0"]', board)) $('.bd-cell', board)?.setAttribute('tabindex', '0')
@@ -1208,7 +1337,7 @@ function renderSwitch(force) {
 }
 async function nextRun(it) {
   if (it.agg) {
-    if (!window.confirm(`Summarize ${it.agg.list.length} indexes, one after the other? This calls the configured model.`)) return
+    if (!window.confirm(`Summarize ${it.agg.list.length} indexes${spread(it.agg.list) ? ` (${spread(it.agg.list)})` : ''}, one after the other? This calls the configured model.`)) return
     const r = await api('/api/run-all', 'POST', { action: 'summarize', indexes: it.agg.list.map(ix => ({ plugin: ix.plugin, index: ix.id, path: ix.path || '' })) })
     say(r.ok ? `Summarizing ${it.agg.list.length} indexes, one after the other.` : r.body.error || `HTTP ${r.status}`, !r.ok)
     await loadJobs(); renderAll(true); return
@@ -1235,7 +1364,7 @@ async function stopJob(id) {
 }
 async function runAll() {
   const ixs = IXS(), n = p => ixs.filter(i => i.plugin === p).length
-  if (!window.confirm(`Update all ${ixs.length} indexes (${n('session-index')} session, ${n('code-index')} code, ${n('specs-index')} specs), one after the other? Every discovered repository is included, also clones and worktrees.`)) return
+  if (!window.confirm(`Update all ${ixs.length} indexes (${n('session-index')} session, ${n('code-index')} code, ${n('specs-index')} specs)${spread(ixs) ? ` in ${spread(ixs).replace(' · ', ' and ')}` : ''}, one after the other? Every discovered repository is included, also clones and worktrees.`)) return
   const r = await api('/api/run-all', 'POST', {})
   say(r.ok ? 'Updating every index.' : r.body.error || `HTTP ${r.status}`, !r.ok)
   await loadJobs(); renderAll(true)
@@ -1248,7 +1377,7 @@ async function stopAll() {
 
 // ---- keyboard on the board -------------------------------------------------------------------------------------------
 let keysOpen = false
-const KEYS = [['j k  ↑ ↓', 'move between indexes'], ['h l  ← →', 'move between Read, Embed, Summarize'], ['Enter', 'open the commands of that stage'], ['Shift Enter', 'run it now (when it needs no input)'], ['u', 'update this index'], ['.', 'show the command list'], ['/', 'filter the commands'], ['f', 'cycle the row filter'], ['Esc', 'back: form, then list, then selection'], ['g c · g o · g s', 'go to Control · Observe · Search'], ['⌘K', 'command bar']]
+const KEYS = [['j k  ↑ ↓', 'move between indexes'], ['h l  ← →', 'move between Read, Embed, Summarize; open or close a project'], ['Enter', 'open the commands of that stage; on a project, show or hide its copies'], ['Shift Enter', 'run it now (when it needs no input)'], ['u', 'update this index'], ['.', 'show the command list'], ['/', 'filter the commands'], ['f', 'cycle the row filter'], ['Esc', 'back: form, then list, then selection'], ['g c · g o · g s', 'go to Control · Observe · Search'], ['⌘K', 'command bar']]
 function toggleKeys() {
   keysOpen = !keysOpen
   $('#bd-keys')?.remove()
@@ -1256,6 +1385,10 @@ function toggleKeys() {
   if (keysOpen) { const pop = h('div', { id: 'bd-keys', class: 'bd-pop', role: 'dialog', 'aria-label': 'Keyboard shortcuts' }, h('dl', {}, ...KEYS.flatMap(([k, t]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, t)]))); $('#bd-bar').append(pop) }
 }
 function focusCell() { const ix = IXS().find(i => keyOf(i) === sel); if (!ix) return; const el = $(`[data-cell="${CSS.escape(keyOf(ix))}|${LANES[curs.lane][0]}"]`); for (const c of $$('.bd-cell[tabindex="0"]')) c.tabIndex = -1; if (el) { el.tabIndex = 0; el.focus({ preventScroll: false }) } }
+function focusRow() {
+  if (!projectAt(sel)) return focusCell()
+  $(`[data-fid="${CSS.escape('name-' + sel)}"]`)?.focus({ preventScroll: false })
+}
 function boardKey(e) {
   const rows = ordered()
   if (!rows.length) {   // a filter that matches nothing must still be left by the keyboard
@@ -1263,15 +1396,29 @@ function boardKey(e) {
     if (e.key === 'Escape' && rowFilter !== 'all') { rowFilter = 'all'; renderSwitch(true); writeHash(); return true }
     return false
   }
-  const at = Math.max(0, rows.findIndex(i => keyOf(i) === sel))
-  const move = d => { const n = rows[Math.min(rows.length - 1, Math.max(0, at + d))]; sel = keyOf(n); store.set('ixs-sel', sel); if (PANEL && PANEL.k !== sel) PANEL = null, SH.mode = 'list'; renderSwitch(true); writeHash(); focusCell() }
-  const lane = d => { curs.lane = Math.min(2, Math.max(0, curs.lane + d)); if (!IXS().some(i => keyOf(i) === sel)) sel = keyOf(rows[0]); renderSwitch(true); focusCell() }
-  const ix = rows[at]
+  const found = rows.findIndex(x => x.key === sel)
+  // a selected copy whose project is closed stands at the project row
+  const at = Math.max(0, found >= 0 ? found : rows.findIndex(x => x.group && x.all.some(i => keyOf(i) === sel)))
+  const row = rows[at]
+  const pickRow = n => { sel = n.key; revealed = sel; store.set('ixs-sel', sel); if (PANEL && PANEL.k !== sel) PANEL = null, SH.mode = 'list'; renderSwitch(true); writeHash(); focusRow() }
+  const move = d => pickRow(rows[Math.min(rows.length - 1, Math.max(0, at + d))])
+  const lane = d => {
+    const inBoard = known(sel)
+    if (row.group) { if (d > 0 && row.open) return move(1); sel = row.key; toggleProject(row, d > 0); return focusRow() }
+    if (d < 0 && row.child && curs.lane === 0) return pickRow(row.child)
+    curs.lane = Math.min(2, Math.max(0, curs.lane + d)); if (!inBoard) { sel = row.key; revealed = sel } renderSwitch(true); focusRow()
+  }
   const k = e.key
   if (k === 'j' || k === 'ArrowDown') { if (k === 'ArrowDown' && !e.target.closest?.('#bd-board')) return false; move(1); return true }
   if (k === 'k' || k === 'ArrowUp') { if (k === 'ArrowUp' && !e.target.closest?.('#bd-board')) return false; move(-1); return true }
   if (k === 'h' || k === 'ArrowLeft') { if (k === 'ArrowLeft' && !e.target.closest?.('#bd-board')) return false; lane(-1); return true }
   if (k === 'l' || k === 'ArrowRight') { if (k === 'ArrowRight' && !e.target.closest?.('#bd-board')) return false; lane(1); return true }
+  if (row.group) {
+    if (k === 'Enter') { if (e.target.closest?.('button,a,summary,select,input,[role=button]')) return false; sel = row.key; toggleProject(row); focusRow(); return true }
+    if (k === '.') { sel = row.key; revealed = sel; SH.open = true; renderSwitch(true); writeHash(); return true }
+    if (k === 'u' || k === '/') { say('Open the project and pick a copy first.'); return true }
+  }
+  const ix = row.ix
   if (k === 'Enter' && e.shiftKey) { if (!e.target.closest?.('.bd-cell')) { runCell(ix, LANES[curs.lane][0]); return true } return false }
   if (k === 'Enter') { if (e.target.closest?.('button,a,summary,select,input,[role=button]')) return false; laneClick(ix, LANES[curs.lane][0], e); return true }
   if (k === 'u') { const c = catFor(ix), a = c?.actions.find(x => x.id === 'update'); if (a) { sel = keyOf(ix); runAction(ix, 'update', { args: {} }).then(j => { if (j) { jobSel = j.id; renderSwitch(true) } }) } return true }
@@ -1299,7 +1446,7 @@ async function cfgLoad(k, force) {
   CFG[k] = r.ok ? r.body : { error: r.body.error || `HTTP ${r.status}` }
   renderConfig(true)
 }
-function cfgEnsure() { if (!cfgSel || !IXS().some(i => keyOf(i) === cfgSel)) cfgSel = sel || (IXS()[0] ? keyOf(IXS()[0]) : ''); if (cfgSel) cfgLoad(cfgSel) ; renderConfig(true) }
+function cfgEnsure() { if (!cfgSel || !IXS().some(i => keyOf(i) === cfgSel)) cfgSel = (IXS().some(i => keyOf(i) === sel) && sel) || (IXS()[0] ? keyOf(IXS()[0]) : ''); if (cfgSel) cfgLoad(cfgSel) ; renderConfig(true) }
 const cur = v => (Array.isArray(v) ? v.join(';') : v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v))
 function flatten(o, pre, out) { for (const [k, v] of Object.entries(o)) { if (k.startsWith('_')) continue; const p = pre ? pre + '.' + k : k; if (isObj(v)) flatten(v, p, out); else out.push([p, v]) } return out }
 const fileHint = f => (f ? 'edit in ' + (f.length > 38 ? '…/' + f.split('/').slice(-2).join('/') : f) : 'edit the config file')

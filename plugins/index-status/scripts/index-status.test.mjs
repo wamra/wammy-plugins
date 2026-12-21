@@ -8,6 +8,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { assignProjects, parseOrigin } from './projects.mjs'
+
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'index-status.mjs')
 
 const stage = (id, label, total, done, pending = 0, failed = 0) => ({ id, label, unit: 'items', total, done, pending, failed })
@@ -1555,4 +1557,45 @@ test('the installed version of a plugin is preferred over a newer cached one', t
   assert.equal(version(), '2.0.0')
   fs.writeFileSync(path.join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'session-index@any-market': [{ scope: 'user', installPath: old, version: '1.0.0' }] } }))
   assert.equal(version(), '1.0.0')
+})
+
+// ---- projects: which folders are copies of one -------------------------------------------------------------------
+
+test('projects: the ssh and https forms of an origin are one, a path on disk stays a path', () => {
+  const forms = ['git@Example.com:Own/repo.git', 'ssh://git@example.com:22/own/repo', 'https://user@example.com/own/repo.git/']
+  assert.deepEqual(forms.map(u => parseOrigin(u).remote), Array(3).fill('example.com/own/repo'))
+  for (const p of ['/srv/repo', '../repo', 'C:\\src\\repo', 'C:/src/repo']) assert.equal(parseOrigin(p).local, p)
+  assert.equal(parseOrigin('  '), null)
+})
+
+test('projects: worktrees and clones group, main is picked by rule, other folders stand alone', { skip: spawnSync('git', ['--version']).status !== 0 }, async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-proj-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const at = n => path.join(dir, n)
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...a], { stdio: 'ignore', env: { ...ISOLATED, GIT_CONFIG_NOSYSTEM: '1' } })
+  git('init', at('tool'))
+  git('-C', at('tool'), 'commit', '--allow-empty', '-m', 'x')
+  git('-C', at('tool'), 'remote', 'add', 'origin', 'git@example.com:own/tool.git')
+  git('-C', at('tool'), 'worktree', 'add', at('wt'), '-b', 'side')
+  git('clone', at('tool'), at('local-clone'))                        // origin is a path: follows that path's origin
+  git('init', at('other-name'))
+  git('-C', at('other-name'), 'remote', 'add', 'origin', 'https://example.com/own/tool')
+  git('init', at('alone'))
+  git('-C', at('alone'), 'commit', '--allow-empty', '-m', 'x')
+  git('-C', at('alone'), 'worktree', 'add', at('alone-wt'), '-b', 'side')   // no origin: the common directory groups them
+  fs.mkdirSync(at('tool/sub'))
+  fs.mkdirSync(at('plain'))
+  const names = ['tool', 'wt', 'local-clone', 'other-name', 'alone', 'alone-wt', 'tool/sub', 'plain']
+  const list = names.map(n => ({ kind: 'code', path: at(n), last_index: n === 'other-name' ? '2026-02-02T00:00:00Z' : '2026-01-01T00:00:00Z' }))
+  list.push({ kind: 'sessions', path: dir })
+  await assignProjects(list, { temp: [], deadlineMs: 30_000 })
+  const p = Object.fromEntries(names.map((n, i) => [n, list[i].project]))
+  for (const n of ['wt', 'local-clone', 'other-name']) assert.equal(p[n].id, p.tool.id, n)
+  assert.equal(p.tool.name, 'tool')
+  assert.deepEqual(['tool', 'wt', 'local-clone', 'other-name'].map(n => p[n].copy), ['main', 'worktree', 'clone', 'clone'], 'the folder named like the repository wins over the newer one')
+  assert.equal(p['alone-wt'].id, p.alone.id)
+  assert.equal(new Set([p.tool.id, p.alone.id, p['tool/sub'].id, p.plain.id]).size, 4)
+  assert.equal(list.at(-1).project, undefined)
+  await assignProjects(list, { temp: [dir], deadlineMs: 30_000 })
+  assert.equal(list[0].project.copy, 'temp')
 })
