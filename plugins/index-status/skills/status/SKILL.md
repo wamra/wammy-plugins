@@ -15,7 +15,7 @@ node "<plugin-root>/scripts/index-status.mjs" serve --open      # live dashboard
 node "<plugin-root>/scripts/index-status.mjs" stop              # stops that server
 ```
 
-- code-index and specs-index keep one index per repository: the current folder is checked by default. `--root DIR` adds a repository; `--scan DIR` adds every folder directly under DIR that has an index (also `INDEX_STATUS_SCAN`).
+- code-index and specs-index keep one index per repository. They are discovered the same way from any folder: the tools' registry (`repos --json`), a walk of the home folder (depth 5), Claude Code's project folders, `--root DIR`, `--scan DIR` (also `INDEX_STATUS_SCAN`) and the current folder. `--no-walk` leaves the walk out. The CHECKED block of the summary counts what each source found; quote it when a repository is missing.
 - `--only session-index,code-index` limits the plugins asked.
 - A plugin that is missing or too old to have `status` is listed as such, with the command to install or update it.
 - The MODELS block (and the dashboard's Models tab) gives, per model, what it made, its measured speed and tokens, and for search the share of each route, empty results and opened results. "speed not measured yet" means no embed or summarize run happened since the index plugin began measuring; "had a result opened" counts only results opened through the index, so it is a lower bound.

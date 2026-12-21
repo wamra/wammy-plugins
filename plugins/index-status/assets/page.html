@@ -47,6 +47,7 @@ section[hidden]{display:none}
 .lede{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end;margin-bottom:22px}
 .lede p{font-size:17px;max-width:62ch;margin-top:12px;color:var(--mut)}
 .kick{font-size:13px;color:var(--mut);margin-bottom:10px}
+.ib{width:17px;height:17px;padding:0;border:1px solid var(--mut);border-radius:50%;background:none;color:var(--mut);font:italic 11px/1 serif;cursor:help;vertical-align:middle}
 
 /* ledger */
 .ledger{border-top:2px solid var(--ink)}
@@ -352,15 +353,22 @@ $('vers').textContent=D.versions.map(v=>v.replace(/-0\.\d{14}-[0-9a-f]+$/,' (dev
 /* ---------- overview ---------- */
 const IX=D.indexes,nState=s=>IX.filter(i=>i.state===s).length;
 const top=D.attention[0];
-$('kick').textContent=`${IX.length} ${IX.length===1?'index':'indexes'} from ${okPlugins.length} ${okPlugins.length===1?'plugin':'plugins'}, read at the time shown above`;
+const DISC=D.discovery,nRepos=DISC.total,hasRepoTools=Object.keys(DISC.tools).length>0;
+$('kick').textContent=`${IX.length} ${IX.length===1?'index':'indexes'} from ${okPlugins.length} ${okPlugins.length===1?'plugin':'plugins'}${hasRepoTools?`, ${nRepos} ${nRepos===1?'repository':'repositories'} discovered`:''}, read at the time shown above`;
+if(hasRepoTools){const b=document.createElement('button');b.type='button';b.className='ib';b.textContent='i';b.setAttribute('aria-label','What was checked');
+ const by=Object.entries(DISC.tools).map(([n,t])=>`<b>${n}: ${t.repos.length}</b><br>`+DISC.sources.map(([id,l])=>`${l}: ${id==='registry'&&!t.registry?'not supported by this build':id==='walk'&&!DISC.walk.enabled?'off':t.sources[id]}`).join('<br>')).join('<br>');
+ const tipText=`${by}<br>Checked: ${esc(DISC.checked)}${DISC.walk.complete?'':'<br>The home walk ran out of time.'}<br>A repository found by several sources counts once.`;
+ const open=()=>{const r=b.getBoundingClientRect();showTip({clientX:r.left,clientY:r.bottom},tipText)};
+ b.onmouseenter=b.onfocus=b.onclick=open;b.onmouseleave=b.onblur=hideTip;b.onkeydown=e=>{if(e.key==='Escape')hideTip()};
+ $('kick').append(' ',b)}
 $('headline').textContent=!IX.length?'No index was found to report on.':top&&top.severity!=='low'?top.text.replace(/ Same in \d+ indexes.*$/,'').split(/(?<=\.) /)[0]:`All ${IX.length} ${IX.length===1?'index is':'indexes are'} healthy.`;
-$('subline').textContent=!IX.length?'Run this from a folder with an index, or pass --root or --scan.':`${nState('ok')} healthy, ${nState('warn')} to look at, ${nState('fail')} failing, ${nState('empty')} empty.`+(D.plugins.some(p=>p.state==='missing')?` Not installed: ${D.plugins.filter(p=>p.state==='missing').map(p=>p.name).join(', ')}.`:'');
+$('subline').textContent=!IX.length?`No index was found. Checked: ${DISC.checked}.`:`${nState('ok')} healthy, ${nState('warn')} to look at, ${nState('fail')} failing, ${nState('empty')} empty.`+(D.plugins.some(p=>p.state==='missing')?` Not installed: ${D.plugins.filter(p=>p.state==='missing').map(p=>p.name).join(', ')}.`:'');
 
 const stage=(l,v,unit,d,f,p,note,tipT)=>({l,v,unit,d,f,p,note,tipT});
 const KIND={sessions:'sessions',code:'code',specs:'specs'},NAME={sessions:'Sessions',code:'Code',specs:'Specs'},PLUG={sessions:'session-index',code:'code-index',specs:'specs-index'};
 const MEANING=/^(embedded|summarized)$/;
 function laneFor(kind){const plug=D.plugins.find(p=>p.name===PLUG[kind]);const ix=IX.filter(i=>i.kind===kind);
- if(!ix.length){const st=plug?.state||'missing';const msg=st==='missing'?`Not installed. <code>claude plugin install ${PLUG[kind]}@wammy-plugins</code>`:st==='old'?'This version has no status command.':st==='idle'?'No index in the folders checked.':(plug?.message||'No answer.');
+ if(!ix.length){const st=plug?.state||'missing';const msg=st==='missing'?`Not installed. <code>claude plugin install ${PLUG[kind]}@wammy-plugins</code>`:st==='old'?'This version has no status command.':st==='idle'?'No index found: tool registry, home walk, Claude Code projects and start folder checked.':(plug?.message||'No answer.');
   return {k:kind,name:NAME[kind],sub:plug?.version||'',cls:'none',vb:st==='old'?'Needs an update':st==='idle'?'No index here':st==='error'?'Could not read':'Not installed',vt:msg.replace(/<[^>]+>/g,''),st:[]}}
  const ids=[];ix.forEach(i=>(i.stages||[]).forEach(s=>{if(!ids.includes(s.id))ids.push(s.id)}));
  const st=ids.map(id=>{const ss=ix.map(i=>(i.stages||[]).find(s=>s.id===id)).filter(Boolean);const T=ss.reduce((a,s)=>a+s.total,0),Dn=ss.reduce((a,s)=>a+s.done,0),F=ss.reduce((a,s)=>a+s.failed,0),Pn=ss.reduce((a,s)=>a+s.pending,0);const m=MEANING.test(id);

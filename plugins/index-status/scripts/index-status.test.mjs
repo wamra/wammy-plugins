@@ -39,7 +39,17 @@ function setup(t, bins) {
   return { dir, args }
 }
 
-const run = (args, cwd) => spawnSync('node', [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: '/nonexistent', INDEX_STATUS_SCAN: '' } })
+// An empty home and no walk: no test may look at this machine's repositories, registry or plugins.
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-home-'))
+process.on('exit', () => fs.rmSync(HOME, { recursive: true, force: true }))
+const ISOLATED = { ...process.env, HOME, USERPROFILE: HOME, XDG_CONFIG_HOME: path.join(HOME, '.config'), CLAUDE_CONFIG_DIR: '/nonexistent', CLAUDE_CODE_PLUGIN_CACHE_DIR: '', CLAUDE_PLUGIN_ROOT: '', INDEX_STATUS_SCAN: '', INDEX_STATUS_NO_WALK: '1' }
+
+// A repository folder that has the database of each named tool (an empty file: it is never opened).
+function repoDirs(dir, names, ...dbs) {
+  for (const r of names) { fs.mkdirSync(path.join(dir, r, '.index'), { recursive: true }); for (const d of dbs) fs.writeFileSync(path.join(dir, r, '.index', d), '') }
+}
+
+const run = (args, cwd) => spawnSync('node', [SCRIPT, ...args], { cwd, encoding: 'utf8', env: ISOLATED })
 
 test('console summary lists the index and its attention item, exit 0 without failures', t => {
   const { dir, args } = setup(t, [['session-index', sessions]])
@@ -78,7 +88,7 @@ test('a binary without status is reported as needing an update, not as a crash',
 test('the same finding in several repositories is one attention item', t => {
   const repo = (id, n) => ({ id, kind: 'code', path: `/r/${id}`, state: 'fail', stages: [stage('files', 'Source files', 1, 1), stage('embedded', 'Embedded', n, 0, n)], counts: {}, attention: [{ severity: 'high', text: `Embeddings are off: none of ${n} chunks has one.`, command: 'code-index config upgrade --write' }] })
   const { dir, args } = setup(t, [['code-index', envelope('code-index', [repo('a', 5), repo('b', 7)])]])
-  for (const r of ['a', 'b']) fs.mkdirSync(path.join(dir, r, '.index'), { recursive: true })
+  repoDirs(dir, ['a', 'b'], 'code.db')
   const out = run([...args, '--only', 'code-index', '--root', path.join(dir, 'a'), '--root', path.join(dir, 'b')], dir)
   assert.equal(out.status, 1)
   assert.equal((out.stdout.match(/code-index config upgrade/g) || []).length, 1)
@@ -120,7 +130,7 @@ function fakeLive(t) {
   return { dir, data, args: ['--only', 'session-index', '--bin', `session-index=${bin}`] }
 }
 
-const env = { ...process.env, CLAUDE_CONFIG_DIR: '/nonexistent', INDEX_STATUS_SCAN: '', INDEX_STATUS_PORT: '' }
+const env = { ...ISOLATED, INDEX_STATUS_PORT: '' }
 
 // Starts `serve --foreground --port 0` and resolves with its URL once it prints it.
 function startServer(t, args, cwd) {
@@ -221,7 +231,7 @@ const codeRepo = (id, done, sp) => ({
 test('models of several indexes are added up by stage and model, in the console and in the page', t => {
   const env = envelope('code-index', [codeRepo('a', 100, speed('embed', 'ollama|embeddinggemma|768|x|v1', 100, 10000, 8000, 0)), codeRepo('b', 300, null)])
   const { dir, args } = setup(t, [['code-index', env]])
-  for (const r of ['a', 'b']) fs.mkdirSync(path.join(dir, r, '.index'), { recursive: true })
+  repoDirs(dir, ['a', 'b'], 'code.db')
   const roots = ['--only', 'code-index', '--root', path.join(dir, 'a'), '--root', path.join(dir, 'b')]
   const text = run([...args, ...roots], dir)
   assert.equal(text.status, 0, text.stderr)
@@ -308,7 +318,7 @@ test('capacity: no measured rate gives no ETA, and code-index shows the preset a
   repo.stages = [{ ...stage('embedded', 'Embedded', 100, 60, 40), unit: 'chunks' }, stage('summarized', 'Summarized', 10, 0, 10)]
   repo.last_run = { finished: new Date().toISOString(), outcome: 'ok', summary: 'indexed 3 files; summarize skipped: 40 chunks are waiting to be embedded; embedding comes first' }
   const { dir, args } = setup(t, [['code-index', envelope('code-index', [repo])]])
-  fs.mkdirSync(path.join(dir, 'a', '.index'), { recursive: true })
+  repoDirs(dir, ['a'], 'code.db')
   const r = run([...args, '--only', 'code-index', '--root', path.join(dir, 'a')], dir)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /code {2}1 repository · preset lite/)
@@ -353,7 +363,7 @@ function fakeControl(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-ctl-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const root = path.join(dir, 'proj')
-  fs.mkdirSync(path.join(root, '.index'), { recursive: true })
+  repoDirs(dir, ['proj'], 'code.db', 'specs.db')
   fs.mkdirSync(path.join(root, 'docs'))
   const argvLog = path.join(dir, 'argv.log')
   const mk = (name, env, extra) => {
@@ -380,7 +390,8 @@ function fakeControl(t) {
     'if [ "$1" = doctor ]; then echo "doctor ok"; fi',
   ].join('\n'))
   const specsBin = mk('specs-index', specs, 'if [ "$1" = config ]; then echo "plain text config"; exit 0; fi')
-  return { dir, root, argvLog, args: ['--only', 'session-index,specs-index', '--root', root, '--bin', `session-index=${sessionBin}`, '--bin', `specs-index=${specsBin}`] }
+  const calls = () => (fs.existsSync(argvLog) ? fs.readFileSync(argvLog, 'utf8').split('\n').filter(l => l && !/^\S+ (config|repos) --json$/.test(l)) : [])
+  return { dir, root, argvLog, calls, args: ['--only', 'session-index,specs-index', '--root', root, '--bin', `session-index=${sessionBin}`, '--bin', `specs-index=${specsBin}`] }
 }
 
 async function controlSetup(t) {
@@ -459,7 +470,7 @@ test('control: unknown action, unknown index and bad args are 400 and run nothin
   await bad({ plugin: 'specs-index', index: 'proj', action: 'index', args: { allow_cloud: true } })
   await bad({ plugin: 'specs-index', index: 'proj', action: 'ledger' })
   await new Promise(r => setTimeout(r, 300))
-  assert.ok(!fs.existsSync(c.argvLog) || fs.readFileSync(c.argvLog, 'utf8').trim() === '', 'no command was started')
+  assert.deepEqual(c.calls(), [], 'no command was started')
   assert.deepEqual((await c.api('api/jobs')).json.jobs, [])
 })
 
@@ -600,7 +611,7 @@ function fakeLab(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-lab-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const root = path.join(dir, 'proj')
-  fs.mkdirSync(path.join(root, '.index'), { recursive: true })
+  repoDirs(dir, ['proj'], 'code.db', 'specs.db')
   fs.writeFileSync(path.join(root, '.index', 'x.db'), 'db')
   const log = path.join(dir, 'calls.log')
   const mk = (name, env, { legacy = false } = {}) => {
@@ -939,7 +950,7 @@ function fakeAll(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-all-')))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const root = path.join(dir, 'proj')
-  fs.mkdirSync(path.join(root, '.index'), { recursive: true })
+  repoDirs(dir, ['proj'], 'code.db', 'specs.db')
   fs.mkdirSync(path.join(root, 'docs'))
   fs.writeFileSync(path.join(dir, 't.jsonl'), '{}\n')
   fs.writeFileSync(path.join(dir, 'ledger.json'), '{}\n')
@@ -967,7 +978,8 @@ function fakeAll(t) {
   const code = envelope('code-index', [{ id: 'proj', kind: 'code', path: root, state: 'ok', stages: [stage('files', 'Source files', 1, 1)], counts: {}, attention: [] }])
   const spec = envelope('specs-index', [{ id: 'proj', kind: 'specs', path: root, state: 'ok', stages: [stage('documents', 'Documents', 1, 1)], counts: {}, attention: [], checks: [] }])
   const args = ['--root', root, '--bin', `session-index=${mk('session-index', sess)}`, '--bin', `code-index=${mk('code-index', code)}`, '--bin', `specs-index=${mk('specs-index', spec)}`]
-  const calls = () => (fs.existsSync(argvLog) ? fs.readFileSync(argvLog, 'utf8').split('\n').filter(Boolean) : [])
+  // the discovery probes are not commands anyone asked for
+  const calls = () => (fs.existsSync(argvLog) ? fs.readFileSync(argvLog, 'utf8').split('\n').filter(l => l && !/^\S+ (config|repos) --json$/.test(l)) : [])
   return { dir, root, args, calls, argvLog }
 }
 async function allSetup(t) {
@@ -1275,4 +1287,161 @@ test('board: page data carries the measured rate of a stage and the last 14 days
   const b = pageData(o2).indexes[0]
   assert.deepEqual(b.rates, {}, 'no measured speed: no rate, so no ETA')
   assert.deepEqual(b.activity, [], 'no daily series: nothing to draw')
+})
+
+// ---- discovery --------------------------------------------------------------------------------------------------
+
+// A fake indexer that reports the folder it was asked about, as the real ones do: code-index takes the folder it runs
+// in, specs-index takes --root. `repos` and `config` print what the test gives; an older build rejects both.
+function fakeTool(dir, name, { repos = null, fail = '', slow = '' } = {}) {
+  const f = path.join(dir, name)
+  const log = path.join(dir, name + '.log')
+  fs.writeFileSync(f, [
+    '#!/bin/sh',
+    `if [ "$1" = version ]; then echo "${name} v9.9.9"; exit 0; fi`,
+    repos === null ? '' : `if [ "$1" = repos ]; then cat "${dir}/${name}.repos"; exit 0; fi`,
+    `if [ "$1" != status ]; then echo "unknown command \\"$1\\"" >&2; exit 2; fi`,
+    'root=$(pwd -P)',
+    'while [ $# -gt 0 ]; do [ "$1" = --root ] && root="$2"; shift; done',
+    `echo "$root" >> "${log}"`,
+    fail ? `case "$root" in */${fail}) echo "boom: database is locked" >&2; exit 1;; esac` : '',
+    slow ? `case "$root" in */${slow}) exec sleep 30;; esac` : '',
+    `id=$(basename "$root")`,
+    `printf '{"schema":"index-status/1","plugin":"${name}","indexes":[{"id":"%s","kind":"${name.split('-')[0]}","path":"%s","state":"ok","stages":[],"counts":{},"attention":[]}]}' "$id" "$root"`,
+    '',
+  ].join('\n'), { mode: 0o755 })
+  if (repos !== null) fs.writeFileSync(path.join(dir, name + '.repos'), JSON.stringify(repos))
+  return { bin: f, asked: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : []) }
+}
+
+function world(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-disc-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const home = path.join(dir, 'home')
+  const make = (rel, ...dbs) => { const r = path.join(dir, rel); repoDirs(path.dirname(r), [path.basename(r)], ...dbs); return r }
+  fs.mkdirSync(home)
+  return { dir, home, make, env: { ...ISOLATED, HOME: home, USERPROFILE: home, INDEX_STATUS_NO_WALK: '' } }
+}
+const collectJson = (w, args, cwd, env = w.env) => {
+  const r = spawnSync('node', [SCRIPT, '--json', ...args], { cwd, encoding: 'utf8', env })
+  assert.ok(r.stdout, r.stderr)
+  return JSON.parse(r.stdout)
+}
+const paths = (j, plugin) => j.indexes.filter(i => i.plugin === plugin).map(i => i.path).sort()
+
+test('discovery: the same repositories from any start folder, each tool asked only where it has a database', t => {
+  const w = world(t)
+  const both = w.make('home/dev/both', 'code.db', 'specs.db')
+  const codeOnly = w.make('home/a/b/c/d/deep', 'code.db')
+  const hidden = w.make('home/.cache/hidden', 'code.db')
+  const dep = w.make('home/dev/x/node_modules/dep', 'code.db')
+  const tooDeep = w.make('home/1/2/3/4/5/six', 'code.db')
+  const outside = w.make('elsewhere/known', 'specs.db')
+  const registered = w.make('elsewhere/registered', 'code.db')
+  fs.symlinkSync(path.join(w.dir, 'elsewhere'), path.join(w.home, 'link'))
+  const config = path.join(w.dir, 'claude')
+  fs.mkdirSync(config)
+  fs.writeFileSync(path.join(config, '.claude.json'), JSON.stringify({ projects: { [outside]: {}, [path.join(w.dir, 'gone')]: {} } }))
+  const code = fakeTool(w.dir, 'code-index', { repos: { schema: 'repos/1', repos: [{ root: registered, db: path.join(registered, '.index', 'code.db'), indexed_at: '' }, { root: both, db: path.join(both, '.index', 'code.db') }] } })
+  const specs = fakeTool(w.dir, 'specs-index')
+  const args = ['--only', 'code-index,specs-index', '--bin', `code-index=${code.bin}`, '--bin', `specs-index=${specs.bin}`]
+  const env = { ...w.env, CLAUDE_CONFIG_DIR: config }
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-cwd-'))
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
+  for (const cwd of ['/', w.home, both, temp]) {
+    const j = collectJson(w, args, cwd, env)
+    assert.deepEqual(paths(j, 'code-index'), [codeOnly, registered, both].sort(), `code from ${cwd}`)
+    assert.deepEqual(paths(j, 'specs-index'), [both, outside].sort(), `specs from ${cwd}`)
+    assert.equal(j.discovery.total, 4)
+  }
+  assert.ok(![hidden, dep, tooDeep, codeOnly].some(r => specs.asked().includes(r)), 'specs-index is not asked about a code-only repository')
+  const j = collectJson(w, args, temp, env)
+  assert.equal(j.discovery.tools['code-index'].sources.registry, 2)
+  assert.equal(j.discovery.tools['code-index'].sources.walk, 2)
+  assert.equal(j.discovery.tools['specs-index'].registry, false)
+  assert.equal(j.discovery.tools['specs-index'].sources.claude, 1)
+  assert.deepEqual(j.attention, [])
+  const text = spawnSync('node', [SCRIPT, ...args], { cwd: temp, encoding: 'utf8', env }).stdout
+  assert.match(text, /CHECKED {2}4 repositories with an index/)
+  assert.match(text, /specs-index\s+2 {2}found by: tool registry not supported by this build · home walk 1 · Claude Code projects 1/)
+  const off = collectJson(w, [...args, '--no-walk'], temp, env)
+  assert.deepEqual(paths(off, 'code-index'), [registered, both].sort())
+})
+
+test('discovery: with nothing found, the empty state names what was checked', t => {
+  const w = world(t)
+  const code = fakeTool(w.dir, 'code-index')
+  const r = spawnSync('node', [SCRIPT, '--only', 'code-index', '--bin', `code-index=${code.bin}`], { cwd: w.dir, encoding: 'utf8', env: w.env })
+  assert.match(r.stdout, /no index found; checked: tool registry, home walk \(.*depth 5\), Claude Code projects \(.*\), --root and --scan, start folder/)
+})
+
+test('discovery: a repository that fails or times out is named and does not blank the others', t => {
+  const w = world(t)
+  for (const n of ['good', 'bad', 'stuck']) w.make(`home/${n}`, 'code.db')
+  const code = fakeTool(w.dir, 'code-index', { fail: 'bad', slow: 'stuck' })
+  const j = collectJson(w, ['--only', 'code-index', '--timeout', '2', '--bin', `code-index=${code.bin}`], w.home)
+  assert.deepEqual(j.indexes.map(i => i.id), ['good'])
+  const text = j.attention.map(a => a.text).join('\n')
+  assert.match(text, /failed for .*bad: boom: database is locked/)
+  assert.match(text, /failed for .*stuck: timed out after 2 s/)
+})
+
+test('discovery: a tool that answers for another folder is listed, not silently merged', t => {
+  const w = world(t)
+  const inner = w.make('home/top/inner', 'code.db')
+  w.make('home/top', 'code.db')
+  const f = path.join(w.dir, 'code-index')
+  fs.writeFileSync(f, `#!/bin/sh\nif [ "$1" = version ]; then echo "code-index v1"; exit 0; fi\n[ "$1" = status ] || exit 2\necho '${JSON.stringify(envelope('code-index', [{ id: 'top', kind: 'code', path: path.join(w.home, 'top'), state: 'ok', stages: [], counts: {}, attention: [] }]))}'\n`, { mode: 0o755 })
+  const j = collectJson(w, ['--only', 'code-index', '--bin', `code-index=${f}`], w.home)
+  assert.equal(j.indexes.length, 1)
+  assert.ok(j.attention.some(a => a.text.includes(`asked about ${inner} and answered for ${path.join(w.home, 'top')}`)))
+})
+
+test('discovery: repositories with the same folder name get distinct index names', t => {
+  const w = world(t)
+  w.make('home/one/plugins', 'code.db')
+  w.make('home/two/plugins', 'code.db')
+  const code = fakeTool(w.dir, 'code-index')
+  const j = collectJson(w, ['--only', 'code-index', '--bin', `code-index=${code.bin}`], w.home)
+  assert.deepEqual(j.indexes.map(i => i.id).sort(), ['one/plugins', 'two/plugins'])
+})
+
+test('serve: started in a temporary folder that is then deleted, it still reads every repository', async t => {
+  const w = world(t)
+  const repo = w.make('home/dev/proj', 'code.db')
+  const code = fakeTool(w.dir, 'code-index')
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-cwd-'))
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
+  const child = spawn('node', [SCRIPT, 'serve', '--foreground', '--port', '0', '--interval', '5', '--only', 'code-index', '--bin', `code-index=${code.bin}`], { cwd: temp, env: { ...w.env, INDEX_STATUS_PORT: '' } })
+  t.after(() => child.kill())
+  const url = await new Promise((resolve, reject) => {
+    let out = ''
+    child.stdout.on('data', c => { out += c; const m = out.match(/serving (http:\/\/127\.0\.0\.1:\d+\/)/); if (m) resolve(m[1]) })
+    child.on('exit', c => reject(new Error(`server exited ${c}`)))
+  })
+  assert.equal((await get(url)).status, 200)
+  fs.rmSync(temp, { recursive: true, force: true })
+  await new Promise(r => setTimeout(r, 3300)) // past the cache time for --interval 5
+  const state = JSON.parse((await get(url + 'state')).body)
+  assert.equal(state.error, '')
+  const j = JSON.parse((await get(url + 'json')).body)
+  assert.deepEqual(paths(j, 'code-index'), [repo])
+})
+
+test('the installed version of a plugin is preferred over a newer cached one', t => {
+  const w = world(t)
+  const config = path.join(w.dir, 'claude')
+  const copy = v => {
+    const root = path.join(config, 'plugins', 'cache', 'any-market', 'session-index', v)
+    fs.mkdirSync(path.join(root, 'bin'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'bin', 'session-index'), `#!/bin/sh\nif [ "$1" = version ]; then echo "session-index ${v}"; exit 0; fi\necho '${JSON.stringify(sessions)}'\n`, { mode: 0o755 })
+    return root
+  }
+  const old = copy('1.0.0')
+  copy('2.0.0')
+  const env = { ...w.env, CLAUDE_CONFIG_DIR: config }
+  const version = () => collectJson(w, ['--only', 'session-index'], w.dir, env).plugins[0].version
+  assert.equal(version(), '2.0.0')
+  fs.writeFileSync(path.join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'session-index@any-market': [{ scope: 'user', installPath: old, version: '1.0.0' }] } }))
+  assert.equal(version(), '1.0.0')
 })

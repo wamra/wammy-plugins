@@ -22,10 +22,23 @@ The console summary and the static `html` page read only the `status --json` out
 
 ```bash
 node scripts/index-status.mjs [--json | --html [--open] [--out FILE] | serve [--open] [--port N] [--interval SEC] [--foreground] | stop [--port N]]
-                              [--root DIR]... [--scan DIR]... [--only NAMES] [--bin NAME=PATH]... [--all]
+                              [--root DIR]... [--scan DIR]... [--no-walk] [--only NAMES] [--bin NAME=PATH]... [--all]
 ```
 
 Exit code 1 when any index is in the `fail` state, so a script can use it.
+
+## Which repositories are reported
+
+code-index and specs-index keep one index per repository. The same repositories are found from any start folder. For each of the two tools it is the union, by real path, of:
+
+- the tool's own registry (`<tool> repos --json`), where the build has one;
+- a walk of the home folder, 5 folders deep, for the tool's database. Hidden folders, `node_modules`, `Library`, `vendor`, `target` and symlinks are not entered, and no database is opened. The database location comes from the tool's `paths.db` setting (default `.index/code.db` and `.index/specs.db`). The walk is kept for 5 minutes, then renewed on the next read, and gives up after 30 seconds;
+- the project folders Claude Code knows (`.claude.json`, in `CLAUDE_CONFIG_DIR` when set);
+- `--root DIR`, the folders directly under `--scan DIR` (also `INDEX_STATUS_SCAN`) and the start folder.
+
+`--no-walk` (or `INDEX_STATUS_NO_WALK=1`) leaves the walk out. A tool is asked only about repositories that have its database. The console summary ends with a CHECKED block that counts the repositories each source found; the dashboard shows the total, with the same detail behind the (i) button. Repositories that fail or time out, and a tool that answers for another folder than the one asked about, are listed under what needs attention. Repositories with the same folder name are shown with their parent folder.
+
+The plugins run are the ones Claude Code has installed (`installed_plugins.json`), else the newest cached copy, else the one on `PATH`.
 
 ## Live dashboard
 
@@ -34,7 +47,7 @@ Exit code 1 when any index is in the `fail` state, so a script can use it.
 - `serve` starts it as a background process, waits until it answers and prints the URL; if one already runs on the port it prints that URL instead, and says so if it was started with other options or another version. A port held by another program is an error, not a silent fallback.
 - The server reads the indexes only when an open page asks, at most once per interval, so an idle server runs nothing. The page polls while it is visible and reloads only when the data changed; it waits for you to stop scrolling or clicking first, and never reloads while Control or Search is open (it reloads when you go back to Observe).
 - Failures are visible: a failed read shows in red in the page header with the error, and so does a server that stopped answering, with the time of the snapshot you are looking at. The server logs to `index-status-<port>.log` in the temp folder.
-- `--foreground` runs it in the terminal instead; `--port` (default 7391, or `INDEX_STATUS_PORT`) and `--interval` (seconds, default 30) apply to both. It does not start at login. code-index and specs-index keep one index per repository: the current folder is used unless `--root` or `--scan` say otherwise.
+- `--foreground` runs it in the terminal instead; `--port` (default 7391, or `INDEX_STATUS_PORT`) and `--interval` (seconds, default 30) apply to both. It does not start at login. A running server is reused whatever folder `serve` is called from.
 
 ## Control area (serve mode only)
 
@@ -42,7 +55,7 @@ The live page has three areas: **Observe** (the six views above), **Control** an
 
 Control has three views (Pipelines, Config, Jobs):
 
-- **Pipelines**: a board with one row per index and one column per stage (Read, Embed, Summarize). Each cell is a bar of done (teal), waiting (hatched amber, with "+N waiting") and failed (red cap, with "N ✕ failed") work, and is itself the control: click it to open the command that works that stage in the sheet, click it again (or press Shift+Enter) to run it when it needs no input. Above the board a one-line verdict ranks what matters (a failing index, a running job, failed items, waiting work, or "up to date"), a **Next** queue offers up to four concrete buttons with the amount of work and, where a speed was measured, an ETA ("Embed 1,204 chunks", "Retry 48 failed"), and **Run all** updates every index one after the other (session, code, specs); a failure does not end the run, and nothing is deleted or rebuilt. The sheet (docked at the right on wide screens, a drawer on tablets, a bottom sheet on phones) shows the selected index with its needs-attention items, each with its one-click fix, and every command grouped as Routine, Maintenance, Reports and Danger with the exact command line; choosing one opens its form (options, exact command, dry run, typed confirmation, passphrase). Below the board a timeline of this session's runs (one lane per index, bars by outcome, a now line) is linked to the rows, and the log of the picked or running job follows with a Stop button where stopping is safe. The view state (selected index, open command, row filter) is in the URL hash, so a reload or a pasted link returns to the same place. Keys: `j`/`k` or arrows move between indexes, `h`/`l` between stages, `Enter` opens, `Shift+Enter` runs, `u` updates the row, `.` shows the command list, `/` filters it, `f` cycles the row filter, `Esc` backs out, `?` lists them.
+- **Pipelines**: a board with one row per index and one column per stage (Read, Embed, Summarize). Each cell is a bar of done (teal), waiting (hatched amber, with "+N waiting") and failed (red cap, with "N ✕ failed") work, and is itself the control: click it to open the command that works that stage in the sheet, click it again (or press Shift+Enter) to run it when it needs no input. Above the board a one-line verdict ranks what matters (a failing index, a running job, failed items, waiting work, or "up to date"), a **Next** queue offers up to four concrete buttons with the amount of work and, where a speed was measured, an ETA ("Embed 1,204 chunks", "Retry 48 failed"), and **Run all** shows how many indexes it covers, asks, then updates every index one after the other (session, code, specs), including every discovered clone and worktree; a failure does not end the run, and nothing is deleted or rebuilt. The sheet (docked at the right on wide screens, a drawer on tablets, a bottom sheet on phones) shows the selected index with its needs-attention items, each with its one-click fix, and every command grouped as Routine, Maintenance, Reports and Danger with the exact command line; choosing one opens its form (options, exact command, dry run, typed confirmation, passphrase). Below the board a timeline of this session's runs (one lane per index, bars by outcome, a now line) is linked to the rows, and the log of the picked or running job follows with a Stop button where stopping is safe. The view state (selected index, open command, row filter) is in the URL hash, so a reload or a pasted link returns to the same place. Keys: `j`/`k` or arrows move between indexes, `h`/`l` between stages, `Enter` opens, `Shift+Enter` runs, `u` updates the row, `.` shows the command list, `/` filters it, `f` cycles the row filter, `Esc` backs out, `?` lists them.
 - **Config**: the effective config of one index, grouped by section. Keys the indexer lists as settable are edited in place; edits collect in a change set that shows the exact `config set` command before Apply (code-index can write them for all repositories with `--global`). Keys whose name has a word ending in key, token, secret or password show only "set" or "not set". The active capacity preset and the source of each value are shown when the indexer reports them.
 - **Jobs**: a timeline of this server session's jobs, one lane per index, and a table; click a job for its log.
 

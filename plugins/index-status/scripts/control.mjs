@@ -204,7 +204,7 @@ const LAB_FILTERS = {
   'specs-index': {},
 }
 
-const sessionCwd = () => process.cwd()
+const sessionCwd = () => os.homedir() // never the folder the server was started from: it may be gone
 
 // ---- small helpers -----------------------------------------------------------------------------------------------
 

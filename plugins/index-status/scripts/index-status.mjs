@@ -20,12 +20,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createControl } from './control.mjs'
+import { DEFAULT_DB, SOURCES, WALK_DEPTH, claudeDir, claudeJsonPath, mergeRepos, realOr, walkHome } from './discover.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PLUGINS = ['session-index', 'code-index', 'specs-index']
 const SCHEMA = 'index-status/1'
 const SEV = { high: 0, medium: 1, low: 2 }
 const DEFAULT_PORT = 7391
+const INDEXERS = ['code-index', 'specs-index'] // one index per repository
+const DISCOVERY_TTL_MS = 5 * 60_000
+const PARALLEL = Math.max(2, Math.min(8, os.availableParallelism?.() || os.cpus().length))
+// The folder this process was started in; it may be a temporary one that is deleted later.
+const START = (() => { try { return process.cwd() } catch { return '' } })()
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE, '..', '.claude-plugin', 'plugin.json'), 'utf8')).version } catch { return '' } })()
 
 const HELP = `index-status: status of every installed index plugin on one page
@@ -45,8 +51,14 @@ Usage: index-status.mjs [options]
   --port N          with serve or stop (default ${DEFAULT_PORT}; also INDEX_STATUS_PORT)
   --interval SEC    with serve: how often an open page re-reads the indexes (default 30, minimum 5)
   --foreground      with serve: run the server in this process, logging to the terminal, until Ctrl-C
-  --root DIR        a repository whose code-index and specs-index to include (repeatable; default: the current folder)
-  --scan DIR        include every folder directly under DIR that has an index (repeatable; also INDEX_STATUS_SCAN, ':'-separated)
+  --root DIR        also include this repository (repeatable)
+  --scan DIR        also include every folder directly under DIR that has an index (repeatable; also INDEX_STATUS_SCAN,
+                    ':'-separated)
+  --no-walk         do not walk the home folder for repositories (also INDEX_STATUS_NO_WALK=1)
+
+code-index and specs-index repositories are discovered the same way from any folder: the tools' own registry
+(\`repos --json\`), a walk of the home folder (depth ${WALK_DEPTH}), the project folders Claude Code knows, --root,
+--scan and the current folder.
   --only NAMES      comma list of plugins to query, from: ${PLUGINS.join(', ')}
   --bin NAME=PATH   run this executable instead of the plugin's own (repeatable; for testing a build)
   --timeout SEC     per command (default 60)
@@ -54,7 +66,7 @@ Usage: index-status.mjs [options]
 `
 
 function parseArgs(argv) {
-  const a = { roots: [], scans: [], bins: {}, only: null, timeout: 60, mode: 'text', open: false, out: '', all: false, port: Number(process.env.INDEX_STATUS_PORT) || DEFAULT_PORT, interval: 30, foreground: false }
+  const a = { roots: [], scans: [], bins: {}, only: null, timeout: 60, mode: 'text', open: false, out: '', all: false, port: Number(process.env.INDEX_STATUS_PORT) || DEFAULT_PORT, interval: 30, foreground: false, noWalk: !['', '0', undefined].includes(process.env.INDEX_STATUS_NO_WALK) }
   const need = (i, f) => { if (i + 1 >= argv.length) fail(`${f} needs a value`); return argv[i + 1] }
   for (let i = 0; i < argv.length; i++) {
     const f = argv[i]
@@ -67,6 +79,7 @@ function parseArgs(argv) {
     else if (f === '--port') { a.port = Number(need(i++, f)); if (!Number.isInteger(a.port) || a.port < 0 || a.port > 65535) fail('--port wants a number from 0 to 65535') }
     else if (f === '--interval') { a.interval = Number(need(i++, f)); if (!(a.interval >= 5)) fail('--interval wants at least 5 seconds') }
     else if (f === '--open') a.open = true
+    else if (f === '--no-walk') a.noWalk = true
     else if (f === '--all') a.all = true
     else if (f === '--out') a.out = need(i++, f)
     else if (f === '--root') a.roots.push(need(i++, f))
@@ -78,10 +91,13 @@ function parseArgs(argv) {
     } else if (f === '--bin') {
       const [n, ...p] = need(i++, f).split('=')
       if (!PLUGINS.includes(n) || !p.length) fail(`--bin wants NAME=PATH with NAME one of ${PLUGINS.join(', ')}`)
-      a.bins[n] = p.join('=')
+      const bin = p.join('=')
+      a.bins[n] = /[\\/]/.test(bin) ? path.resolve(bin) : bin // the plugins run from another folder
     } else fail(`unknown option ${f}\n\n${HELP}`)
   }
   if (process.env.INDEX_STATUS_SCAN) a.scans.push(...process.env.INDEX_STATUS_SCAN.split(path.delimiter).filter(Boolean))
+  a.roots = a.roots.map(r => path.resolve(r))
+  a.scans = a.scans.map(s => path.resolve(s))
   if (a.open && a.mode !== 'html' && a.mode !== 'serve') fail('--open goes with --html or serve')
   if (a.foreground && a.mode !== 'serve') fail('--foreground goes with serve')
   return a
@@ -104,12 +120,30 @@ function cmpVersion(a, b) {
   return 0
 }
 
-// The newest cached copy of a plugin: <plugins>/cache/<marketplace>/<name>/<version>/bin/<name>.
+// The version Claude Code has installed (<plugins>/installed_plugins.json, format 2), from any marketplace.
+function installedLauncher(name) {
+  for (const dir of [process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR, path.join(claudeDir(), 'plugins')].filter(Boolean)) {
+    let j
+    try { j = JSON.parse(fs.readFileSync(path.join(dir, 'installed_plugins.json'), 'utf8')) } catch { continue }
+    if (j?.version !== 2) continue
+    const found = Object.entries(j.plugins || {}).filter(([k]) => k.split('@')[0] === name)
+      .flatMap(([, list]) => (Array.isArray(list) ? list : []))
+      .filter(e => e?.installPath && exists(path.join(e.installPath, 'bin', name)))
+      .sort((a, b) => Number(b.scope === 'user') - Number(a.scope === 'user') || cmpVersion(String(b.version), String(a.version)))
+    if (found.length) return { launcher: path.join(found[0].installPath, 'bin', name), dirVersion: String(found[0].version) }
+  }
+  return null
+}
+
+// The installed copy of a plugin, else the newest cached one: <plugins>/cache/<marketplace>/<name>/<version>/bin/<name>.
 function pluginLauncher(name) {
+  const installed = installedLauncher(name)
+  if (installed) return installed
   const caches = new Set()
   const root = process.env.CLAUDE_PLUGIN_ROOT
   if (root) caches.add(path.resolve(root, '..', '..', '..')) // <cache>/<marketplace>/<this plugin>/<version> -> <cache>
-  caches.add(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'plugins', 'cache'))
+  if (process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR) caches.add(path.join(process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR, 'cache'))
+  caches.add(path.join(claudeDir(), 'plugins', 'cache'))
   let best = null
   for (const cache of caches) {
     let markets = []
@@ -131,9 +165,27 @@ function pluginLauncher(name) {
 function run(argv, cwd, timeoutSec) {
   return new Promise(resolve => {
     execFile(argv[0], argv.slice(1), { cwd, timeout: timeoutSec * 1000, maxBuffer: 64 << 20, windowsHide: true }, (err, stdout, stderr) => {
-      resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout: String(stdout || ''), stderr: String(stderr || ''), spawnError: err && typeof err.code === 'string' ? err.code : '' })
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, killed: !!err?.killed, stdout: String(stdout || ''), stderr: String(stderr || ''), spawnError: err && typeof err.code === 'string' ? err.code : '' })
     })
   })
+}
+
+// At most PARALLEL index commands at a time, however many repositories there are.
+const waiting = []
+let active = 0
+async function pooled(fn) {
+  if (active >= PARALLEL) await new Promise(resolve => waiting.push(resolve))
+  else active++
+  try { return await fn() } finally { const next = waiting.shift(); if (next) next(); else active-- }
+}
+
+// The plugin launcher is a POSIX shell script; on Windows, where there may be no sh, run the binary beside it.
+function launcherArgv(launcher) {
+  if (process.platform === 'win32') {
+    const exe = `${launcher}-windows-${process.arch === 'x64' ? 'amd64' : process.arch}.exe`
+    if (exists(exe)) return [exe]
+  }
+  return ['sh', launcher]
 }
 
 // Candidates in order: the --bin override, then the plugin's own launcher, then the binary on PATH.
@@ -141,7 +193,7 @@ function candidates(name, args) {
   if (args.bins[name]) return [{ label: 'override', argv: [args.bins[name]] }]
   const out = []
   const l = pluginLauncher(name)
-  if (l) out.push({ label: 'plugin', argv: ['sh', l.launcher], dirVersion: l.dirVersion })
+  if (l) out.push({ label: 'plugin', argv: launcherArgv(l.launcher), dirVersion: l.dirVersion })
   out.push({ label: 'PATH', argv: [name] })
   return out
 }
@@ -161,81 +213,134 @@ function parseEnvelope(stdout) {
   return null
 }
 
+const NO_STATUS = /^Usage|unknown command|flag provided but not defined/i
+const firstLine = r => (r.stderr || r.stdout).trim().split('\n')[0]
+
 // Runs `status --json` with the first candidate that answers in the envelope form. Returns the plugin record.
-async function queryPlugin(name, cwds, args, detail) {
+// repos: the repositories to ask about, or null for a plugin with one index for the machine (session-index).
+// Every command runs from a stable folder, never the one this process was started in.
+async function queryPlugin(name, repos, args, detail) {
   const cands = candidates(name, args)
-  const rec = { name, state: 'missing', version: '', path_version: '', launcher: '', message: '', envelopes: [] }
+  const rec = { name, state: 'missing', version: '', path_version: '', launcher: '', message: '', envelopes: [], failed: [], mismatched: [] }
+  const home = os.homedir()
   let answered = null
   let sawBinary = false
   for (const c of cands) {
-    const cwd = cwds[0]
-    const v = await versionOf(c, cwd, args.timeout)
+    const v = await versionOf(c, home, args.timeout)
     if (!v) continue // cannot run at all
     sawBinary = true
     // specs-index has no --detail form: its status is already complete.
     const argv = [...c.argv, 'status', '--json', ...(detail && name !== 'specs-index' ? ['--detail'] : [])]
-    const all = []
-    let anyEnvelope = false
-    let lastErr = ''
-    for (const dir of cwds) {
-      const r = await run(argv, dir, args.timeout)
+    // code-index finds the repository from the folder it runs in; specs-index is told with --root.
+    const ask = async root => {
+      const r = await pooled(() => run(root && name === 'specs-index' ? [...argv, '--root', root] : argv, root || home, args.timeout))
       const env = r.code === 0 ? parseEnvelope(r.stdout) : null
-      if (env) { anyEnvelope = true; all.push(env); continue }
-      lastErr = (r.stderr || r.stdout).trim().split('\n')[0] || `exit ${r.code}`
-      if (!/no index/i.test(lastErr) && !/^Usage|unknown command|flag provided but not defined/i.test(lastErr) && r.code !== 0) rec.message = lastErr
+      return { root, env, error: env ? '' : r.killed ? `timed out after ${args.timeout} s` : firstLine(r) || `exit ${r.code}` }
     }
-    if (anyEnvelope) { answered = { c, v, all }; break }
+    const targets = repos || [null]
+    const first = await ask(targets[0])
+    const all = NO_STATUS.test(first.error) ? [first] : [first, ...await Promise.all(targets.slice(1).map(ask))]
+    if (all.some(a => a.env)) { answered = { c, v, all }; break }
     rec.version = v
     rec.launcher = c.label
-    rec.state = 'old'
-    rec.message = rec.message || `this build has no status command (${lastErr || 'no answer'})`
+    if (all.every(a => NO_STATUS.test(a.error))) {
+      rec.state = 'old'
+      rec.message = `this build has no status command (${first.error || 'no answer'})`
+    } else {
+      rec.state = 'error'
+      rec.message = all[0].error
+      rec.failed = repos ? all.map(a => ({ root: a.root, error: a.error })) : []
+      break
+    }
   }
   if (answered) {
     rec.state = 'ok'
     rec.version = answered.v
     rec.launcher = answered.c.label
-    rec.envelopes = answered.all
+    rec.envelopes = answered.all.filter(a => a.env).map(a => a.env)
     rec.message = ''
-    if (answered.c.label === 'plugin') {
-      const p = await versionOf({ argv: [name] }, cwds[0], args.timeout)
-      rec.path_version = p
+    for (const a of repos ? answered.all : []) {
+      if (!a.env) rec.failed.push({ root: a.root, error: a.error })
+      else if (!a.env.indexes.some(ix => ix.path && realOr(ix.path) === a.root)) rec.mismatched.push({ root: a.root, got: a.env.indexes.map(ix => ix.path || ix.id) })
     }
+    if (answered.c.label === 'plugin') rec.path_version = await versionOf({ argv: [name] }, home, args.timeout)
   } else if (!sawBinary) {
     rec.state = 'missing'
     rec.message = 'not installed'
-  } else if (rec.state === 'old' && rec.message.startsWith('this build')) {
-    // keep
-  } else if (rec.state !== 'old') {
-    rec.state = 'error'
   }
   return rec
 }
 
-function findRoots(args) {
-  const roots = new Set()
-  const add = d => { const r = path.resolve(d); if (isDir(path.join(r, '.index'))) roots.add(r) }
-  if (args.roots.length) args.roots.forEach(add)
-  else add(process.cwd())
-  for (const s of args.scans) {
-    const base = path.resolve(s)
-    add(base)
-    let kids = []
-    try { kids = fs.readdirSync(base, { withFileTypes: true }) } catch { /* skip */ }
-    for (const k of kids) if (k.isDirectory() && !k.name.startsWith('.')) add(path.join(base, k.name))
+// ---- finding the repositories -----------------------------------------------------------------------------------
+
+// What a tool says about itself: where it puts a repository's database, and the repositories it has registered.
+// Older builds have neither `config --json` nor `repos`; anything that is not the expected schema is ignored.
+async function askTool(name, args) {
+  const out = { template: DEFAULT_DB[name], registry: null }
+  const json = async (c, words) => { try { return JSON.parse((await run([...c.argv, ...words, '--json'], os.homedir(), Math.min(args.timeout, 15))).stdout) } catch { return null } }
+  for (const c of candidates(name, args)) {
+    if (!await versionOf(c, os.homedir(), args.timeout)) continue
+    const [config, repos] = await Promise.all([json(c, ['config']), json(c, ['repos'])])
+    const db = config?.effective?.paths?.db
+    if (String(config?.schema).startsWith('config/') && typeof db === 'string' && db) out.template = db
+    if (repos?.schema === 'repos/1' && Array.isArray(repos.repos)) out.registry = repos.repos.filter(e => typeof e?.root === 'string' && typeof e?.db === 'string')
+    break
   }
-  return [...roots].sort()
+  return out
+}
+
+let walkCache = null // one walk of the home folder, kept for this process and renewed on a read once it is old
+async function cachedWalk(templates) {
+  const key = JSON.stringify([os.homedir(), templates])
+  if (!walkCache || walkCache.key !== key || Date.now() - walkCache.at >= DISCOVERY_TTL_MS) walkCache = { key, at: Date.now(), result: await walkHome(templates) }
+  return walkCache.result
+}
+
+async function discover(names, args) {
+  const tools = Object.fromEntries(await Promise.all(names.map(async n => [n, await askTool(n, args)])))
+  const walked = args.noWalk || !names.length ? null : await cachedWalk(Object.fromEntries(names.map(n => [n, tools[n].template])))
+  const found = mergeRepos(tools, { walked, roots: args.roots, scans: args.scans, cwd: START })
+  return {
+    total: new Set(Object.values(found).flatMap(t => t.repos)).size,
+    walk: { enabled: !args.noWalk, home: os.homedir(), depth: WALK_DEPTH, complete: walked ? walked.complete : true },
+    claude: claudeJsonPath(),
+    start: START,
+    tools: found,
+  }
+}
+
+// The places looked in, in words.
+const checkedNames = d => [
+  'tool registry', d.walk.enabled ? `home walk (${d.walk.home}, depth ${d.walk.depth})` : 'home walk off',
+  `Claude Code projects (${d.claude})`, '--root and --scan', `start folder (${d.start || 'gone'})`,
+].join(', ')
+
+// Repositories of one kind with the same folder name get their parent folder too, so each name means one index.
+function uniqueIds(indexes) {
+  const count = new Map()
+  for (const ix of indexes) count.set(`${ix.plugin}|${ix.id}`, (count.get(`${ix.plugin}|${ix.id}`) || 0) + 1)
+  const taken = new Set(indexes.filter(ix => count.get(`${ix.plugin}|${ix.id}`) === 1).map(ix => `${ix.plugin}|${ix.id}`))
+  for (const ix of indexes) {
+    if (count.get(`${ix.plugin}|${ix.id}`) === 1 || !ix.path) continue
+    const parts = ix.path.split(/[\\/]/).filter(Boolean)
+    let n = 2
+    while (n < parts.length && taken.has(`${ix.plugin}|${parts.slice(-n).join('/')}`)) n++
+    ix.id = parts.slice(-n).join('/')
+    taken.add(`${ix.plugin}|${ix.id}`)
+  }
 }
 
 async function collect(args) {
   const want = n => !args.only || args.only.includes(n)
   const detail = args.mode === 'html' || args.mode === 'serve'
-  const roots = findRoots(args)
-  const plugins = []
+  const discovery = await discover(INDEXERS.filter(want), args)
   const jobs = []
-  if (want('session-index')) jobs.push(queryPlugin('session-index', [process.cwd()], args, detail))
-  if (want('code-index')) jobs.push(roots.length ? queryPlugin('code-index', roots, args, detail) : Promise.resolve(emptyPlugin('code-index', args)))
-  if (want('specs-index')) jobs.push(roots.length ? queryPlugin('specs-index', roots, args, detail) : Promise.resolve(emptyPlugin('specs-index', args)))
-  for (const r of await Promise.all(jobs)) plugins.push(r)
+  if (want('session-index')) jobs.push(queryPlugin('session-index', null, args, detail))
+  for (const name of INDEXERS.filter(want)) {
+    const repos = discovery.tools[name].repos
+    jobs.push(repos.length ? queryPlugin(name, repos, args, detail) : Promise.resolve(emptyPlugin(name, args, discovery)))
+  }
+  const plugins = await Promise.all(jobs)
 
   // Code-index maps for the dashboard's subsystem tab.
   if (detail) {
@@ -243,7 +348,7 @@ async function collect(args) {
     if (code) {
       const cand = candidates('code-index', args).find(c => c.label === code.launcher) || candidates('code-index', args)[0]
       await Promise.all(code.envelopes.flatMap(e => e.indexes).map(async ix => {
-        const r = await run([...cand.argv, 'map', '--json', '--limit', '24'], ix.path, args.timeout)
+        const r = await pooled(() => run([...cand.argv, 'map', '--json', '--limit', '24'], ix.path, args.timeout))
         try { ix.map = JSON.parse(r.stdout) } catch { /* no map for this repository */ }
       }))
     }
@@ -252,19 +357,20 @@ async function collect(args) {
   const indexes = []
   const seen = new Set()
   for (const p of plugins) for (const e of p.envelopes) for (const ix of e.indexes) {
-    const key = `${p.name}|${ix.path || ix.id}`
-    if (seen.has(key)) continue // overlapping roots must not count an index twice
+    const key = `${p.name}|${ix.path ? realOr(ix.path) : ix.id}`
+    if (seen.has(key)) continue // the same index must not count twice; a repository answered by another one is listed as a mismatch
     seen.add(key)
     indexes.push({ plugin: p.name, ...ix })
   }
-  return { schema: 'index-status-bundle/1', taken: new Date().toISOString(), host: os.hostname().replace(/\.local$/, ''), plugins, indexes, attention: attention(plugins, indexes) }
+  uniqueIds(indexes)
+  return { schema: 'index-status-bundle/1', taken: new Date().toISOString(), host: os.hostname().replace(/\.local$/, ''), discovery, plugins, indexes, attention: attention(plugins, indexes) }
 }
 
-// With no index in the current folder the code and specs plugins have nothing to report, which is not an error:
+// With no repository found the code and specs plugins have nothing to report, which is not an error:
 // say so only when a binary exists, by marking them "idle".
-function emptyPlugin(name, args) {
+function emptyPlugin(name, args, discovery) {
   const have = args.bins[name] || pluginLauncher(name)
-  return { name, state: have ? 'idle' : 'missing', version: '', path_version: '', launcher: '', message: have ? 'no index in the current folder' : 'not installed', envelopes: [] }
+  return { name, state: have ? 'idle' : 'missing', version: '', path_version: '', launcher: '', message: have ? `no index found; checked: ${checkedNames(discovery)}` : 'not installed', envelopes: [], failed: [], mismatched: [] }
 }
 
 function attention(plugins, indexes) {
@@ -286,7 +392,11 @@ function attention(plugins, indexes) {
   }
   for (const p of plugins) {
     if (p.state === 'old') out.push({ severity: 'medium', text: `${p.name} ${p.version || ''} has no status command; update the plugin to see it here.`.replace('  ', ' '), command: `claude plugin update ${p.name}@wammy-plugins`, plugin: p.name, index: '' })
-    if (p.state === 'error') out.push({ severity: 'medium', text: `${p.name} status failed: ${p.message}`, command: '', plugin: p.name, index: '' })
+    if (p.state === 'error' && !p.failed.length) out.push({ severity: 'medium', text: `${p.name} status failed: ${p.message}`, command: '', plugin: p.name, index: '' })
+    const byError = new Map()
+    for (const f of p.failed) { const k = f.error.split(f.root).join('<repo>'); (byError.get(k) || byError.set(k, []).get(k)).push(f.root) }
+    for (const [error, roots] of byError) out.push({ severity: 'medium', text: `${p.name} status failed for ${roots.slice(0, 4).join(', ')}${roots.length > 4 ? ` and ${roots.length - 4} more` : ''}: ${error}`, command: '', plugin: p.name, index: '' })
+    for (const m of p.mismatched) out.push({ severity: 'medium', text: `${p.name} was asked about ${m.root} and answered for ${m.got.join(', ') || 'no index'}, so that repository is not shown.`, command: '', plugin: p.name, index: '' })
     if (p.state === 'ok' && p.path_version && p.version && p.path_version !== p.version) out.push({ severity: 'medium', text: `${p.name} on your PATH is ${p.path_version}; the plugin runs ${p.version}. Typed commands use the PATH one.`, command: '', plugin: p.name, index: '' })
   }
   return out.sort((a, b) => (SEV[a.severity] ?? 3) - (SEV[b.severity] ?? 3))
@@ -453,11 +563,21 @@ function renderText(b, opts = {}) {
   if (specs.length) L.push('')
   for (const p of b.plugins) {
     if (p.state === 'missing') L.push(`○ ${p.name}  not installed`)
-    else if (p.state === 'idle') L.push(`○ ${p.name}  no index in this folder (use --root or --scan)`)
+    else if (p.state === 'idle') L.push(`○ ${p.name}  ${p.message}`)
     else if (p.state === 'old') L.push(`▲ ${p.name}  ${p.version}: no status command, update the plugin`)
     else if (p.state === 'error') L.push(`✕ ${p.name}  ${p.message}`)
   }
   if (b.plugins.some(p => ['missing', 'idle', 'old', 'error'].includes(p.state))) L.push('')
+  const d = b.discovery
+  if (Object.keys(d.tools).length) {
+    L.push(`CHECKED  ${d.total} ${d.total === 1 ? 'repository' : 'repositories'} with an index`)
+    for (const [name, t] of Object.entries(d.tools)) {
+      const by = SOURCES.map(([id, label]) => `${label} ${id === 'registry' && !t.registry ? 'not supported by this build' : id === 'walk' && !d.walk.enabled ? 'off' : t.sources[id]}`)
+      L.push(`    ${pad(name, 12)}${lp(t.repos.length, 3)}  found by: ${by.join(' · ')}`)
+    }
+    if (!d.walk.complete) L.push('    the home walk ran out of time: some repositories may be missing')
+    L.push('')
+  }
   const groups = modelsOf(b).filter(g => g.models.length || g.search)
   if (groups.length) {
     L.push('MODELS')
@@ -556,6 +676,7 @@ function toPage(b) {
   }
   const specs = b.indexes.filter(i => i.kind === 'specs')
   if (specs.length) D.have.specs = true
+  D.discovery = { ...b.discovery, sources: SOURCES, checked: checkedNames(b.discovery) }
   D.m = modelsOf(b)
   D.have.models = D.m.some(g => g.models.length || g.search)
   D.versions = b.plugins.filter(p => p.state === 'ok').map(p => `${p.name} ${p.version}`)
@@ -607,7 +728,8 @@ function openFile(p) {
 const logPath = port => path.join(os.tmpdir(), `index-status-${port}.log`)
 const log = msg => process.stderr.write(`${new Date().toISOString()} ${msg}\n`)
 // What decides which indexes a server reports on: a running server is reused only if this matches.
-const scopeOf = (args, cwd = process.cwd()) => JSON.stringify({ cwd, roots: args.roots.map(r => path.resolve(r)), scans: args.scans.map(s => path.resolve(s)), only: args.only, bins: args.bins, interval: args.interval })
+// Not the start folder: what is found no longer depends on it.
+const scopeOf = args => JSON.stringify({ roots: args.roots, scans: args.scans, only: args.only, bins: args.bins, noWalk: args.noWalk, interval: args.interval })
 
 // What the page shows, without the read time and the console text (which carries relative times): when this
 // is unchanged, an open page has nothing new to draw and is left alone. Fractions are rounded, because some
@@ -637,6 +759,8 @@ function probe(port) {
 }
 
 function serveForeground(args) {
+  // The start folder may be deleted while the server runs; it stays one of the places checked (START).
+  try { process.chdir(os.homedir()) } catch { /* stay */ }
   const started = new Date().toISOString()
   const ttl = Math.max(2000, args.interval * 1000 - 2000) // a page polling every interval always gets a fresh read
   const snap = { b: null, sig: '', at: 0, error: '', error_at: '' }
@@ -708,7 +832,7 @@ function serveForeground(args) {
     port = server.address().port
     const url = `http://127.0.0.1:${port}/`
     process.stdout.write(`index-status: serving ${url} (pid ${process.pid}; Ctrl-C or index-status stop --port ${port} to stop)\n`)
-    log(`listening on ${url}, version ${VERSION}, interval ${args.interval} s, folder ${process.cwd()}`)
+    log(`listening on ${url}, version ${VERSION}, interval ${args.interval} s, start folder ${START}`)
     refresh() // the first page should not wait for a full read
     if (args.open) openFile(url)
   })
@@ -729,7 +853,7 @@ async function serveBackground(args) {
   if (p.state === 'ours') {
     process.stdout.write(`${url}\n`)
     process.stderr.write(`index-status: already running (pid ${p.info.pid}, version ${p.info.version || '?'}, since ${p.info.started})\n`)
-    if (p.info.scope !== scopeOf(args)) process.stderr.write(`index-status: that server was started with other options or from another folder; it keeps them. To change: index-status stop --port ${args.port}, then serve again.\n`)
+    if (p.info.scope !== scopeOf(args)) process.stderr.write(`index-status: that server was started with other options; it keeps them. To change: index-status stop --port ${args.port}, then serve again.\n`)
     if (p.info.version && VERSION && p.info.version !== VERSION) process.stderr.write(`index-status: that server runs version ${p.info.version}, this is ${VERSION}; stop and serve again to upgrade it.\n`)
     if (args.open) openFile(url)
     return 0
@@ -737,7 +861,7 @@ async function serveBackground(args) {
   const lp = logPath(args.port)
   const fd = fs.openSync(lp, 'w')
   const argv = process.argv.slice(2).filter(a => !['serve', '--serve', '--open'].includes(a))
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv, '--serve', '--foreground'], { cwd: process.cwd(), detached: true, stdio: ['ignore', fd, fd], windowsHide: true })
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv, '--serve', '--foreground'], { cwd: isDir(START) ? START : os.homedir(), detached: true, stdio: ['ignore', fd, fd], windowsHide: true })
   fs.closeSync(fd)
   let exited = null
   child.on('exit', code => { exited = code ?? -1 })

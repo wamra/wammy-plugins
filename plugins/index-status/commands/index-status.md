@@ -1,6 +1,6 @@
 ---
 description: Status of the session, code and specs indexes: console summary, the HTML dashboard with "html", or a live self-updating dashboard with "serve"
-argument-hint: [html | serve | stop] [--root DIR] [--scan DIR] [--port N]
+argument-hint: [html | serve | stop] [--root DIR] [--scan DIR] [--no-walk] [--port N]
 allowed-tools: Bash(node:*)
 ---
 

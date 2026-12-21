@@ -1201,13 +1201,14 @@ function renderSwitch(force) {
   renderSheet()
   renderRuns(force)
   paintTails()
-  const rest = DATA.plugins.filter(p => p.state !== 'ok' && p.state !== 'idle')
+  const rest = DATA.plugins.filter(p => p.state !== 'ok')
   let note = $('#bd-note'); if (!note) { note = h('div', { id: 'bd-note' }); $('#bd-main').append(note) }
-  note.replaceChildren(...rest.map(p => h('p', { class: 'mut bd-pn' }, `${p.name}: ${p.message || p.state}`)))
+  note.replaceChildren(...rest.map(p => h('p', { class: 'mut bd-pn' }, `${p.name}: ${p.state === 'idle' ? 'no index found: tool registry, home walk, Claude Code projects and start folder checked' : p.message || p.state}`)))
   if (focus && (!focusEl.isConnected || document.activeElement !== focusEl)) { const el = focusEl.isConnected ? focusEl : $(`[data-fid="${CSS.escape(focus)}"]`, root); el?.focus({ preventScroll: true }) }
 }
 async function nextRun(it) {
   if (it.agg) {
+    if (!window.confirm(`Summarize ${it.agg.list.length} indexes, one after the other? This calls the configured model.`)) return
     const r = await api('/api/run-all', 'POST', { action: 'summarize', indexes: it.agg.list.map(ix => ({ plugin: ix.plugin, index: ix.id, path: ix.path || '' })) })
     say(r.ok ? `Summarizing ${it.agg.list.length} indexes, one after the other.` : r.body.error || `HTTP ${r.status}`, !r.ok)
     await loadJobs(); renderAll(true); return
@@ -1233,6 +1234,8 @@ async function stopJob(id) {
   await loadJobs(); renderAll(true)
 }
 async function runAll() {
+  const ixs = IXS(), n = p => ixs.filter(i => i.plugin === p).length
+  if (!window.confirm(`Update all ${ixs.length} indexes (${n('session-index')} session, ${n('code-index')} code, ${n('specs-index')} specs), one after the other? Every discovered repository is included, also clones and worktrees.`)) return
   const r = await api('/api/run-all', 'POST', {})
   say(r.ok ? 'Updating every index.' : r.body.error || `HTTP ${r.status}`, !r.ok)
   await loadJobs(); renderAll(true)
