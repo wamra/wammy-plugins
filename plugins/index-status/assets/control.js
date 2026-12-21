@@ -1256,7 +1256,7 @@ function renderRuns(force) {
 
 // ---- verdict, queue, filter, board -----------------------------------------------------------------------------------
 let boardSig = '', ruleOpen = false
-const RULE = 'Worktrees of one repository and clones of one origin are one project. “main” is a folder that is neither a worktree nor in a temporary folder: one named like the repository if there is one, else the most recently indexed. The others are a worktree, a clone, or temp (in a temporary folder).'
+const RULE = 'Worktrees of one repository and clones of one origin are one project. “main” is a folder that is neither a worktree nor in a temporary folder: the least nested one, then one named like the repository, then the most recently indexed. The others are a worktree, a clone, or temp (in a temporary folder).'
 function renderSwitch(force) {
   const root = $('#p-switch')
   if (!DATA) { if (!root.firstChild) root.append(h('p', { class: 'mut' }, 'Reading the indexes…')); return }

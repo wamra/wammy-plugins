@@ -103,10 +103,10 @@ export async function assignProjects(indexes, { deadlineMs = DEADLINE_MS, temp =
   const names = new Map()
   for (const p of projects.values()) names.set(p.name, (names.get(p.name) || 0) + 1)
   for (const p of projects.values()) {
-    // main: a folder that is neither a worktree nor temporary, one named like the repository first, then the most recently indexed
+    // main: not a worktree or temporary folder; the least nested first (copies usually sit under a helper folder), then one named like the repository, then the most recently indexed
     const repo = p.name.split('/')[0].toLowerCase()
     const named = ([dir]) => Number(path.basename(dir).toLowerCase() === repo)
-    p.main = [...p.folders].filter(([, f]) => !f.worktree && !f.temp).sort((a, b) => named(b) - named(a) || b[1].last - a[1].last || a[0].localeCompare(b[0]))[0]?.[0]
+    p.main = [...p.folders].filter(([, f]) => !f.worktree && !f.temp).sort((a, b) => a[0].split(path.sep).length - b[0].split(path.sep).length || named(b) - named(a) || b[1].last - a[1].last || a[0].localeCompare(b[0]))[0]?.[0]
     if (names.get(p.name) > 1) p.name = p.owner ? `${p.owner}/${p.name}` : `${p.name} (${path.basename(path.dirname([...p.folders.keys()].sort()[0]))})`
   }
   for (const ix of list) {
