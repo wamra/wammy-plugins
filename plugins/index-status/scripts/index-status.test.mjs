@@ -394,6 +394,11 @@ async function controlSetup(t) {
   return { ...f, url, page, token, H, J, post, api: (p, headers = H) => request('GET', url + p, { headers }) }
 }
 const waitFor = async (fn, ms = 8000) => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise(r => setTimeout(r, 80)) } }
+// In a container with no reaping init an exited orphan stays a zombie, which signal 0 still reaches.
+const alive = pid => {
+  try { process.kill(pid, 0) } catch { return false }
+  try { return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').pop()[0] !== 'Z' } catch { return process.platform !== 'linux' }
+}
 const jobDone = (c, id) => waitFor(async () => { const j = (await c.api('api/jobs')).json.jobs.find(x => x.id === id); return j.state !== 'running' ? j : null })
 
 test('control: every /api route needs the token, a local Origin and the Host check', async t => {
@@ -1158,9 +1163,9 @@ test('control: a command that must not be interrupted has no Stop and outlives t
   assert.match(s.json.error, /must not be interrupted/)
   c.child.kill('SIGTERM')
   await new Promise(resolve => c.child.on('exit', resolve))
-  assert.doesNotThrow(() => process.kill(r.json.job.pid, 0), 'still running')
+  assert.ok(alive(r.json.job.pid), 'still running')
   fs.rmSync(slow)
-  await waitFor(() => { try { process.kill(r.json.job.pid, 0); return false } catch { return true } })
+  await waitFor(() => !alive(r.json.job.pid))
 })
 
 test('control: run all updates every index in turn, goes on after a failure, and can be stopped', async t => {
