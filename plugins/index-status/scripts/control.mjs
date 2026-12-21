@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CALLER_ENV } from './savings.mjs'
 
 const MAX_BODY = 64 * 1024
 const MAX_LOG_CHUNK = 256 * 1024
@@ -227,7 +228,7 @@ const stripAnsi = s => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
 
 function runCmd(argv, cwd, timeoutMs) {
   return new Promise(resolve => {
-    execFile(argv[0], argv.slice(1), { cwd, timeout: timeoutMs, maxBuffer: 16 << 20, windowsHide: true, env: { ...process.env, NO_COLOR: '1' } }, (err, stdout, stderr) => {
+    execFile(argv[0], argv.slice(1), { cwd, timeout: timeoutMs, maxBuffer: 16 << 20, windowsHide: true, env: { ...process.env, NO_COLOR: '1', ...CALLER_ENV } }, (err, stdout, stderr) => {
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout: String(stdout || ''), stderr: String(stderr || ''), spawnError: err && typeof err.code === 'string' ? err.code : '' })
     })
   })
@@ -420,7 +421,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
     let child
     try {
       // a job that must not be interrupted gets its own process group, so a signal to the server's group does not reach it
-      child = spawn(bin[0], [...bin.slice(1), ...argv], { cwd: isDir(cwd) ? cwd : undefined, stdio: [secret === null ? 'ignore' : 'pipe', fd, fd], env: { ...process.env, NO_COLOR: '1' }, windowsHide: true, detached: !stoppable && process.platform !== 'win32' })
+      child = spawn(bin[0], [...bin.slice(1), ...argv], { cwd: isDir(cwd) ? cwd : undefined, stdio: [secret === null ? 'ignore' : 'pipe', fd, fd], env: { ...process.env, NO_COLOR: '1', ...CALLER_ENV }, windowsHide: true, detached: !stoppable && process.platform !== 'win32' })
     } finally { fs.closeSync(fd) }
     if (child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(secret + '\n') }
     job.pid = child.pid || 0
@@ -614,7 +615,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, log = () =>
   }
   const labCwd = (plugin, ix) => (plugin === 'session-index' ? sessionCwd() : ix.path && isDir(ix.path) ? ix.path : undefined)
   const labRoot = (plugin, ix) => (plugin === 'specs-index' ? ['--root', ix.path] : [])
-  const labEnv = { SESSION_INDEX_METRICS: 'off', CODE_INDEX_METRICS: 'off', SPECS_INDEX_METRICS: 'off' }
+  const labEnv = { SESSION_INDEX_METRICS: 'off', CODE_INDEX_METRICS: 'off', SPECS_INDEX_METRICS: 'off', ...CALLER_ENV }
   const runLab = (argv, cwd, timeoutMs, signal) => new Promise(resolve => {
     execFile(argv[0], argv.slice(1), { cwd, timeout: timeoutMs, signal, maxBuffer: 256 << 20, windowsHide: true, env: { ...process.env, NO_COLOR: '1', ...labEnv } }, (err, stdout, stderr) => {
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, killed: !!(err && err.killed), aborted: !!(err && err.name === 'AbortError'), stdout: String(stdout || ''), stderr: String(stderr || ''), spawnError: err && typeof err.code === 'string' ? err.code : '' })

@@ -21,6 +21,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createControl } from './control.mjs'
 import { assignProjects } from './projects.mjs'
+import { CALLER_ENV, savingsOf, savingsLines } from './savings.mjs'
 import { DEFAULT_DB, SOURCES, WALK_DEPTH, claudeDir, claudeJsonPath, mergeRepos, realOr, walkHome } from './discover.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -165,7 +166,7 @@ function pluginLauncher(name) {
 
 function run(argv, cwd, timeoutSec) {
   return new Promise(resolve => {
-    execFile(argv[0], argv.slice(1), { cwd, timeout: timeoutSec * 1000, maxBuffer: 64 << 20, windowsHide: true }, (err, stdout, stderr) => {
+    execFile(argv[0], argv.slice(1), { cwd, timeout: timeoutSec * 1000, maxBuffer: 64 << 20, windowsHide: true, env: { ...process.env, ...CALLER_ENV } }, (err, stdout, stderr) => {
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, killed: !!err?.killed, stdout: String(stdout || ''), stderr: String(stderr || ''), spawnError: err && typeof err.code === 'string' ? err.code : '' })
     })
   })
@@ -597,6 +598,12 @@ function renderText(b, opts = {}) {
     }
     L.push('')
   }
+  const sv = savingsLines(savingsOf(b.indexes))
+  if (sv.length) {
+    L.push('SAVINGS')
+    for (const l of sv) L.push(`    ${l}`)
+    L.push('')
+  }
   if (b.attention.length) {
     const max = opts.all ? b.attention.length : 10
     L.push('NEEDS ATTENTION')
@@ -637,7 +644,7 @@ function activityOf(ix) {
 
 // Reshapes the collected envelopes into what the page draws.
 function toPage(b) {
-  const D = { taken: b.taken, host: b.host, have: { sessions: false, code: false, specs: false }, plugins: b.plugins.map(p => ({ name: p.name, state: p.state, version: p.version, path_version: p.path_version, message: p.message })), indexes: b.indexes.map(ix => ({ ...ix, map: undefined, detail: undefined, models: undefined, search: undefined, rates: ratesOf(ix), activity: activityOf(ix) })), attention: b.attention }
+  const D = { taken: b.taken, host: b.host, have: { sessions: false, code: false, specs: false }, plugins: b.plugins.map(p => ({ name: p.name, state: p.state, version: p.version, path_version: p.path_version, message: p.message })), indexes: b.indexes.map(ix => ({ ...ix, map: undefined, detail: undefined, models: undefined, search: undefined, savings: undefined, tool_use: undefined, rates: ratesOf(ix), activity: activityOf(ix) })), attention: b.attention }
   const sess = b.indexes.find(i => i.kind === 'sessions')
   if (sess) {
     D.have.sessions = true
@@ -684,6 +691,8 @@ function toPage(b) {
   D.discovery = { ...b.discovery, sources: SOURCES, checked: checkedNames(b.discovery), names: shortNames(b.discovery) }
   D.m = modelsOf(b)
   D.have.models = D.m.some(g => g.models.length || g.search)
+  D.sv = savingsOf(b.indexes)
+  D.have.savings = !!D.sv
   D.versions = b.plugins.filter(p => p.state === 'ok').map(p => `${p.name} ${p.version}`)
   D.console = renderText(b, { all: true })
   return D

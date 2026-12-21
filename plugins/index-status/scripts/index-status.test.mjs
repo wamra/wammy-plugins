@@ -7,6 +7,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { savingsOf, PARAMS, CALLER_ENV } from './savings.mjs'
+import { savingsFixture, plainFixture } from './savings.fixture.mjs'
 
 import { assignProjects, parseOrigin } from './projects.mjs'
 
@@ -1598,4 +1600,179 @@ test('projects: worktrees and clones group, main is picked by rule, other folder
   assert.equal(list.at(-1).project, undefined)
   await assignProjects(list, { temp: [dir], deadlineMs: 30_000 })
   assert.equal(list[0].project.copy, 'temp')
+})
+
+// ---- savings ----------------------------------------------------------------------------------------------------
+
+const ixsOf = f => Object.values(f).flatMap(e => e.indexes.map(ix => ({ plugin: e.plugin, ...ix })))
+const periodOf = (sv, id) => sv.periods.find(p => p.id === id)
+const ruleOf = (sv, id, rule) => periodOf(sv, id).rules.find(r => r.rule === rule)
+
+test('savings: indexes without a savings block give no view', () => {
+  assert.equal(savingsOf(ixsOf(plainFixture())), null)
+  assert.equal(savingsOf([]), null)
+})
+
+test('savings: only agent rows count; people, the dashboard and others are counted apart', () => {
+  const sv = savingsOf(ixsOf(savingsFixture()))
+  const r = ruleOf(sv, 'all', 2)
+  assert.deepEqual([r.total.calls, r.total.zero, r.total.out_b, r.total.base_b, r.total.base_c], [192, 13, 605000, 2920000, 282])
+  assert.equal(r.total.saved_bytes, 2315000)
+  assert.equal(r.total.saved_tokens, 2315000 / PARAMS.bytes_per_token)
+  assert.equal(r.total.saved_calls, 282 - 192)
+  assert.deepEqual(r.other, { human: 4, lab: 12, other: 2 })
+  assert.deepEqual(r.by_index.map(x => x.label), ['session-index', 'code-index · api', 'code-index · web', 'specs-index'].sort((a, b) => r.by_index.findIndex(x => x.label === a) - r.by_index.findIndex(x => x.label === b)))
+  assert.equal(r.by_index.reduce((a, x) => a + x.calls, 0), r.total.calls)
+})
+
+test('savings: rows of different rules are never summed', () => {
+  const sv = savingsOf(ixsOf(savingsFixture()))
+  assert.deepEqual(sv.rules, [2, 1])
+  const all = periodOf(sv, 'all')
+  assert.deepEqual(all.rules.map(r => r.rule), [2, 1])
+  assert.deepEqual([ruleOf(sv, 'all', 1).total.calls, ruleOf(sv, 'all', 1).total.saved_bytes, ruleOf(sv, 'all', 1).other.human], [189, 1301000, 5])
+  assert.equal(ruleOf(sv, 'all', 2).total.calls, 192)
+  assert.ok(!('total' in all), 'no figure spans two rules')
+  // every day belongs to exactly one rule
+  const d1 = new Set(ruleOf(sv, 'all', 1).days.map(d => d.day)), d2 = new Set(ruleOf(sv, 'all', 2).days.map(d => d.day))
+  assert.deepEqual([...d1].filter(d => d2.has(d)), [])
+})
+
+test('savings: a day that costs more than it saves is negative and is not clamped', () => {
+  const sv = savingsOf(ixsOf(savingsFixture()))
+  const r1 = ruleOf(sv, '7d', 1)
+  assert.equal(r1.total.saved_bytes, 20000 - 509000)
+  assert.equal(r1.total.saved_tokens, (20000 - 509000) / 4)
+  assert.ok(r1.total.saved_tokens < 0)
+  assert.deepEqual(r1.days.map(d => [d.day, d.saved_tokens]), [['2026-12-15', -122250]])
+  assert.match(r1.reading, /cost a net 122k tokens more than grep and file reads/)
+  assert.ok(ruleOf(sv, 'all', 1).days.some(d => d.saved_bytes < 0))
+})
+
+test('savings: periods count back from the newest day in the data, not from the clock', () => {
+  const sv = savingsOf(ixsOf(savingsFixture()))
+  assert.deepEqual([periodOf(sv, '7d').from, periodOf(sv, '7d').to, periodOf(sv, '30d').from, periodOf(sv, 'all').from], ['2026-12-15', '2026-12-21', '2026-11-22', '2026-11-25'])
+  const mk = days => [{ kind: 'code', id: 'x', plugin: 'code-index', savings: { rule: 1, params: {}, rows: days.map(d => ({ day: d, rule: 1, by: 'agent', kind: 'search', op: 'search', calls: 1, zero: 0, out_b: 10, base_b: 110, base_c: 2 })) } }]
+  const b = savingsOf(mk(['2026-12-14', '2026-12-15', '2026-12-21']))
+  assert.deepEqual(ruleOf(b, '7d', 1).days.map(d => d.day), ['2026-12-15', '2026-12-21'], 'the seventh day back is in, the eighth is out')
+  assert.equal(ruleOf(b, 'all', 1).total.calls, 3)
+  // the same rows a year later give the same shape
+  const c = savingsOf(mk(['2027-12-14', '2027-12-15', '2027-12-21']))
+  assert.deepEqual(ruleOf(c, '7d', 1).days.map(d => d.day), ['2027-12-15', '2027-12-21'])
+})
+
+test('savings: the result is a pure function of the input', () => {
+  const input = ixsOf(savingsFixture())
+  const before = structuredClone(input)
+  const a = savingsOf(input), b = savingsOf(structuredClone(input))
+  assert.deepEqual(a, b)
+  assert.deepEqual(input, before, 'the input is not changed')
+  assert.equal(JSON.stringify(a), JSON.stringify(savingsOf(input)))
+})
+
+test('savings: dollars, context carry and follow-up reads need archive prices', () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`)
+  const priced = savingsOf(ixsOf(savingsFixture({ archive: 'priced' })))
+  const t = ruleOf(priced, 'all', 2).total
+  near(t.usd, 578750 * 5 / 1e6)
+  near(t.carry_usd, 578750 * 14.2 * 0.5 / 1e6)
+  near(t.followup_bytes, 2353 * 186)
+  near(t.followup_usd, (2353 * 186 / 4) * 5 / 1e6)
+  near(t.usd_after_followup, t.usd - t.followup_usd)
+  assert.equal(t.saved_tokens, 578750, 'the ledger figure is not touched by the archive')
+  assert.equal(priced.archive.state, 'priced')
+  const unpriced = savingsOf(ixsOf(savingsFixture({ archive: 'unpriced' })))
+  assert.equal(unpriced.archive.state, 'unpriced')
+  assert.ok(!/usd/.test(JSON.stringify(unpriced)), 'no dollar figure without prices')
+  near(ruleOf(unpriced, 'all', 2).total.followup_bytes, 2353 * 186)
+  const none = savingsOf(ixsOf(savingsFixture({ archive: 'none' })))
+  assert.equal(none.archive.state, 'none')
+  assert.ok(!/usd|followup/.test(JSON.stringify(none)))
+  assert.equal(ruleOf(none, 'all', 2).total.saved_tokens, 578750)
+})
+
+test('savings: the indexers\' parameters are checked against the archive\'s calibration', () => {
+  const sv = savingsOf(ixsOf(savingsFixture()))
+  assert.equal(sv.calibration.state, 'differs')
+  assert.deepEqual(sv.calibration.items.slice(0, 2).map(i => [i.indexer, i.archive]), [[2400, 2298], [3600, 3513]])
+  const rule1 = ixsOf(savingsFixture()).map(ix => ({ ...ix, savings: { ...ix.savings, rule: 1, params: { grep_bytes: 2298, read_cap: 3513, read_files: 1, tool_output_cap: 30000 }, rows: ix.savings.rows.filter(r => r.rule === 1) } }))
+  assert.equal(savingsOf(rule1).calibration.state, 'calibrated')
+  assert.equal(savingsOf(ixsOf(savingsFixture({ archive: 'none' }))).calibration.state, 'none')
+})
+
+test('savings: the build cost of the models stands beside the figure, never inside it', () => {
+  const sv = savingsOf(ixsOf(savingsFixture()))
+  assert.deepEqual([sv.build.wall_ms, sv.build.tokens, sv.build.models], [140000, 110000, 2])
+  assert.equal(ruleOf(sv, 'all', 2).total.saved_bytes, 2315000)
+})
+
+test('savings: the sentence names the net figure and the largest contributor', () => {
+  const sv = savingsOf(ixsOf(savingsFixture()))
+  const r = ruleOf(sv, '30d', 2)
+  assert.match(r.reading, /^In the last 30 days \(rule 2\) the indexes saved a net 579k tokens against grep and file reads \(estimated\)\. The largest saving was code-index · api \(\+/)
+  assert.ok(!/time saved|minutes|hours/i.test(JSON.stringify(sv)), 'no time-saved figure')
+})
+
+const savingsRun = (t, f, extra = []) => {
+  const { dir, args } = setup(t, [['session-index', f.session], ['code-index', f.code], ['specs-index', f.specs]])
+  repoDirs(dir, ['api', 'web'], 'code.db', 'specs.db')
+  const roots = ['--root', path.join(dir, 'api'), '--root', path.join(dir, 'web')]
+  return { dir, args: [...args, ...roots, ...extra] }
+}
+
+test('savings: the tab and the headline exist only when an index reports a savings block', t => {
+  let c = savingsRun(t, plainFixture())
+  let out = path.join(c.dir, 'page.html')
+  assert.equal(run([...c.args, '--html', '--out', out], c.dir).status, 0)
+  let D = pageData(out)
+  assert.equal(D.have.savings, false)
+  assert.equal(D.sv, null)
+  assert.ok(!run(c.args, c.dir).stdout.includes('SAVINGS'))
+  c = savingsRun(t, savingsFixture())
+  out = path.join(c.dir, 'page2.html')
+  const r = run([...c.args, '--html', '--out', out], c.dir)
+  assert.equal(r.status, 0, r.stderr)
+  D = pageData(out)
+  assert.equal(D.have.savings, true)
+  assert.deepEqual(D.sv.rules, [2, 1])
+  assert.ok(D.indexes.every(ix => !('savings' in ix) && !('tool_use' in ix)), 'the raw rows do not ship in the page')
+  const text = run(c.args, c.dir).stdout
+  assert.match(text, /SAVINGS\n {4}saved 579k tokens net in the last 30 days \(estimated, rule 2\) · 192 agent calls · 13 found nothing/)
+  assert.match(text, /18 calls by people or the dashboard are not counted/)
+  const html = fs.readFileSync(out, 'utf8')
+  assert.match(html, /id="t-savings"[^>]*>Savings/)
+  assert.ok(html.indexOf('id="t-models"') < html.indexOf('id="t-savings"') && html.indexOf('id="t-savings"') < html.indexOf('id="t-console"'))
+})
+
+test('savings: every indexer command the dashboard runs carries the caller tag', async t => {
+  assert.deepEqual(CALLER_ENV, { SESSION_INDEX_CALLER: 'lab', CODE_INDEX_CALLER: 'lab', SPECS_INDEX_CALLER: 'lab' })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-caller-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const log = path.join(dir, 'env.log')
+  const envFile = path.join(dir, 'env.json')
+  fs.writeFileSync(envFile, JSON.stringify(sessions))
+  const bin = path.join(dir, 'session-index')
+  fs.writeFileSync(bin, [
+    '#!/bin/sh',
+    `echo "CMD $1 $2 s=$SESSION_INDEX_CALLER c=$CODE_INDEX_CALLER p=$SPECS_INDEX_CALLER" >> "${log}"`,
+    'if [ "$1" = version ]; then echo "session-index v9.9.9"; exit 0; fi',
+    `if [ "$1" = status ]; then cat "${envFile}"; exit 0; fi`,
+    'if [ "$1" = search ] && [ "$2" = --help ]; then echo "  -explain"; exit 0; fi',
+    `if [ "$1" = search ]; then echo '{"route":"fts","hits":[],"explain":{"schema":"search-explain/1","route":"fts","total_ms":1,"stages":[],"edges":[],"legs":[],"hits":[]}}'; exit 0; fi`,
+    'exit 0', '',
+  ].join('\n'), { mode: 0o755 })
+  // the console and html readers
+  assert.equal(run(['--only', 'session-index', '--bin', `session-index=${bin}`], dir).status, 0)
+  // the server: status read, a control job, the capability probe and a lab search
+  const url = await startServer(t, ['--only', 'session-index', '--bin', `session-index=${bin}`], dir)
+  const page = (await get(url)).body
+  const token = page.match(/"token":"([0-9a-f]{64})"/)[1]
+  const J = { 'x-index-status-token': token, 'content-type': 'application/json' }
+  const job = (await request('POST', url + 'api/run', { headers: J, body: JSON.stringify({ plugin: 'session-index', index: 'archive', action: 'doctor' }) })).json.job
+  await waitFor(async () => (await request('GET', url + 'api/jobs', { headers: J })).json.jobs.find(x => x.id === job.id).state !== 'running')
+  await request('GET', url + 'api/search/capabilities', { headers: J })
+  await request('POST', url + 'api/search', { headers: J, body: JSON.stringify({ plugin: 'session-index', index: 'archive', query: 'q' }) })
+  const lines = fs.readFileSync(log, 'utf8').trim().split('\n')
+  for (const l of lines) assert.match(l, / s=lab c=lab p=lab$/, l)
+  for (const w of ['CMD status', 'CMD doctor', 'CMD search --help', 'CMD search']) assert.ok(lines.some(l => l.startsWith(w)), `${w} was run`)
 })
