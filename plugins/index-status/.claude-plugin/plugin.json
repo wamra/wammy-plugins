@@ -1,7 +1,7 @@
 {
   "name": "index-status",
   "description": "One status view of the session-index, code-index and specs-index plugins: a console summary, a self-contained HTML dashboard and a live, self-updating dashboard server (stage ledger, daily series, calendar, repository table, subsystem map) with a Control area with a button for the index commands (destructive ones need confirmation) and a Search lab that explains one test query (plan, per-leg ranks, fusion, score and time distributions, vector map, cosine). The console summary and the static page only read each plugin's status --json.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": { "name": "wamra" },
   "license": "MIT",
   "keywords": ["status", "dashboard", "index", "session-index", "code-index", "specs-index"]

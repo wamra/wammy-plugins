@@ -97,6 +97,8 @@ Seven views, picked with `1` to `7` or the switcher. Each states in one line wha
 6. **Map**: a WebGL scatter plot of a sample of the stored vectors (PCA by the indexer), coloured by group, with the query and the hits marked, lasso filter and a "local UMAP" re-projection of the neighbourhood of the hits.
 7. **Cosine**: hit-by-hit cosine matrix, query-term by hit matrix, and query-to-hit bars.
 
+For code-index only, an eighth view, **Graph**, shows the callers and callees of one symbol, file or package as `code-index graph --json` reports them (code-index 4.7.0 or newer). Open it from a result with the Graph button; a click on a box centres the graph on it. It reads `GET /api/graph`.
+
 The inspector column shows the selected hit with every leg's rank and raw number (and how to read it: bm25 and L2 distance are lower-is-better), the full text, the route and why it was chosen, and the command that was run. Selection and hover are shared by all views. From 1400 px wide two views are shown side by side (Results with the Map or the picked view); below 900 px one view at a time.
 
 Routes (all need the token like the Control routes; the page uses them, nothing else should): `POST /api/search` (body `plugin`, `index`, `query` of at most 500 characters, `mode`, `k` 1 to 50, `terms`, `filters`; the query is passed after `--` so it can never be read as a flag, timeout 60 s, the query text is never logged or kept), `GET /api/vectors?plugin=&index=&limit=&dims=` (cached in memory per binary, index, size and database time; one computation per index at a time; 120 s), `GET /api/search/capabilities` (per index: whether the binary has `--explain` and `vectors`, its modes and filters).
