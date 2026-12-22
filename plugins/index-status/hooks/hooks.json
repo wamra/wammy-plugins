@@ -1,0 +1,4 @@
+{
+  "description": "Replaces a dashboard server left running by an older version when the plugin starts (a new session, an install, /reload-plugins), and stops the servers when the plugin is disabled or uninstalled.",
+  "modules": ["./register.ts"]
+}

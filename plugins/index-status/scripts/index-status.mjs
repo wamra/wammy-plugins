@@ -10,6 +10,8 @@
 //   index-status.mjs --html [--open]      write the dashboard page (self-contained, no network) and print its path
 //   index-status.mjs serve [--open]       start the live dashboard server in the background and print its URL
 //   index-status.mjs stop                 stop that server
+//   index-status.mjs upgrade              replace servers left running by an older version (the plugin's hooks module)
+//   index-status.mjs retire               stop the running servers (the hooks module, when the plugin is turned off)
 //
 // Dependency-free: Node 18 or newer.
 import { execFile, spawn } from 'node:child_process'
@@ -22,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { createControl } from './control.mjs'
 import { assignProjects } from './projects.mjs'
 import { cmpVersion, installOf, newerInstalled } from './update.mjs'
+import { candidatePorts, processes, successor } from './replace.mjs'
 import { CALLER_ENV, savingsOf, savingsLines } from './savings.mjs'
 import { DEFAULT_DB, SOURCES, WALK_DEPTH, claudeDir, claudeJsonPath, mergeRepos, realOr, rememberWalk, walkHome } from './discover.mjs'
 
@@ -34,6 +37,7 @@ const INDEXERS = ['code-index', 'specs-index'] // one index per repository
 const UPDATE_CHECK_S = 15 // how often a server looks for a newer installed version of itself
 const HANDOVER_LISTEN_MS = 15_000
 const HANDOVER_PAGE_MS = 90_000
+const BUSY_TIMEOUT_MS = 30_000 // an old server may read the indexes before it answers
 const DISCOVERY_TTL_MS = 5 * 60_000
 const PARALLEL = Math.max(2, Math.min(8, os.availableParallelism?.() || os.cpus().length))
 // The folder this process was started in; it may be a temporary one that is deleted later.
@@ -72,7 +76,7 @@ code-index and specs-index repositories are discovered the same way from any fol
 `
 
 function parseArgs(argv) {
-  const a = { roots: [], scans: [], bins: {}, only: null, timeout: 60, mode: 'text', open: false, out: '', all: false, port: Number(process.env.INDEX_STATUS_PORT) || DEFAULT_PORT, interval: 30, foreground: false, noWalk: !['', '0', undefined].includes(process.env.INDEX_STATUS_NO_WALK) }
+  const a = { given: new Set(argv.filter(f => f.startsWith('--'))), roots: [], scans: [], bins: {}, only: null, timeout: 60, mode: 'text', open: false, out: '', all: false, port: Number(process.env.INDEX_STATUS_PORT) || DEFAULT_PORT, interval: 30, foreground: false, noWalk: !['', '0', undefined].includes(process.env.INDEX_STATUS_NO_WALK) }
   const need = (i, f) => { if (i + 1 >= argv.length) fail(`${f} needs a value`); return argv[i + 1] }
   for (let i = 0; i < argv.length; i++) {
     const f = argv[i]
@@ -81,6 +85,7 @@ function parseArgs(argv) {
     else if (f === '--html' || f === 'html') a.mode = 'html'
     else if (f === '--serve' || f === 'serve') a.mode = 'serve'
     else if (f === '--stop' || f === 'stop') a.mode = 'stop'
+    else if (f === 'upgrade' || f === 'retire') a.mode = f // internal: run by the plugin's hooks module
     else if (f === '--foreground') a.foreground = true
     else if (f === '--port') { a.port = Number(need(i++, f)); if (!Number.isInteger(a.port) || a.port < 0 || a.port > 65535) fail('--port wants a number from 0 to 65535') }
     else if (f === '--interval') { a.interval = Number(need(i++, f)); if (!(a.interval >= 5)) fail('--interval wants at least 5 seconds') }
@@ -105,7 +110,7 @@ function parseArgs(argv) {
   a.roots = a.roots.map(r => path.resolve(r))
   a.scans = a.scans.map(s => path.resolve(s))
   if (a.open && a.mode !== 'html' && a.mode !== 'serve') fail('--open goes with --html or serve')
-  if (a.foreground && a.mode !== 'serve') fail('--foreground goes with serve')
+  if (a.foreground && !['serve', 'upgrade', 'retire'].includes(a.mode)) fail('--foreground goes with serve')
   return a
 }
 
@@ -941,46 +946,160 @@ function serveForeground(args) {
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const tail = (file, n = 15) => { try { return fs.readFileSync(file, 'utf8').trimEnd().split('\n').slice(-n).join('\n') } catch { return '(no log)' } }
 
-// Starts the server as a detached process that outlives this command, waits until it answers, prints its URL.
+// Starts a server as a detached process that outlives this command and waits until it answers: { pid } or { error }.
+async function startDetached(argv, port, cwd, env = process.env) {
+  const lp = logPath(port)
+  fs.writeFileSync(lp, '')
+  const fd = fs.openSync(lp, 'a')
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv, '--serve', '--foreground'], { cwd: cwd && isDir(cwd) ? cwd : os.homedir(), env, detached: true, stdio: ['ignore', fd, fd], windowsHide: true })
+  fs.closeSync(fd)
+  let exited = null
+  child.on('exit', code => { exited = code ?? -1 })
+  child.on('error', () => { exited = -1 })
+  child.unref()
+  for (let i = 0; i < 60; i++) {
+    await sleep(250)
+    if (exited !== null) return { error: `the server exited at once (code ${exited}). Log ${lp}:\n${tail(lp)}` }
+    const q = await probe(port)
+    if (q.state === 'ours' && q.info.pid === child.pid) return { pid: child.pid }
+  }
+  try { process.kill(child.pid) } catch { /* already gone */ }
+  return { error: `the server did not answer on http://127.0.0.1:${port}/ within 15 s. Log ${lp}:\n${tail(lp)}` }
+}
+
+// ---- replacing a server of an older version ---------------------------------------------------------------------
+
+// A server this version should take over: older, unable to replace itself (1.6.0 and later can), and not a test
+// build (--bin). Returns its parsed scope, else null.
+function replaceable(info) {
+  if (!VERSION || !info.version || cmpVersion(VERSION, info.version) <= 0 || info.selfUpdate === true) return null
+  return scopeOfRunning(info)
+}
+
+// The parsed scope of a server these commands may stop: it reports a usable pid and is not a test build (--bin).
+function scopeOfRunning(info) {
+  if (!Number.isInteger(info.pid) || info.pid <= 1) return null
+  try {
+    const scope = JSON.parse(info.scope)
+    return scope && !Object.keys(scope.bins || {}).length ? scope : null
+  } catch { return null }
+}
+
+// The jobs a server's dashboard is running, by name ('' when none); null when it does not say. Jobs an indexer
+// runs by itself (source "status") do not depend on the server.
+function dashboardJobs(port) {
+  return new Promise(resolve => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/page-data', timeout: BUSY_TIMEOUT_MS }, res => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', c => { body += c })
+      res.on('error', () => resolve(null))
+      res.on('end', () => {
+        // Before 0.4.0 there is no such route and there are no jobs; 503 means nothing was ever read, so none was started.
+        if (res.statusCode === 404 || res.statusCode === 503) return resolve('')
+        try {
+          const { busy } = JSON.parse(body)
+          if (Array.isArray(busy)) return resolve(busy.filter(j => j.source === 'dashboard').map(j => j.job).join(', '))
+        } catch { /* not the page data */ }
+        resolve(null)
+      })
+    })
+    req.on('timeout', () => { req.destroy(); resolve(null) })
+    req.on('error', () => resolve(null))
+  })
+}
+
+// Stops the server that reported `info` on `port` and starts this version there with its options. Resolves
+// { done: 'replaced' | 'left' | 'failed', text }, or null when there is nothing to do.
+async function replaceServer(port, info, list, args) {
+  const scope = replaceable(info)
+  if (!scope) return null
+  try { process.kill(info.pid, 0) } catch { return null } // another user's, or not on this system
+  const mine = list?.find(p => p.pid === info.pid)
+  if (list && !mine) return null // the pid it reports does not run index-status
+  const was = `the ${info.version} server on port ${port}`
+  const jobs = await dashboardJobs(port)
+  if (jobs !== '') return { done: 'left', text: `${was} ${jobs === null ? 'did not say whether a job is running' : `is running a job (${jobs})`}, so it was not replaced by ${VERSION}; the next session start tries again.` }
+  const next = successor(info, scope, mine?.cmd || '', logPath(port), args)
+  const again = await probe(port)
+  if (again.state !== 'ours' || again.info.pid !== info.pid) return null // someone else replaced or stopped it
+  try { process.kill(info.pid, 'SIGTERM') } catch (e) { return e.code === 'ESRCH' ? null : { done: 'left', text: `cannot stop ${was} (pid ${info.pid}): ${e.message}` } }
+  let state = 'ours'
+  for (let i = 0; i < 40 && state !== 'free'; i++) { await sleep(125); state = (await probe(port)).state }
+  const started = state === 'free' ? await startDetached([...next.argv, '--port', String(port)], port, next.cwd, next.env) : { error: `pid ${info.pid} still holds the port after 5 s` }
+  if (started.pid) return { done: 'replaced', text: `replaced ${was} with ${VERSION}: http://127.0.0.1:${port}/ (pid ${started.pid}). Reload an open page.` }
+  const now = await probe(port)
+  if (now.state === 'ours' && now.info.pid !== info.pid && cmpVersion(VERSION, now.info.version) <= 0) return null // started by another run
+  return { done: 'failed', text: `could not replace ${was} with ${VERSION}: ${started.error}\nStart it with: /index-status:index-status serve --port ${port}` }
+}
+
+// The hook's command at a start: every running server of an older version is replaced. A detached copy of this
+// command does the work, so a hook that is cancelled never leaves a server stopped and not started again.
+async function upgradeServers(args) {
+  if (!args.foreground) {
+    const worker = spawn(process.execPath, [fileURLToPath(import.meta.url), 'upgrade', '--foreground'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+    let out = ''
+    worker.stdout.on('data', c => { out += c })
+    await new Promise(resolve => { worker.on('close', resolve); worker.on('error', resolve) })
+    await print(out)
+    return
+  }
+  const list = await processes()
+  for (const port of candidatePorts(list, DEFAULT_PORT)) {
+    const p = await probe(port)
+    if (p.state !== 'ours') continue
+    const r = await replaceServer(port, p.info, list, { ...args, given: new Set() })
+    if (r) await print(`index-status: ${r.text}\n`)
+  }
+}
+
+// The hook's command when the plugin is disabled or uninstalled: its servers are stopped, a busy one is left.
+// The session gives this about a second, so a detached copy does the work and nothing waits for it.
+async function retireServers(args) {
+  if (!args.foreground) {
+    spawn(process.execPath, [fileURLToPath(import.meta.url), 'retire', '--foreground'], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+    return
+  }
+  const list = await processes()
+  for (const port of candidatePorts(list, DEFAULT_PORT)) {
+    const p = await probe(port)
+    if (p.state !== 'ours' || !scopeOfRunning(p.info) || (list && !list.some(x => x.pid === p.info.pid))) continue
+    if (await dashboardJobs(port) !== '') continue
+    const again = await probe(port)
+    if (again.state !== 'ours' || again.info.pid !== p.info.pid) continue
+    try { process.kill(p.info.pid, 'SIGTERM') } catch { /* gone, or another user's */ }
+  }
+}
+
 async function serveBackground(args) {
   if (args.port === 0) fail('--port 0 needs --foreground (the URL would not be known)')
   const url = `http://127.0.0.1:${args.port}/`
   const p = await probe(args.port)
   if (p.state === 'other') fail(`port ${args.port} is used by another program (${p.why}); pass --port`)
   if (p.state === 'ours') {
+    const r = replaceable(p.info) ? await replaceServer(args.port, p.info, await processes(), args) : null
+    if (r?.done === 'failed') fail(r.text)
     process.stdout.write(`${url}\n`)
-    process.stderr.write(`index-status: already running (pid ${p.info.pid}, version ${p.info.version || '?'}, since ${p.info.started})\n`)
-    if (p.info.scope !== scopeOf(args)) process.stderr.write(`index-status: that server was started with other options; it keeps them. To change: index-status stop --port ${args.port}, then serve again.\n`)
-    const older = p.info.version && VERSION && cmpVersion(VERSION, p.info.version) > 0
-    if (p.info.update?.state === 'failed') process.stderr.write(`index-status: it could not start ${p.info.update.version} and keeps running ${p.info.version}; see ${logPath(args.port)}, or stop and serve again.\n`)
-    else if (p.info.update) process.stderr.write(`index-status: ${p.info.update.version} is installed; it restarts itself when no job is running.\n`)
-    else if (older && p.info.selfUpdate) process.stderr.write(`index-status: that server runs version ${p.info.version}; it restarts itself into an installed newer version when no job is running.\n`)
-    else if (p.info.version && VERSION && p.info.version !== VERSION) process.stderr.write(`index-status: that server runs version ${p.info.version}, this is ${VERSION}; stop and serve again to ${older ? 'upgrade' : 'change'} it.\n`)
+    if (r) process.stderr.write(`index-status: ${r.text}\n`)
+    else {
+      process.stderr.write(`index-status: already running (pid ${p.info.pid}, version ${p.info.version || '?'}, since ${p.info.started})\n`)
+      if (p.info.scope !== scopeOf(args)) process.stderr.write(`index-status: that server was started with other options; it keeps them. To change: index-status stop --port ${args.port}, then serve again.\n`)
+      const older = p.info.version && VERSION && cmpVersion(VERSION, p.info.version) > 0
+      if (p.info.update?.state === 'failed') process.stderr.write(`index-status: it could not start ${p.info.update.version} and keeps running ${p.info.version}; see ${logPath(args.port)}, or stop and serve again.\n`)
+      else if (p.info.update) process.stderr.write(`index-status: ${p.info.update.version} is installed; it restarts itself when no job is running.\n`)
+      else if (older && p.info.selfUpdate) process.stderr.write(`index-status: that server runs version ${p.info.version}; it restarts itself into an installed newer version when no job is running.\n`)
+      else if (p.info.version && VERSION && p.info.version !== VERSION) process.stderr.write(`index-status: that server runs version ${p.info.version}, this is ${VERSION}; stop and serve again to ${older ? 'upgrade' : 'change'} it.\n`)
+    }
     if (args.open) openFile(url)
     return 0
   }
-  const lp = logPath(args.port)
-  fs.writeFileSync(lp, '')
-  const fd = fs.openSync(lp, 'a')
   const argv = process.argv.slice(2).filter(a => !['serve', '--serve', '--open'].includes(a))
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...argv, '--serve', '--foreground'], { cwd: isDir(START) ? START : os.homedir(), detached: true, stdio: ['ignore', fd, fd], windowsHide: true })
-  fs.closeSync(fd)
-  let exited = null
-  child.on('exit', code => { exited = code ?? -1 })
-  child.unref()
-  for (let i = 0; i < 60; i++) {
-    await sleep(250)
-    if (exited !== null) fail(`the server exited at once (code ${exited}). Log ${lp}:\n${tail(lp)}`)
-    const q = await probe(args.port)
-    if (q.state === 'ours' && q.info.pid === child.pid) {
-      process.stdout.write(`${url}\n`)
-      process.stderr.write(`index-status: started (pid ${child.pid}); log ${lp}; stop with: index-status stop${args.port === DEFAULT_PORT ? '' : ` --port ${args.port}`}\n`)
-      if (args.open) openFile(url)
-      return 0
-    }
-  }
-  try { process.kill(child.pid) } catch { /* already gone */ }
-  fail(`the server did not answer on ${url} within 15 s. Log ${lp}:\n${tail(lp)}`)
+  const started = await startDetached(argv, args.port, START)
+  if (started.error) fail(started.error)
+  process.stdout.write(`${url}\n`)
+  process.stderr.write(`index-status: started (pid ${started.pid}); log ${logPath(args.port)}; stop with: index-status stop${args.port === DEFAULT_PORT ? '' : ` --port ${args.port}`}\n`)
+  if (args.open) openFile(url)
+  return 0
 }
 
 async function stopServer(args) {
@@ -1000,6 +1119,11 @@ async function main() {
   if (args.mode === 'serve' && args.foreground) return serveForeground(args) // runs until stopped
   if (args.mode === 'serve') process.exit(await serveBackground(args))
   if (args.mode === 'stop') process.exit(await stopServer(args))
+  if (args.mode === 'upgrade' || args.mode === 'retire') {
+    process.stdout.on('error', () => {}) // whoever ran it stopped waiting
+    try { await (args.mode === 'upgrade' ? upgradeServers : retireServers)(args) } catch (e) { await print(`index-status: ${args.mode}: ${e && e.message || e}\n`) }
+    process.exit(0) // never a failed session
+  }
   const b = await collect(args)
   if (args.mode === 'json') await print(JSON.stringify(b, null, 2) + '\n')
   else if (args.mode === 'html') {

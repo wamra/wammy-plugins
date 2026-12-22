@@ -2177,3 +2177,202 @@ test('self-update: off for a development checkout', async t => {
   const url = await startServer(t, args, dir)
   assert.equal(JSON.parse((await get(url + 'health')).body).selfUpdate, false)
 })
+
+// ---- replacing a server of an older version ----------------------------------------------------------------------
+// INDEX_STATUS_UPGRADE_PORTS keeps every run to the test's own ports: no real server is ever asked or signalled.
+
+const CURRENT = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version
+
+const freePort = async () => {
+  const s = http.createServer()
+  await new Promise(r => s.listen(0, '127.0.0.1', r))
+  const port = s.address().port
+  await new Promise(r => s.close(r))
+  return port
+}
+
+// A config folder with an installed fake session-index (its sweep runs until `release` exists), and helpers to
+// run copies of this plugin as other versions against it.
+function upgradeWorld(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-rep-')))
+  const config = path.join(dir, 'claude')
+  const sessionRoot = path.join(config, 'plugins', 'cache', 'm', 'session-index', '1.0.0')
+  const release = path.join(dir, 'release')
+  fs.mkdirSync(path.join(sessionRoot, 'bin'), { recursive: true })
+  fs.writeFileSync(path.join(sessionRoot, 'bin', 'session-index'), `#!/bin/sh\nif [ "$1" = version ]; then echo "session-index 1.0.0"; exit 0; fi\nif [ "$1" = sweep ]; then while [ ! -e "${release}" ]; do sleep 0.2; done; exit 0; fi\necho '${JSON.stringify(sessions)}'\n`, { mode: 0o755 })
+  fs.writeFileSync(path.join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'session-index@m': [{ scope: 'user', installPath: sessionRoot, version: '1.0.0' }] } }))
+  const base = { ...env, CLAUDE_CONFIG_DIR: config }
+  const ports = []
+  const cli = (script, args, extra = {}) => new Promise(resolve => execFile('node', [script, ...args], { cwd: dir, env: { ...base, ...extra } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr })))
+  t.after(async () => {
+    fs.writeFileSync(release, '')
+    for (const port of ports) await cli(SCRIPT, ['stop', '--port', String(port)]) // only ports this test took
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  const copy = (version, at = path.join(dir, `v${version}`)) => {
+    for (const d of ['scripts', 'assets', '.claude-plugin']) fs.cpSync(path.join(PLUGIN, d), path.join(at, d), { recursive: true })
+    fs.writeFileSync(path.join(at, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'index-status', version }))
+    return path.join(at, 'scripts', 'index-status.mjs')
+  }
+  const port = async () => { const p = await freePort(); ports.push(p); return p }
+  const health = async p => JSON.parse((await get(`http://127.0.0.1:${p}/health`)).body)
+  const serve = async (script, p, args = [], extra = {}) => {
+    const r = await cli(script, ['serve', '--port', String(p), '--only', 'session-index', ...args], extra)
+    assert.equal(r.code, 0, r.stderr)
+    return health(p)
+  }
+  const upgrade = async (only, extra = {}) => {
+    const r = await cli(SCRIPT, ['upgrade'], { INDEX_STATUS_UPGRADE_PORTS: only.join(','), ...extra })
+    assert.equal(r.code, 0, r.stderr)
+    return r.stdout
+  }
+  return { dir, config, release, cli, copy, port, health, serve, upgrade }
+}
+
+test('upgrade: an older server is replaced on its port, with its options and launch folder', async t => {
+  const w = upgradeWorld(t)
+  const root = path.join(w.dir, 'proj')
+  repoDirs(w.dir, ['proj'], 'code.db')
+  const p = await w.port()
+  const before = await w.serve(w.copy('1.0.0'), p, ['--interval', '7', '--root', root, '--timeout', '33'])
+  assert.equal(before.version, '1.0.0')
+  assert.equal(before.selfUpdate, false)
+  const said = await w.upgrade([p])
+  assert.match(said, new RegExp(`replaced the 1\\.0\\.0 server on port ${p} with ${CURRENT}`))
+  const after = await w.health(p)
+  assert.equal(after.version, CURRENT)
+  assert.notEqual(after.pid, before.pid)
+  assert.equal(after.scope, before.scope, 'same options')
+  assert.ok(!alive(before.pid), 'the old server is gone')
+  assert.ok(fs.readFileSync(path.join(os.tmpdir(), `index-status-${p}.log`), 'utf8').includes(`start folder ${w.dir}\n`), 'same launch folder')
+  assert.equal(await w.upgrade([p]), '', 'nothing left to do')
+  assert.equal((await w.health(p)).pid, after.pid)
+})
+
+test('upgrade: a server found only by its port (INDEX_STATUS_PORT) is replaced', async t => {
+  const w = upgradeWorld(t)
+  const p = await w.port()
+  const old = w.copy('1.0.0')
+  // started in the foreground without --serve, so the process list does not name it
+  const child = spawn('node', [old, 'serve', '--foreground', '--only', 'session-index'], { cwd: w.dir, env: { ...env, CLAUDE_CONFIG_DIR: w.config, INDEX_STATUS_PORT: String(p) }, stdio: 'ignore' })
+  t.after(() => child.kill())
+  await until('the old server', async () => (await w.health(p)).version === '1.0.0')
+  assert.match(await w.upgrade([p], { INDEX_STATUS_PORT: String(p) }), /replaced the 1\.0\.0 server/)
+  assert.equal((await w.health(p)).version, CURRENT)
+})
+
+// The real 1.1.0, from this repository's history; skipped where there is none (an installed copy).
+const OLD_COMMIT = 'e158f05'
+const oldFiles = spawnSync('git', ['-C', PLUGIN, 'ls-tree', '-r', '--name-only', OLD_COMMIT, '--', '.'], { encoding: 'utf8' })
+test('upgrade: the released 1.1.0 server is left while its job runs, then replaced', { skip: oldFiles.status !== 0 || !oldFiles.stdout }, async t => {
+  const w = upgradeWorld(t)
+  const at = path.join(w.dir, 'released')
+  for (const f of oldFiles.stdout.split('\n').filter(Boolean)) {
+    fs.mkdirSync(path.join(at, path.dirname(f)), { recursive: true })
+    fs.writeFileSync(path.join(at, f), execFileSync('git', ['-C', PLUGIN, 'show', `${OLD_COMMIT}:./${f}`], { maxBuffer: 64 << 20 }))
+  }
+  const p = await w.port()
+  const before = await w.serve(path.join(at, 'scripts', 'index-status.mjs'), p, ['--interval', '8'])
+  assert.equal(before.version, '1.1.0')
+  const url = `http://127.0.0.1:${p}/`
+  const key = (await get(url)).body.match(/"token":"([0-9a-f]{64})"/)[1]
+  const run = await request('POST', url + 'api/run', { headers: { 'x-index-status-token': key, 'content-type': 'application/json' }, body: JSON.stringify({ plugin: 'session-index', index: 'archive', action: 'sweep' }) })
+  assert.equal(run.status, 200, run.body)
+  assert.match(await w.upgrade([p]), /1\.1\.0 server on port \d+ is running a job \(sweep\), so it was not replaced/)
+  assert.equal((await w.health(p)).pid, before.pid)
+  fs.writeFileSync(w.release, '')
+  await until('the job to end', async () => (await request('GET', url + 'api/jobs', { headers: { 'x-index-status-token': key } })).json.jobs.every(j => j.state !== 'running'))
+  assert.match(await w.upgrade([p]), /replaced the 1\.1\.0 server/)
+  const after = await w.health(p)
+  assert.equal(after.version, CURRENT)
+  assert.equal(after.interval, 8)
+  assert.ok(fs.readFileSync(path.join(os.tmpdir(), `index-status-${p}.log`), 'utf8').includes(`start folder ${w.dir}\n`), 'the folder from its scope')
+})
+
+test('upgrade: a busy older server is left and said so', async t => {
+  const w = upgradeWorld(t)
+  const p = await w.port()
+  const before = await w.serve(w.copy('1.0.0'), p)
+  const url = `http://127.0.0.1:${p}/`
+  const key = (await get(url)).body.match(/"token":"([0-9a-f]{64})"/)[1]
+  const run = await request('POST', url + 'api/run', { headers: { 'x-index-status-token': key, 'content-type': 'application/json' }, body: JSON.stringify({ plugin: 'session-index', index: 'archive', action: 'sweep' }) })
+  assert.equal(run.status, 200, run.body)
+  assert.match(await w.upgrade([p]), /is running a job \(sweep\), so it was not replaced/)
+  assert.equal((await w.health(p)).pid, before.pid)
+})
+
+test('upgrade: newer, same, self-updating and --bin servers are left alone', async t => {
+  const w = upgradeWorld(t)
+  const [newer, same, self, bin] = [await w.port(), await w.port(), await w.port(), await w.port()]
+  const cached = w.copy('1.0.0', path.join(w.config, 'plugins', 'cache', 'm', 'index-status', '1.0.0'))
+  const fakeBin = fakeLive(t).args.slice(2)
+  const before = [
+    await w.serve(w.copy('99.0.0'), newer),
+    await w.serve(SCRIPT, same),
+    await w.serve(cached, self),
+    await w.serve(w.copy('1.0.0'), bin, fakeBin),
+  ]
+  assert.equal(before[2].selfUpdate, true)
+  assert.equal(await w.upgrade([newer, same, self, bin]), '')
+  for (const [i, p] of [newer, same, self, bin].entries()) assert.equal((await w.health(p)).pid, before[i].pid)
+})
+
+test('upgrade: with no server running it starts none and says nothing', async t => {
+  const w = upgradeWorld(t)
+  const p = await w.port()
+  assert.equal(await w.upgrade([p], { INDEX_STATUS_PORT: String(p) }), '')
+  await assert.rejects(get(`http://127.0.0.1:${p}/health`), /ECONNREFUSED/)
+})
+
+test('serve: an older server is replaced; options given now win, the others are kept', async t => {
+  const w = upgradeWorld(t)
+  const root = path.join(w.dir, 'proj')
+  repoDirs(w.dir, ['proj'], 'code.db')
+  const p = await w.port()
+  const before = await w.serve(w.copy('1.0.0'), p, ['--interval', '7', '--root', root])
+  const r = await w.cli(SCRIPT, ['serve', '--port', String(p), '--interval', '9'])
+  assert.equal(r.code, 0, r.stderr)
+  assert.equal(r.stdout.trim(), `http://127.0.0.1:${p}/`)
+  assert.match(r.stderr, /replaced the 1\.0\.0 server/)
+  const after = await w.health(p)
+  assert.equal(after.version, CURRENT)
+  assert.notEqual(after.pid, before.pid)
+  const [was, now] = [JSON.parse(before.scope), JSON.parse(after.scope)]
+  assert.equal(now.interval, 9)
+  assert.deepEqual([now.roots, now.only], [was.roots, was.only])
+})
+
+test('upgrade: a server of the installed version is not touched (a reload)', async t => {
+  const w = upgradeWorld(t)
+  const p = await w.port()
+  const before = await w.serve(SCRIPT, p)
+  assert.equal(before.version, CURRENT)
+  assert.equal(await w.upgrade([p]), '')
+  assert.equal(await w.upgrade([p]), '')
+  assert.equal((await w.health(p)).pid, before.pid)
+})
+
+test('retire: running servers are stopped, a busy one and a --bin one are left', async t => {
+  const w = upgradeWorld(t)
+  const [idle, busy, bin] = [await w.port(), await w.port(), await w.port()]
+  await w.serve(SCRIPT, idle)
+  const working = await w.serve(SCRIPT, busy)
+  const testBuild = await w.serve(SCRIPT, bin, fakeLive(t).args.slice(2))
+  const url = `http://127.0.0.1:${busy}/`
+  const key = (await get(url)).body.match(/"token":"([0-9a-f]{64})"/)[1]
+  const run = await request('POST', url + 'api/run', { headers: { 'x-index-status-token': key, 'content-type': 'application/json' }, body: JSON.stringify({ plugin: 'session-index', index: 'archive', action: 'sweep' }) })
+  assert.equal(run.status, 200, run.body)
+  const r = await w.cli(SCRIPT, ['retire'], { INDEX_STATUS_UPGRADE_PORTS: [idle, busy, bin].join(',') })
+  assert.equal(r.code, 0, r.stderr)
+  await until('the idle server to stop', () => get(`http://127.0.0.1:${idle}/health`).then(() => false, () => true))
+  await new Promise(res => setTimeout(res, 1500))
+  assert.equal((await w.health(busy)).pid, working.pid)
+  assert.equal((await w.health(bin)).pid, testBuild.pid)
+})
+
+test('hooks: one module, whose version is the plugin version', () => {
+  const hooks = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'))
+  assert.deepEqual(hooks.modules, ['./register.ts'])
+  assert.equal(hooks.hooks, undefined)
+  assert.ok(fs.readFileSync(path.join(PLUGIN, 'hooks', 'register.ts'), 'utf8').includes(`export const VERSION = '${CURRENT}'`))
+})
