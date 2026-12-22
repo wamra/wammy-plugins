@@ -21,6 +21,8 @@ const num = x => (Number.isFinite(Number(x)) ? Number(x) : 0)
 const finite = x => typeof x === 'number' && Number.isFinite(x)
 const PLUGIN = { sessions: 'session-index', code: 'code-index', specs: 'specs-index' }
 
+// "N found nothing" counts live rows only; past calls have no known hit count, so it says so when they are in the total
+export const foundNothing = t => (t.live_calls === 0 ? '' : t.live_calls < t.calls ? `${t.zero.toLocaleString('en-US')} of ${plural(t.live_calls, 'live call')} found nothing` : `${t.zero.toLocaleString('en-US')} found nothing`)
 export const plural = (n, word) => `${Number(n).toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
 
 // Past index calls from the session archive (tool_use.history), one row per (hour, plugin, op).
@@ -34,11 +36,13 @@ function historyOf(tu) {
   return { rule: Number(h.rule), params: h.params && typeof h.params === 'object' ? h.params : null, skipped: num(h.skipped_test_builds), rows }
 }
 
-const acc = () => ({ calls: 0, zero: 0, out_b: 0, base_b: 0, base_c: 0, fu: 0, other: { human: 0, lab: 0, other: 0 } })
+const acc = () => ({ calls: 0, live: 0, zero: 0, out_b: 0, base_b: 0, base_c: 0, fu: 0, other: { human: 0, lab: 0, other: 0 } })
 
 function add(a, r) {
   if (r.by !== 'agent') { a.other[r.by === 'human' || r.by === 'lab' ? r.by : 'other'] += num(r.calls); return }
-  a.calls += num(r.calls); a.zero += num(r.zero); a.out_b += num(r.out_b); a.base_b += num(r.base_b); a.base_c += num(r.base_c)
+  a.calls += num(r.calls)
+  if (!r.hist) { a.live += num(r.calls); a.zero += num(r.zero) } // a past call's hit count is not known
+  a.out_b += num(r.out_b); a.base_b += num(r.base_b); a.base_c += num(r.base_c)
   if (r.kind === 'search' || r.kind === 'call') a.fu += num(r.calls) // the calls after which a plain file read may follow
 }
 
@@ -58,7 +62,7 @@ function archiveOf(tu) {
 // saved = baseline - what the index produced, signed and never clamped. Dollars exist only with archive prices.
 function figures(a, arch) {
   const saved_bytes = a.base_b - a.out_b
-  const f = { calls: a.calls, zero: a.zero, out_b: a.out_b, base_b: a.base_b, base_c: a.base_c, saved_bytes, saved_tokens: saved_bytes / PARAMS.bytes_per_token, saved_calls: a.base_c - a.calls }
+  const f = { calls: a.calls, live_calls: a.live, zero: a.zero, out_b: a.out_b, base_b: a.base_b, base_c: a.base_c, saved_bytes, saved_tokens: saved_bytes / PARAMS.bytes_per_token, saved_calls: a.base_c - a.calls }
   if (arch.read_b_after != null) {
     f.followup_bytes = arch.read_b_after * a.fu
     f.followup_tokens = f.followup_bytes / PARAMS.bytes_per_token
@@ -135,7 +139,7 @@ export function savingsOf(indexes) {
     for (const r of hist.rows) {
       if (cutoff[r.plugin] && !(r.hour < cutoff[r.plugin])) continue
       const e = histE[r.plugin] ||= { key: `history|${r.plugin}`, kind: 'history', id: r.plugin, plugin: r.plugin, label: `${r.plugin} · history`, tag: 'from archive' }
-      rows.push({ e, day: r.hour.slice(0, 10), rule: hist.rule, by: 'agent', kind: opKind(r.op), op: r.op, calls: num(r.calls), zero: num(r.zero), out_b: num(r.out_b), base_b: num(r.base_b), base_c: num(r.base_c) })
+      rows.push({ e, day: r.hour.slice(0, 10), rule: hist.rule, by: 'agent', hist: true, kind: opKind(r.op), op: r.op, calls: num(r.calls), zero: num(r.zero), out_b: num(r.out_b), base_b: num(r.base_b), base_c: num(r.base_c) })
     }
   }
 
@@ -176,7 +180,7 @@ export function savingsOf(indexes) {
         const ix = (indexes || []).find(i => i && pluginOf(i) === pl)
         byIx.set(`zero|${pl}`, { e: { kind: ix.kind, id: '', plugin: pl, label: pl }, a: acc() })
       }
-      const by_index = [...byIx.values()].map(({ e, a }) => ({ kind: e.kind, id: e.id, plugin: e.plugin, label: e.label, ...(e.tag ? { tag: e.tag } : {}), ...figures(a, arch), other: a.other }))
+      const by_index = [...byIx.values()].map(({ e, a }) => ({ kind: e.kind, id: e.id, plugin: e.plugin, label: e.label, ...(e.tag ? { tag: e.tag } : {}), ...figures(a, arch), ...(e.kind === 'history' ? { zero: null } : {}), other: a.other }))
         .sort((x, y) => y.saved_bytes - x.saved_bytes || (x.label < y.label ? -1 : 1))
       const dayRows = [...byDay.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([day, a]) => ({ day, calls: a.calls, out_b: a.out_b, base_b: a.base_b, saved_bytes: a.base_b - a.out_b, saved_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token }))
       const t = figures(total, arch)
@@ -217,7 +221,7 @@ export function savingsLines(sv) {
   const p = sv.periods.find(x => x.id === '30d'), r = p && p.rules[0]
   if (!r) return []
   const t = r.total, L = []
-  L.push(`${t.saved_tokens < 0 ? 'cost' : 'saved'} ${fmtTok(Math.abs(t.saved_tokens))} tokens net in the ${p.label} (estimated, rule ${r.rule}) · ${plural(t.calls, 'agent call')} · ${t.zero.toLocaleString('en-US')} found nothing`)
+  L.push(`${t.saved_tokens < 0 ? 'cost' : 'saved'} ${fmtTok(Math.abs(t.saved_tokens))} tokens net in the ${p.label} (estimated, rule ${r.rule}) · ${plural(t.calls, 'agent call')}${foundNothing(t) ? ' · ' + foundNothing(t) : ''}`)
   L.push(`output measured ${fmtTok(t.out_b / PARAMS.bytes_per_token)} tokens · grep and reads would have been ${fmtTok(t.base_b / PARAMS.bytes_per_token)} (estimated)`)
   if (r.by_index.length > 1) L.push(r.by_index.slice(0, 3).map(x => `${x.label} ${signTok(x.saved_tokens)}`).join(' · '))
   if (t.usd != null) L.push(`about $${t.usd.toFixed(2)} of input at the archive price (estimate, from the session archive)`)

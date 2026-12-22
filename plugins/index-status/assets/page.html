@@ -745,7 +745,7 @@ const SV=D.sv;
   if(!r){body.innerHTML=h+`<div class="wait"><b>No agent call in this period.</b></div>`;wire();return}
   const t=r.total,neg=t.saved_tokens<0,o=r.other,oth=o.human+o.lab+o.other,ar=SV.archive;
   const f=[fig('Net saved',`${stok(t.saved_tokens)}<small> tokens</small>`,E,`${byt(t.saved_bytes)} · ${stok(t.saved_calls)} ${Math.abs(t.saved_calls)===1?'call':'calls'}`,neg),
-   fig('Index output',byt(t.out_b),M,`${pl(t.calls,'agent call')}, ${fmt(t.zero)} found nothing`),
+   fig('Index output',byt(t.out_b),M,`${pl(t.calls,'agent call')}${t.live_calls===0?'':t.live_calls<t.calls?`, ${fmt(t.zero)} of ${pl(t.live_calls,'live call')} found nothing`:`, ${fmt(t.zero)} found nothing`}`),
    fig('Grep and reads would have been',byt(t.base_b),E,pl(t.base_c,'tool call'))];
   if(t.tokens_after_followup!=null)f.push(fig('After follow-up reads',`${stok(t.tokens_after_followup)}<small> tokens</small>`,E,`${tok(t.followup_tokens)} tokens of file reads that followed index calls`,t.tokens_after_followup<0));
   if(t.usd!=null)f.push(fig('Input price saved',usd(t.usd),E,`from the session archive${t.followup_usd!=null?` · follow-up reads ${usd(-t.followup_usd)}`:''}`,t.usd<0));
@@ -754,7 +754,7 @@ const SV=D.sv;
   f.push(fig('Parameters vs the archive',cal.state==='calibrated'?'calibrated':cal.state==='differs'?'differ':'not checked',cal.state==='none'?'':M,cal.state==='none'?'needs the session archive':cal.items.map(i=>`${i.label} ${i.indexer==null?'–':fmt(i.indexer)}${i.unit} vs ${i.archive==null?'–':fmt(i.archive)}${i.unit}`).join(' · ')+' (indexer vs archive)'));
   h+=`<div class="svfig">${f.join('')}</div>`;
   const mx=Math.max(1,...r.by_index.map(x=>Math.abs(x.saved_tokens)));
-  const row=x=>`<tr><td>${esc(x.label)}${x.tag?`<span class="svt">${esc(x.tag)}</span>`:''}</td><td>${fmt(x.calls)}</td><td class="svh">${fmt(x.zero)}</td><td>${byt(x.out_b)}</td><td class="svh2">${byt(x.base_b)}</td><td><i class="sb${x.saved_tokens<0?' svc':''}" style="width:${Math.max(1,Math.round(Math.abs(x.saved_tokens)/mx*60))}px"></i><span class="num${x.saved_tokens<0?' svc':''}">${stok(x.saved_tokens)}</span></td><td class="svh">${stok(x.saved_calls)}</td></tr>`;
+  const row=x=>`<tr><td>${esc(x.label)}${x.tag?`<span class="svt">${esc(x.tag)}</span>`:''}</td><td>${fmt(x.calls)}</td><td class="svh">${x.zero==null?'<span title="not known for past calls">–</span>':fmt(x.zero)}</td><td>${byt(x.out_b)}</td><td class="svh2">${byt(x.base_b)}</td><td><i class="sb${x.saved_tokens<0?' svc':''}" style="width:${Math.max(1,Math.round(Math.abs(x.saved_tokens)/mx*60))}px"></i><span class="num${x.saved_tokens<0?' svc':''}">${stok(x.saved_tokens)}</span></td><td class="svh">${stok(x.saved_calls)}</td></tr>`;
   h+=`<div class="blk"><div class="secthead"><h2>By index</h2><span class="mut">Agent calls only</span></div><div class="scroll"><table class="mt svtab"><thead><tr><th>Index</th><th>Calls ${M}</th><th class="svh">Found nothing ${M}</th><th>Output ${M}</th><th class="svh2">Grep and reads ${E}</th><th>Saved tokens ${E}</th><th class="svh">Saved calls ${E}</th></tr></thead><tbody>${r.by_index.map(row).join('')}</tbody></table></div>
    ${oth?`<p class="sm mut svx">Not counted: ${[[o.human,'by people'],[o.lab,'by the dashboard'],[o.other,'by other callers']].filter(x=>x[0]).map(x=>`${fmt(x[0])} ${x[1]}`).join(', ')} ${M}</p>`:''}</div>`;
   h+=`<div class="svd"><div class="secthead"><h2>Net saving per day</h2><span class="mut">tokens, ${'estimated'} · amber is a day that cost more than it saved</span></div><div id="sv-chart"></div>

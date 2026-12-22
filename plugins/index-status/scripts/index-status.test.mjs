@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { savingsOf, savingsLines, plural, PARAMS, CALLER_ENV } from './savings.mjs'
+import { savingsOf, savingsLines, plural, foundNothing, PARAMS, CALLER_ENV } from './savings.mjs'
 import { savingsFixture, plainFixture, historyFixture } from './savings.fixture.mjs'
 
 import { assignProjects, parseOrigin } from './projects.mjs'
@@ -1836,6 +1836,8 @@ test('savings history: rows before a plugin\'s cutoff hour are added, later ones
     ['code-index · history', 16, 35000, 78000, 26, 'from archive'],
   ])
   assert.equal(a.total.calls, b.total.calls + 30)
+  assert.deepEqual([a.total.zero, a.total.live_calls], [b.total.zero, b.total.calls], 'found nothing counts live rows only')
+  assert.deepEqual(h.map(x => x.zero), [null, null])
   assert.equal(a.total.out_b, b.total.out_b + 73000)
   assert.equal(a.total.base_b, b.total.base_b + 162000)
   assert.equal(a.total.base_c, b.total.base_c + 54)
@@ -1924,6 +1926,17 @@ test('savings history: the summary names the history baseline and the test build
   const sv = savingsOf(withHist())
   assert.deepEqual(sv.history, { rule: 2, params: { grep_bytes: 2400, read_cap: 3600, read_files: 1 }, skipped_test_builds: 40, calls: 30 })
   assert.equal(savingsOf(ixsOf(savingsFixture())).history, null)
+})
+
+test('savings history: "found nothing" says it counts live calls when history is in the total', () => {
+  const t = ruleOf(savingsOf(withHist()), 'all', 2).total
+  assert.equal(foundNothing(t), `${t.zero} of ${t.live_calls} live calls found nothing`)
+  assert.equal(foundNothing({ calls: 137, live_calls: 1, zero: 0 }), '0 of 1 live call found nothing')
+  assert.equal(foundNothing({ calls: 5, live_calls: 0, zero: 0 }), '')
+  assert.equal(foundNothing({ calls: 5, live_calls: 5, zero: 2 }), '2 found nothing')
+  assert.match(savingsLines(savingsOf(withHist()))[0], /agent calls · 13 of 192 live calls found nothing$/)
+  const onlyHist = savingsLines(savingsOf(withHist().map(ix => { const { savings, ...r } = ix; return r })))[0]
+  assert.match(onlyHist, /37 agent calls$/)
 })
 
 test('savings: singular and plural for calls', () => {
