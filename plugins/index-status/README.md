@@ -3,10 +3,10 @@
 One status view of the index plugins: **session-index**, **code-index** and **specs-index**.
 
 - `/index-status:index-status` prints a console summary: one block per index, then what needs attention, ranked, each with the command that fixes it. `/index-status:index-status html` writes the dashboard page and gives its path.
-- `/index-status:index-status serve` starts the live dashboard at `http://127.0.0.1:7391/` in the background and gives its URL. While the page is open it re-reads the indexes every 30 seconds and reloads itself when something changed, keeping your tab, scroll position and selected repository. `/index-status stop` stops it.
+- `/index-status:index-status serve` starts the live dashboard at `http://127.0.0.1:7391/` in the background and gives its URL. While the page is open it re-reads the indexes every 30 seconds and reloads itself when something changed, keeping your tab, scroll position and selected repository. `/index-status:index-status stop` stops it.
 - The dashboard (`html`) is one self-contained HTML file: a stage ledger per index (files, symbols, embeddings, summaries, with done, waiting and failed in every bar), daily series, a calendar and treemap of the session archive, a sortable repository table and a subsystem map of each code index. It makes no network request.
 - A **Models** tab and a MODELS block in the console summary show, per index, what each embedding and summary model made (done, waiting, failed and why, per day), how fast it ran once a run was measured (items a second, model time per item, tokens a second and per item where the provider reports tokens), and what search got from it: which route answered, how long searches and query embeddings took, how many searches found nothing or fell back to full text, and how many had a result opened. Repositories of one kind are added up by model. An index plugin too old to report this is named as such; speed and search figures start with the first run measured.
-- A **Savings** tab (and a SAVINGS block in the console summary) reports what index calls saved against a fixed baseline of grep plus the file reads it would have needed, for the last 7 days, 30 days or all time, per index and per day. It appears only when an index reports a `savings` block in `status --json`. Only calls made by an agent count; calls by people, the dashboard and other callers are listed apart. A saving can be negative and is then shown as a cost. Output bytes are measured at the command line, the baseline is an estimate, and every figure says which. Dollars appear only when session-index reports prices from the session archive. Rows of different baseline rule versions are never added together. Every indexer command the dashboard runs is tagged `SESSION_INDEX_CALLER=lab`, `CODE_INDEX_CALLER=lab` and `SPECS_INDEX_CALLER=lab`, so the lab's own calls are not counted as agent calls.
+- A **Savings** tab (and a SAVINGS block in the console summary) estimates what index calls saved, or cost, against grep plus file reads, for the last 7 days, 30 days or all time, per index and per day. See [Savings](#savings).
 - Tabs appear only for plugins that are installed and new enough; the others are listed with the command to install or update them.
 
 Claude Code names a plugin command after the plugin and the file, so the full name is typed; arguments go after it (`html`, `serve`, `stop`, `--scan DIR`, `--port N`).
@@ -18,6 +18,25 @@ The console summary and the static `html` page read only the `status --json` out
 ```
 /plugin install index-status --marketplace wamra/wammy-plugins
 ```
+
+## Savings
+
+**Net saved = baseline - index output - follow-up reads**, in bytes, divided by 4 for tokens.
+
+| Part | What it is | Kind |
+|---|---|---|
+| Index output | Bytes the index printed for the call | measured |
+| Baseline | One grep (2,298 B) plus one file read (the file's size, at most 3,513 B); more for calls that follow several hops. A session search uses the matching transcript lines, at most 30,000 B | estimated |
+| Follow-up reads | Average size of the file reads that came after an index call, times the number of lookups. Needs session-index | estimated |
+| Dollars | Net tokens at the input price of the models that made the calls. Needs session-index | estimated |
+
+- The grep and read sizes are averages from one archive of about 20,000 greps and 25,000 file reads. The tab compares them with your own archive and says `calibrated` or `differ`. The 4 bytes per token and the 30,000 B limit are assumptions.
+- **Past calls.** With session-index 2.8.0 or later, index calls made before the statistics existed come from the session archive, in rows tagged `from archive`. They use a fixed baseline of 5,811 B per lookup, because the file sizes at that time are not known. Runs of test builds are left out.
+- Only calls made by an agent count. Calls by people and other programs are listed apart, and the dashboard's own searches are never counted.
+- A net cost is shown as a cost. An installed index without calls has a zero row.
+- Without session-index the figure is labelled `before follow-up reads`, and there are no dollars.
+- Time saved is not reported, because it is not measured.
+- Needs session-index 2.7.0, code-index 4.8.0 or specs-index 2.7.0. The tab is hidden until there is a call to show.
 
 ## Command line
 

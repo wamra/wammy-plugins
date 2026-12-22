@@ -1,11 +1,12 @@
 # wammy-plugins
 
-Six Claude Code plugins by [wamra](https://github.com/wamra). Three indexes and two language servers work as one toolkit: Claude looks things up instead of re-reading them. A sixth plugin makes diagrams readable.
+Eight Claude Code plugins by [wamra](https://github.com/wamra). Three indexes and three language servers work as one toolkit: Claude looks things up instead of re-reading them. A dashboard shows the state of the indexes and what they save, and one plugin makes diagrams readable.
 
 - **Find it, don't re-read it.** Indexes answer "where is X" without a grep-and-read loop.
 - **Know what breaks before you change it.** Callers, callees and impact come from a call graph.
 - **Never lose a decision.** Every session is archived losslessly and stays searchable.
 - **Trace requirements to code.** From requirement to design, scenario and the code tagged as implementing it.
+- **See if it pays off.** The dashboard estimates what index calls saved, or cost, against grep and file reads.
 
 ## How they fit together
 
@@ -31,7 +32,12 @@ flowchart LR
         RAT["🐍 rattle-lsp"]
     end
 
+    DASH["📊 index-status<br/>one dashboard for the three indexes<br/>health · control · search lab · savings"]
+
     SESSIONS -->|"archived losslessly"| SESS
+    SESS -->|"status"| DASH
+    SPEC -->|"status"| DASH
+    CODE -->|"status"| DASH
     SPEC -->|"requirement IDs"| AUD
     CODE -->|"Implements and Verifies tags"| AUD
     BASH -->|"definitions, references, call graph"| CODE
@@ -43,14 +49,16 @@ flowchart LR
     classDef idx fill:#1e3a5f,color:#e2e8f0,stroke:#60a5fa;
     classDef lsp fill:#14532d,color:#e2e8f0,stroke:#22c55e;
     classDef agent fill:#4c1d95,color:#e2e8f0,stroke:#a78bfa;
+    classDef dash fill:#134e4a,color:#e2e8f0,stroke:#2dd4bf;
     classDef ext fill:#374151,color:#e2e8f0,stroke:#9ca3af,stroke-dasharray: 4 3;
     class SESS,SPEC,CODE idx;
     class BASH,PS,RAT lsp;
     class AUD agent;
+    class DASH dash;
     class OLL,SESSIONS ext;
 ```
 
-session-index stands alone: it archives the sessions in which you use the other four. The `link-auditor` agent ships with specs-index and reads code-index when it is installed.
+session-index stands alone: it archives the sessions in which you use the others. The `link-auditor` agent ships with specs-index and reads code-index when it is installed.
 
 ## Indexes
 
@@ -58,9 +66,23 @@ Look things up instead of re-reading them.
 
 | Plugin | Version | What you get |
 |---|---|---|
-| [`session-index`](https://github.com/wamra/session-index) | 1.0.1 | A lossless, searchable archive of your Claude Code sessions, with usage and cost reports. |
-| [`code-index`](https://github.com/wamra/code-index) | 3.1.1 | Code search, callers, callees, impact of a change, call paths and a one-screen architecture map. |
-| [`specs-index`](https://github.com/wamra/specs-index) | 1.2.1 | Requirement, design and Gherkin search; trace a requirement to its designs and scenarios; list coverage gaps. |
+| [`session-index`](https://github.com/wamra/session-index) | 2.8.0 | A lossless, searchable archive of your Claude Code sessions, with usage and cost reports. |
+| [`code-index`](https://github.com/wamra/code-index) | 4.8.0 | Code search, callers, callees, impact of a change, call paths and a one-screen architecture map. |
+| [`specs-index`](https://github.com/wamra/specs-index) | 2.7.0 | Requirement, design and Gherkin search; trace a requirement to its designs and scenarios; list coverage gaps. |
+
+## Dashboard
+
+One page for the three indexes.
+
+| Plugin | Version | What you get |
+|---|---|---|
+| [`index-status`](plugins/index-status) | 1.7.0 | A console summary and a live local dashboard: what is indexed, waiting or failed, buttons to run the index commands, a search lab that explains a query, and a **Savings** tab. |
+
+```
+/index-status:index-status serve
+```
+
+The **Savings** tab compares each index call with a baseline of one grep plus one file read, and subtracts the file reads that followed the index call. It counts past calls from the session archive too. Every figure is marked measured or estimated, and a net cost is shown as a cost. [How it is calculated](plugins/index-status#savings).
 
 ## Language servers
 
@@ -96,6 +118,7 @@ claude plugin marketplace add wamra/wammy-plugins
 claude plugin install session-index@wammy-plugins
 claude plugin install code-index@wammy-plugins
 claude plugin install specs-index@wammy-plugins
+claude plugin install index-status@wammy-plugins
 claude plugin install bash-lsp@wammy-plugins
 claude plugin install rattle-lsp@wammy-plugins
 claude plugin install powershell-lsp@wammy-plugins
@@ -107,8 +130,9 @@ Restart Claude Code after installing; plugins and their language servers load at
 - The three indexes, `bash-lsp` and `rattle-lsp` bundle their binaries for macOS, Linux and Windows.
 - `code-index` requires Claude Code v2.1.287 or later.
 - `powershell-lsp` needs PowerShell 7+ (`pwsh`) and Claude Code 2.1.50+, and downloads PowerShell Editor Services on first run.
+- `index-status` needs `node` and at least one of the three indexes.
 - `mermaid-view` needs `node` 18+ or Python 3.8+ on PATH; it has no other dependencies.
-- `powershell-lsp` and `mermaid-view` are hosted in this repository. The others install from the `plugin` branch of their own repositories.
+- `index-status`, `powershell-lsp` and `mermaid-view` are hosted in this repository. The others install from the `plugin` branch of their own repositories.
 
 ### Update
 
@@ -167,7 +191,7 @@ Only what has been measured. Each row is one setup on one machine, not a promise
 
 `mermaid-view` has no measurements: it writes links and does not search or analyse.
 
-Not yet measured: tokens, cost and tool calls saved in live sessions, for any plugin. No latency figures are published for code-index or session-index.
+Tokens and tool calls saved in live sessions depend on your code and habits, so no figure is published here: the Savings tab of `index-status` estimates them from your own calls. No latency figures are published for code-index or session-index.
 
 Sources: [1] `specs-index/bench/results/B.json` · [2] `specs-index/bench/results/baseline-auto.json` · [3] `specs-index/bench/README.md` · [4] `code-index/README.md`, method in `code-index/bench/README.md` · [5] embedding model benchmark of 2026-11-26; the report is not published in the repository. · [6] `bash-lsp/docs/benchmark.md`
 
