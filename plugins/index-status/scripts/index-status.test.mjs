@@ -1714,7 +1714,7 @@ test('savings: a day that costs more than it saves is negative and is not clampe
   assert.equal(r1.total.saved_tokens, (20000 - 509000) / 4)
   assert.ok(r1.total.saved_tokens < 0)
   assert.deepEqual(r1.days.map(d => [d.day, d.saved_tokens]), [['2026-12-15', -122250]])
-  assert.match(r1.reading, /cost a net 122k tokens more than grep and file reads/)
+  assert.match(r1.reading, /cost a net 125k tokens against grep and file reads/)
   assert.ok(ruleOf(sv, 'all', 1).days.some(d => d.saved_bytes < 0))
 })
 
@@ -1784,10 +1784,55 @@ test('savings: the build cost of the models stands beside the figure, never insi
   assert.equal(ruleOf(sv, 'all', 2).total.saved_bytes, 2315000)
 })
 
+// ---- savings: the lead figure is the net after follow-up reads ----------------------------------------------------
+
+const sumTo = (r, key, rows) => rows.reduce((n, x) => n + x[key], 0)
+const near = (a, b, m = '') => assert.ok(Math.abs(a - b) < 1e-6, `${m} ${a} vs ${b}`)
+
+test('savings net: with the archive tier the lead figure is baseline - output - follow-up reads, by index and by day sum to it', () => {
+  for (const sv of [savingsOf(ixsOf(savingsFixture())), savingsOf(withHist())]) for (const pid of ['7d', '30d', 'all']) for (const r of periodOf(sv, pid).rules) {
+    const t = r.total
+    near(t.net_tokens, t.saved_tokens - t.followup_tokens, pid)
+    near(t.net_tokens, (t.base_b - t.out_b - t.followup_bytes) / 4)
+    assert.equal(t.net_basis, 'after_reads')
+    near(sumTo(r, 'net_tokens', r.by_index), t.net_tokens, 'by index')
+    near(sumTo(r, 'net_tokens', r.days), t.net_tokens, 'by day')
+    near(t.net_usd, t.usd_after_followup)
+  }
+  const t = ruleOf(savingsOf(ixsOf(savingsFixture())), 'all', 2).total
+  near(t.net_tokens, 578750 - (2353 * 186) / 4)
+  // opens, show and chunks add no follow-up reads
+  const only = [{ plugin: 'code-index', kind: 'code', id: 'x', savings: { rule: 1, params: {}, rows: [{ day: '2026-12-21', rule: 1, by: 'agent', kind: 'open', op: 'open', calls: 5, zero: 0, out_b: 100, base_b: 0, base_c: 0 }] }, tool_use: { index_calls: { calls: 1, read_b_after_mean: 400 } } }]
+  near(ruleOf(savingsOf(only), 'all', 1).total.net_tokens, -25)
+})
+
+test('savings net: history lookups count in the follow-up reads of the net figure', () => {
+  const a = ruleOf(savingsOf(ixsOf(savingsFixture())), 'all', 2).total, b = ruleOf(savingsOf(withHist()), 'all', 2).total
+  near(b.net_tokens - a.net_tokens, (89000 - 2353 * 27) / 4)
+})
+
+test('savings net: the sentence says cost when the net is negative', () => {
+  const rows = [{ day: '2026-12-21', rule: 1, by: 'agent', kind: 'search', op: 'search', calls: 10, zero: 0, out_b: 50000, base_b: 60000, base_c: 20 }]
+  const ixs = [{ plugin: 'code-index', kind: 'code', id: 'x', savings: { rule: 1, params: {}, rows }, tool_use: { index_calls: { calls: 10, read_b_after_mean: 4000 } } }]
+  const r = ruleOf(savingsOf(ixs), '30d', 1)
+  near(r.total.net_tokens, (60000 - 50000 - 40000) / 4)
+  assert.equal(r.reading, 'In the last 30 days (rule 1) the indexes cost a net 7.5k tokens against grep and file reads (estimated).')
+  assert.match(savingsLines(savingsOf(ixs))[0], /^cost 7\.5k tokens net in the last 30 days/)
+})
+
+test('savings net: without the archive tier the lead figure is labelled before follow-up reads', () => {
+  const sv = savingsOf(ixsOf(savingsFixture({ archive: 'none' })))
+  const r = ruleOf(sv, '30d', 2)
+  assert.equal(r.total.net_basis, 'before_reads')
+  near(r.total.net_tokens, r.total.saved_tokens)
+  assert.match(r.reading, /saved a net 579k tokens before follow-up reads, against grep and file reads \(estimated\)/)
+  assert.match(savingsLines(sv)[0], /^saved 579k tokens net before follow-up reads in the last 30 days/)
+})
+
 test('savings: the sentence names the net figure and the largest contributor', () => {
   const sv = savingsOf(ixsOf(savingsFixture()))
   const r = ruleOf(sv, '30d', 2)
-  assert.match(r.reading, /^In the last 30 days \(rule 2\) the indexes saved a net 579k tokens against grep and file reads \(estimated\)\. The largest saving was code-index · api \(\+/)
+  assert.match(r.reading, /^In the last 30 days \(rule 2\) the indexes saved a net 469k tokens against grep and file reads \(estimated\)\. The largest saving was code-index · api \(\+/)
   assert.ok(!/time saved|minutes|hours/i.test(JSON.stringify(sv)), 'no time-saved figure')
 })
 
@@ -1815,7 +1860,7 @@ test('savings: the tab and the headline exist only when an index reports a savin
   assert.deepEqual(D.sv.rules, [2, 1])
   assert.ok(D.indexes.every(ix => !('savings' in ix) && !('tool_use' in ix)), 'the raw rows do not ship in the page')
   const text = run(c.args, c.dir).stdout
-  assert.match(text, /SAVINGS\n {4}saved 579k tokens net in the last 30 days \(estimated, rule 2\) · 192 agent calls · 13 found nothing/)
+  assert.match(text, /SAVINGS\n {4}saved 469k tokens net in the last 30 days \(estimated, rule 2\) · 192 agent calls · 13 found nothing/)
   assert.match(text, /18 calls by people or the dashboard are not counted/)
   const html = fs.readFileSync(out, 'utf8')
   assert.match(html, /id="t-savings"[^>]*>Savings/)
