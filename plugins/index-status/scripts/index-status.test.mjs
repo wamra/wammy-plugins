@@ -1806,6 +1806,11 @@ test('savings net: with the archive tier the lead figure is baseline - output - 
   near(ruleOf(savingsOf(only), 'all', 1).total.net_tokens, -25)
 })
 
+test('savings net: the console dollar line carries the dollar sign and the net figure', () => {
+  const l = savingsLines(savingsOf(ixsOf(savingsFixture()))).find(x => /of input/.test(x))
+  assert.equal(l, 'about $' + '2.35 of input at the archive price (estimate, from the session archive)')
+})
+
 test('savings net: history lookups count in the follow-up reads of the net figure', () => {
   const a = ruleOf(savingsOf(ixsOf(savingsFixture())), 'all', 2).total, b = ruleOf(savingsOf(withHist()), 'all', 2).total
   near(b.net_tokens - a.net_tokens, (89000 - 2353 * 27) / 4)

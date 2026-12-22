@@ -230,7 +230,7 @@ export function savingsLines(sv) {
   L.push(`${t.net_tokens < 0 ? 'cost' : 'saved'} ${fmtTok(Math.abs(t.net_tokens))} tokens net${t.net_basis === 'before_reads' ? ' before follow-up reads' : ''} in the ${p.label} (estimated, rule ${r.rule}) · ${plural(t.calls, 'agent call')}${foundNothing(t) ? ' · ' + foundNothing(t) : ''}`)
   L.push(`output measured ${fmtTok(t.out_b / PARAMS.bytes_per_token)} tokens · grep and reads would have been ${fmtTok(t.base_b / PARAMS.bytes_per_token)}${t.followup_tokens != null ? ` · follow-up reads ${fmtTok(t.followup_tokens)}` : ''} (estimated)`)
   if (r.by_index.length > 1) L.push(r.by_index.slice(0, 3).map(x => `${x.label} ${signTok(x.net_tokens)}`).join(' · '))
-  if (t.net_usd != null) L.push(`about ${t.net_usd.toFixed(2)} of input at the archive price (estimate, from the session archive)`)
+  if (t.net_usd != null) L.push(`about $${t.net_usd < 0 ? "-" : ""}${Math.abs(t.net_usd).toFixed(2)} of input at the archive price (estimate, from the session archive)`)
   const o = r.other.human + r.other.lab + r.other.other
   if (o) L.push(`${plural(o, 'call')} by people or the dashboard ${o === 1 ? 'is' : 'are'} not counted`)
   return L
