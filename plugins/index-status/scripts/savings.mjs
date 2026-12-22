@@ -21,6 +21,19 @@ const num = x => (Number.isFinite(Number(x)) ? Number(x) : 0)
 const finite = x => typeof x === 'number' && Number.isFinite(x)
 const PLUGIN = { sessions: 'session-index', code: 'code-index', specs: 'specs-index' }
 
+export const plural = (n, word) => `${Number(n).toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
+
+// Past index calls from the session archive (tool_use.history), one row per (hour, plugin, op).
+const isHour = s => typeof s === 'string' && /^\d{4}-\d\d-\d\dT\d\d$/.test(s)
+const opKind = op => (op === 'search' ? 'search' : op === 'show' || op === 'chunks' ? 'open' : 'call')
+function historyOf(tu) {
+  const h = tu && typeof tu.history === 'object' && tu.history ? tu.history : null
+  if (!h || !finite(Number(h.rule)) || !Array.isArray(h.rows)) return null
+  const rows = h.rows.filter(r => r && isHour(r.hour) && typeof r.plugin === 'string' && typeof r.op === 'string')
+  if (!rows.length) return null
+  return { rule: Number(h.rule), params: h.params && typeof h.params === 'object' ? h.params : null, skipped: num(h.skipped_test_builds), rows }
+}
+
 const acc = () => ({ calls: 0, zero: 0, out_b: 0, base_b: 0, base_c: 0, fu: 0, other: { human: 0, lab: 0, other: 0 } })
 
 function add(a, r) {
@@ -92,12 +105,15 @@ function readingOf(period, rule, total, byIndex, anyAgent) {
 
 export function savingsOf(indexes) {
   const src = (indexes || []).filter(ix => ix && ix.savings && typeof ix.savings === 'object')
-  if (!src.length) return null
+  const tu = ((indexes || []).find(ix => ix && ix.tool_use && typeof ix.tool_use === 'object') || {}).tool_use || null
+  const hist = historyOf(tu)
+  if (!src.length && !hist) return null
+  const pluginOf = ix => ix.plugin || PLUGIN[ix.kind] || ix.kind
 
   const ixList = [], rows = []
   for (const ix of src) {
     const kind = ix.kind
-    const e = { key: `${kind}|${ix.id}`, kind, id: String(ix.id ?? ''), plugin: ix.plugin || PLUGIN[kind] || kind }
+    const e = { key: `${kind}|${ix.id}`, kind, id: String(ix.id ?? ''), plugin: pluginOf(ix) }
     ixList.push(e)
     for (const r of Array.isArray(ix.savings.rows) ? ix.savings.rows : []) if (r && isDay(r.day) && finite(Number(r.rule))) rows.push({ e, ...r, rule: Number(r.rule) })
   }
@@ -105,9 +121,26 @@ export function savingsOf(indexes) {
   for (const e of ixList) multi[e.kind] = (multi[e.kind] || 0) + 1
   for (const e of ixList) e.label = multi[e.kind] > 1 ? `${e.plugin} · ${e.id}` : e.plugin
 
+  // History is added for the time before a plugin's own ledger starts: the hour of the earliest `since` of its indexes.
+  // A plugin with no ledger takes all of it.
+  const cutoff = {}
+  for (const ix of src) {
+    const pl = pluginOf(ix), b = ix.savings
+    const own = (Array.isArray(b.rows) ? b.rows : []).map(r => r && r.day).filter(isDay).sort()[0]
+    const from = typeof b.since === 'string' && b.since.length >= 13 ? b.since.slice(0, 13) : own ? own + 'T00' : ''
+    if (from && (!cutoff[pl] || from < cutoff[pl])) cutoff[pl] = from
+  }
+  const histE = {}
+  if (hist) {
+    for (const r of hist.rows) {
+      if (cutoff[r.plugin] && !(r.hour < cutoff[r.plugin])) continue
+      const e = histE[r.plugin] ||= { key: `history|${r.plugin}`, kind: 'history', id: r.plugin, plugin: r.plugin, label: `${r.plugin} · history`, tag: 'from archive' }
+      rows.push({ e, day: r.hour.slice(0, 10), rule: hist.rule, by: 'agent', kind: opKind(r.op), op: r.op, calls: num(r.calls), zero: num(r.zero), out_b: num(r.out_b), base_b: num(r.base_b), base_c: num(r.base_c) })
+    }
+  }
+
   const days = rows.map(r => r.day).sort()
   const newest = days.length ? days[days.length - 1] : '', first = days.length ? days[0] : ''
-  const tu = (indexes.find(ix => ix && ix.tool_use && typeof ix.tool_use === 'object') || {}).tool_use || null
   const arch = archiveOf(tu)
 
   // the indexers' own constants, per rule: a block states the parameters of its current rule only
@@ -120,6 +153,8 @@ export function savingsOf(indexes) {
       else if (paramsByRule[k].json !== j) paramsByRule[k].conflict = true
     }
   }
+  if (hist && hist.params && !paramsByRule[String(hist.rule)]) paramsByRule[String(hist.rule)] = { params: hist.params, conflict: false, json: JSON.stringify(hist.params) }
+  const installed = [...new Set(src.map(pluginOf).concat((indexes || []).filter(ix => ix && typeof ix === 'object').map(pluginOf)))]
   const rulesAll = [...new Set(rows.map(r => r.rule))].sort((a, b) => b - a)
 
   const periods = PERIODS.map(p => {
@@ -135,7 +170,13 @@ export function savingsOf(indexes) {
         if (!byDay.has(r.day)) byDay.set(r.day, acc())
         add(byDay.get(r.day), r)
       }
-      const by_index = [...byIx.values()].map(({ e, a }) => ({ kind: e.kind, id: e.id, label: e.label, ...figures(a, arch), other: a.other }))
+      // every installed index plugin is visible: one without a single call in the period gets a zero row
+      for (const pl of installed) {
+        if ([...byIx.values()].some(x => x.e.plugin === pl)) continue
+        const ix = (indexes || []).find(i => i && pluginOf(i) === pl)
+        byIx.set(`zero|${pl}`, { e: { kind: ix.kind, id: '', plugin: pl, label: pl }, a: acc() })
+      }
+      const by_index = [...byIx.values()].map(({ e, a }) => ({ kind: e.kind, id: e.id, plugin: e.plugin, label: e.label, ...(e.tag ? { tag: e.tag } : {}), ...figures(a, arch), other: a.other }))
         .sort((x, y) => y.saved_bytes - x.saved_bytes || (x.label < y.label ? -1 : 1))
       const dayRows = [...byDay.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([day, a]) => ({ day, calls: a.calls, out_b: a.out_b, base_b: a.base_b, saved_bytes: a.base_b - a.out_b, saved_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token }))
       const t = figures(total, arch)
@@ -164,6 +205,7 @@ export function savingsOf(indexes) {
     indexer_params: Object.fromEntries(Object.entries(paramsByRule).map(([k, v]) => [k, { ...v.params, ...(v.conflict ? { conflict: true } : {}) }])),
     archive: { state: arch.state, index_calls: arch.index_calls, ...(arch.price_in != null ? { price_in_usd_per_mtok: arch.price_in } : {}) },
     calibration,
+    history: hist ? { rule: hist.rule, params: hist.params, skipped_test_builds: hist.skipped, calls: rows.filter(r => r.e.kind === 'history').reduce((n, r) => n + r.calls, 0) } : null,
     periods,
     build: build.models ? build : null,
   }
@@ -175,11 +217,11 @@ export function savingsLines(sv) {
   const p = sv.periods.find(x => x.id === '30d'), r = p && p.rules[0]
   if (!r) return []
   const t = r.total, L = []
-  L.push(`${t.saved_tokens < 0 ? 'cost' : 'saved'} ${fmtTok(Math.abs(t.saved_tokens))} tokens net in the ${p.label} (estimated, rule ${r.rule}) · ${t.calls.toLocaleString('en-US')} agent calls · ${t.zero.toLocaleString('en-US')} found nothing`)
+  L.push(`${t.saved_tokens < 0 ? 'cost' : 'saved'} ${fmtTok(Math.abs(t.saved_tokens))} tokens net in the ${p.label} (estimated, rule ${r.rule}) · ${plural(t.calls, 'agent call')} · ${t.zero.toLocaleString('en-US')} found nothing`)
   L.push(`output measured ${fmtTok(t.out_b / PARAMS.bytes_per_token)} tokens · grep and reads would have been ${fmtTok(t.base_b / PARAMS.bytes_per_token)} (estimated)`)
   if (r.by_index.length > 1) L.push(r.by_index.slice(0, 3).map(x => `${x.label} ${signTok(x.saved_tokens)}`).join(' · '))
   if (t.usd != null) L.push(`about $${t.usd.toFixed(2)} of input at the archive price (estimate, from the session archive)`)
   const o = r.other.human + r.other.lab + r.other.other
-  if (o) L.push(`${o.toLocaleString('en-US')} calls by people or the dashboard are not counted`)
+  if (o) L.push(`${plural(o, 'call')} by people or the dashboard ${o === 1 ? 'is' : 'are'} not counted`)
   return L
 }
