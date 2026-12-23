@@ -2,10 +2,12 @@
 # Runs the install job of .github/workflows/ci.yml with no GitHub Actions:
 #   mac    on this Mac, under a throwaway HOME and CLAUDE_CONFIG_DIR, so the real ~/.claude is untouched (macos-latest)
 #   linux  in Docker (node 22, arm64 native)                                                         (ubuntu-latest)
-# Windows is not covered: the local Windows VM has no internet, and the job clones plugins from GitHub.
+# Windows is not covered by these two: the local Windows VM has no internet, and the job clones plugins from GitHub.
+# Opt-in upgrade tests of index-status under real `claude -p` sessions against a local Ollama (scripts/e2e-upgrade.sh,
+# which lists their settings): e2e-mac, e2e-linux, e2e-windows (the winci VM; needs E2E_WIN_CLAUDE). Slow: minutes each.
 # Like CI, it installs the marketplace from this checkout, and the index plugins from the "plugin"
 # branches on GitHub, so it tests what users get today, not unpublished builds.
-# Usage: scripts/ci-local.sh [mac] [linux]   default: both. Exit 0 only when every job passed.
+# Usage: scripts/ci-local.sh [mac] [linux] [e2e-mac] [e2e-linux] [e2e-windows]   default: mac linux. Exit 0 only when every job passed.
 # Logs: .git/ci-local/<job>.log
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -100,13 +102,17 @@ job_linux() {
     mkdir /w && cd /w && tar -xf - && bash -c "$STEPS"'
 }
 
+job_e2e-mac() { "$ROOT/scripts/e2e-upgrade.sh" mac; }
+job_e2e-linux() { "$ROOT/scripts/e2e-upgrade.sh" linux; }
+job_e2e-windows() { "$ROOT/scripts/e2e-upgrade.sh" windows; }
+
 failed=0; declare -a RESULTS=()
 for j in "${JOBS[@]}"; do
-  declare -F "job_$j" >/dev/null || { echo "unknown job: $j (jobs: mac linux)" >&2; exit 2; }
+  declare -F "job_$j" >/dev/null || { echo "unknown job: $j (jobs: mac linux e2e-mac e2e-linux e2e-windows)" >&2; exit 2; }
   start=$SECONDS; printf '== %s ... ' "$j"
   if "job_$j" >"$LOGS/$j.log" 2>&1; then s=PASS; else s=FAIL; failed=1; fi
   echo "$s ($((SECONDS - start))s, log $LOGS/$j.log)"
-  RESULTS+=("$(printf '%-6s %s %5ss' "$j" "$s" "$((SECONDS - start))")")
+  RESULTS+=("$(printf '%-11s %s %5ss' "$j" "$s" "$((SECONDS - start))")")
 done
 echo; echo "ci-local wammy-plugins @ $(git rev-parse --short HEAD)"; printf '  %s\n' "${RESULTS[@]}"
 exit $failed

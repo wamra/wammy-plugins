@@ -2,9 +2,33 @@
 // may be listening, and the options and launch folder of one. It never signals anything.
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
+import path from 'node:path'
 
-// This user's processes that run index-status.mjs, as [{ pid, cmd }]; null where they cannot be listed (Windows,
-// or no /proc and no ps), which is not the same as none.
+// Win32_Process has the command line; its GetOwnerSid method tells this user's processes from the others (an
+// elevated shell sees them all). One "pid command line" per line, in UTF-8.
+const WINDOWS_LIST = `$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Get-CimInstance -ClassName Win32_Process -Filter "Name = '$($env:INDEX_STATUS_PS_NAME)'" |
+  Where-Object { $_.CommandLine -like '*index-status.mjs*' } |
+  ForEach-Object { if ((Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $me) { "$($_.ProcessId) $($_.CommandLine)" } }`
+
+function windowsProcesses() {
+  const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const env = { ...process.env, INDEX_STATUS_PS_NAME: path.basename(process.execPath) }
+  return new Promise(resolve => {
+    execFile(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WINDOWS_LIST, 'utf16le').toString('base64')], { env, timeout: 20_000, maxBuffer: 16 << 20, windowsHide: true }, (err, stdout) => {
+      if (err) return resolve(null)
+      resolve(String(stdout).split(/\r?\n/).flatMap(line => {
+        const m = line.match(/^(\d+) (.*index-status\.mjs.*)$/)
+        return m ? [{ pid: Number(m[1]), cmd: m[2].trim() }] : []
+      }))
+    })
+  })
+}
+
+// This user's processes that run index-status.mjs, as [{ pid, cmd }]; null where they cannot be listed (no
+// PowerShell, or no /proc and no ps), which is not the same as none.
 export async function processes() {
   const uid = process.getuid?.()
   if (process.platform === 'linux') {
@@ -18,6 +42,7 @@ export async function processes() {
       } catch { return [] } // gone meanwhile
     })
   }
+  if (process.platform === 'win32') return windowsProcesses()
   if (process.platform !== 'darwin') return null
   return new Promise(resolve => {
     execFile('/bin/ps', ['-axww', '-o', 'pid=,uid=,command='], { timeout: 5000, maxBuffer: 16 << 20 }, (err, stdout) => {

@@ -1,6 +1,7 @@
 // Run with: node --test plugins/index-status/scripts/index-status.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { processes, candidatePorts } from './replace.mjs'
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -2240,6 +2241,20 @@ function upgradeWorld(t) {
   }
   return { dir, config, release, cli, copy, port, health, serve, upgrade }
 }
+
+// The list is what finds a server on a port of its own, on every system this plugin runs on.
+test('processes: a server is listed with its pid and port from the operating system', async t => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', 'none/index-status.mjs', '--port', '47391', '--serve'], { stdio: 'ignore' })
+  t.after(() => child.kill())
+  await new Promise(r => child.once('spawn', r))
+  const list = await processes()
+  assert.ok(list, 'the process list is available')
+  assert.ok(list.some(p => p.pid === child.pid && p.cmd.includes('index-status.mjs')), 'the child is listed')
+  const only = process.env.INDEX_STATUS_UPGRADE_PORTS
+  delete process.env.INDEX_STATUS_UPGRADE_PORTS
+  t.after(() => { if (only !== undefined) process.env.INDEX_STATUS_UPGRADE_PORTS = only })
+  assert.ok(candidatePorts(list, 1).includes(47391), 'its port is asked')
+})
 
 test('upgrade: an older server is replaced on its port, with its options and launch folder', async t => {
   const w = upgradeWorld(t)
