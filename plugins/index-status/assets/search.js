@@ -155,7 +155,11 @@ async function loadCaps(force) {
   } finally { capsBusy = false }
   pickDefaultIndex()
   buildPicker(); buildFilters(); updateStatus(); renderInspector()
+  // the capabilities arrive after the views registered: offer the ones that need a capability only now
+  const sig = orderedRegs().map(r => r.def.id).join()
+  if (built && sig !== offeredSig) { offeredSig = sig; if (!offered(regs.get(activeView))) activeView = 'results'; buildSwitch(); layout() }
 }
+let offeredSig = ''
 const usable = () => (CAPS?.indexes || []).filter(c => c.explain && c.available)
 function pickDefaultIndex() {
   const list = usable()
@@ -439,11 +443,13 @@ function buildFilters() {
 }
 
 // ---- views: switcher and placement --------------------------------------------------------------------------------------
-// a view may be offered for some plugins only: def.only = ['code-index']; def.solo = true hides the Plan strip above it
-const offered = r => !!r && (!r.def.only || r.def.only.includes(state.index?.plugin))
+// a view may be offered for some plugins only: def.only = ['code-index']; def.solo = true hides the Plan strip above it.
+// def.needs = 'usages' offers it only while the index's binary reports that capability (see /api/search/capabilities).
+const offered = r => !!r && (!r.def.only || r.def.only.includes(state.index?.plugin)) && (!r.def.needs || !!(CAPS?.indexes || []).find(c => c.key === state.index?.key)?.[r.def.needs])
 const orderedRegs = () => [...regs.values()].filter(offered).sort((a, b) => a.order - b.order)
 function buildSwitch() {
   const list = orderedRegs()
+  offeredSig = list.map(r => r.def.id).join()
   sw.replaceChildren(h('div', { class: 'lab-row', role: 'tablist', 'aria-label': 'Search views' }, ...list.map((r, i) => h('button', { type: 'button', role: 'tab', id: 'vwtab-' + r.def.id, 'data-fid': 'vw-' + r.def.id, 'aria-selected': String(activeView === r.def.id), 'aria-controls': activeView === r.def.id ? 'vwpanel-' + r.def.id : null, tabindex: activeView === r.def.id ? 0 : -1, onclick: () => showView(r.def.id), onkeydown: e => {
     if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return
     e.preventDefault(); const n = e.key === 'Home' ? list[0] : e.key === 'End' ? list[list.length - 1] : list[(i + (e.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length]; showView(n.def.id); $(`[data-fid="vw-${n.def.id}"]`, sw)?.focus()

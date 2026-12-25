@@ -652,14 +652,14 @@ test('control: config reports the active preset and the source of preset values,
 
 // Fake indexers that record argv and the metrics variables of every search and vectors call. `new` ones know
 // --explain and vectors; the `old` one prints no such option in its help and refuses the flag.
-function fakeLab(t, { codeGraph = false } = {}) {
+function fakeLab(t, { codeGraph = false, codeNav = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-lab-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const root = path.join(dir, 'proj')
   repoDirs(dir, ['proj'], 'code.db', 'specs.db')
   fs.writeFileSync(path.join(root, '.index', 'x.db'), 'db')
   const log = path.join(dir, 'calls.log')
-  const mk = (name, env, { legacy = false, graph = false } = {}) => {
+  const mk = (name, env, { legacy = false, graph = false, nav = false } = {}) => {
     const f = path.join(dir, name)
     const envFile = path.join(dir, name + '.json')
     fs.writeFileSync(envFile, JSON.stringify(env))
@@ -671,12 +671,20 @@ function fakeLab(t, { codeGraph = false } = {}) {
         ? `if [ "$1" = search ] && [ "$2" = --help ]; then echo "Usage of search:" >&2; echo "  -json" >&2; exit 0; fi\nif [ "$1" = vectors ]; then echo "unknown command vectors" >&2; exit 2; fi\nif [ "$1" = search ]; then echo "flag provided but not defined: -explain" >&2; exit 2; fi`
         : `if [ "$1" = search ] && [ "$2" = --help ]; then echo "Usage of search:" >&2; echo "  -explain" >&2; echo "  -json" >&2; exit 0; fi\nif [ "$1" = vectors ] && [ "$2" = --help ]; then echo "Usage of vectors:" >&2; echo "  -limit int" >&2; exit 0; fi`,
       graph ? [
-        `if [ "$1" = graph ] && [ "$2" = --help ]; then echo "Usage of graph:" >&2; echo "  -level string" >&2; exit 0; fi`,
+        `if [ "$1" = graph ] && [ "$2" = --help ]; then echo "Usage of graph:" >&2; echo "  -level string" >&2;${nav ? ' echo "  -kinds string" >&2;' : ''} exit 0; fi`,
         `if [ "$1" = graph ]; then`,
         `  { echo "CALL ${name} graph"; for a in "$@"; do printf 'ARG[%s]\\n' "$a"; done; echo "ENV c=$CODE_INDEX_METRICS"; } >> "${log}"`,
         `  case "$*" in *NOSYM*) echo 'graph: no symbol matches "x"' >&2; exit 1;; *NOJSON*) echo "plain text"; exit 0;; *SLOWGRAPH*) exec sleep 30;; esac`,
         `  echo '{"schema":"code-graph/1","target":{"id":"n1","kind":"function","qualified_name":"f","path":"a.go","line":3,"depth":0,"more_in":0,"more_out":0,"unresolved":0},"dir":"both","depth":1,"cap":25,"level":"symbol","exact":false,"tests_only":false,"stale_files":0,"nodes":[{"id":"n1","kind":"function","qualified_name":"f","path":"a.go","line":3,"depth":0,"more_in":0,"more_out":0,"unresolved":0}],"edges":[],"notes":[]}'; exit 0`,
         `fi`,
+      ].join('\n') : '',
+      nav ? [
+        `if [ "$2" = --help ]; then case "$1" in usages) echo "Usage of usages:" >&2; echo "  -kind string" >&2; exit 0;; deps) echo "Usage of deps:" >&2; echo "  -cycles" >&2; exit 0;; impact) echo "Usage of impact:" >&2; echo "  -kinds string" >&2; exit 0;; esac; fi`,
+        `case "$1" in usages|deps|impact) { echo "CALL ${name} $1"; for a in "$@"; do printf 'ARG[%s]\\n' "$a"; done; } >> "${log}";; esac`,
+        `if [ "$1" = usages ] || [ "$1" = deps ] || [ "$1" = impact ]; then case "$*" in *NOSYM*) echo 'no symbol matches "x"' >&2; exit 1;; *NOJSON*) echo "plain text"; exit 0;; esac; fi`,
+        `if [ "$1" = usages ]; then case "$*" in *--json*) echo '{"schema":"code-usages/1","symbol":{"qualified_name":"f","kind":"function","path":"a.go","line":3},"kinds":["call","read","write","type","other"],"counts":{"call":1,"other":0,"read":1,"type":0,"write":0},"total":2,"sites":[{"kind":"read","path":"b.go","line":9,"col":2,"in":"g","in_kind":"function"},{"kind":"call","path":"a.go","line":5,"col":1,"in":"h","in_kind":"function"}],"completeness":{"complete":true,"reasons":[]},"notes":[]}';; *) echo 'usages f (function a.go:3) | 2 sites'; echo 'complete: yes (the test says so)';; esac; exit 0; fi`,
+        `if [ "$1" = deps ]; then case "$*" in *--cycles*) echo '{"schema":"code-deps/1","scope":".","level":"package","kinds":["imports"],"units":3,"cycles":[{"members":["p/a","p/b"],"path":["p/a","p/b","p/a"],"edges":[{"from":"p/a","to":"p/b","kinds":{"imports":1}},{"from":"p/b","to":"p/a","kinds":{"imports":2}}]}],"notes":[],"stale_files":0}';; *) echo '{"schema":"code-deps/1","target":{"id":"n1","kind":"package","qualified_name":"p/a","path":"p/a","depth":0},"dir":"both","level":"package","kinds":["imports"],"nodes":[{"id":"n1","kind":"package","qualified_name":"p/a","path":"p/a","depth":0},{"id":"n2","kind":"package","qualified_name":"p/b","path":"p/b","depth":1},{"id":"n3","kind":"package","qualified_name":"p/c","path":"p/c","depth":1}],"edges":[{"from":"n1","to":"n2","kinds":{"imports":2,"calls":1},"sites":3},{"from":"n3","to":"n1","kinds":{"imports":1},"sites":1}],"external":[{"node":"n1","name":"os","count":2,"path":"p/a/x.go","line":4}],"notes":[],"truncated":false}';; esac; exit 0; fi`,
+        `if [ "$1" = impact ]; then echo '{"symbol":{"qualified_name":"f","kind":"function","path":"a.go","line":3},"depth":3,"edges":[{"kind":"calls","path":"a.go","line":5,"from":"h","from_kind":"function","to":"f","to_kind":"function","provenance":"exact","depth":1,"risk":{"exact":true,"fan_in":4,"tested":false}}]}'; exit 0; fi`,
       ].join('\n') : '',
       legacy ? '' : [
         `if [ "$1" = search ]; then`,
@@ -694,7 +702,7 @@ function fakeLab(t, { codeGraph = false } = {}) {
   const oldDoc = envelope('code-index', [{ id: 'old', kind: 'code', path: root, state: 'ok', stages: [stage('files', 'Files', 1, 1)], counts: {}, attention: [], checks: [] }])
   const sessionBin = mk('session-index', sessions)
   const specsBin = mk('specs-index', specs)
-  const codeBin = mk('code-index', oldDoc, codeGraph ? { graph: true } : { legacy: true })
+  const codeBin = mk('code-index', oldDoc, codeNav ? { graph: true, nav: true } : codeGraph ? { graph: true } : { legacy: true })
   return { dir, root, log, args: ['--only', 'session-index,specs-index,code-index', '--root', root, '--bin', `session-index=${sessionBin}`, '--bin', `specs-index=${specsBin}`, '--bin', `code-index=${codeBin}`] }
 }
 
@@ -2391,4 +2399,111 @@ test('hooks: one module, whose version is the plugin version', () => {
   assert.deepEqual(hooks.modules, ['./register.ts'])
   assert.equal(hooks.hooks, undefined)
   assert.ok(fs.readFileSync(path.join(PLUGIN, 'hooks', 'register.ts'), 'utf8').includes(`export const VERSION = '${CURRENT}'`))
+})
+
+// ---- navigation views: graph --kinds, usages, deps, impact; gated on the binary's own help ------------------------------
+const nq = (c, p, o = {}) => c.api(`api/${p}?` + new URLSearchParams({ plugin: 'code-index', index: 'old', target: 'f', ...o }).toString())
+// the argv of every call of one command, in order, from the fake binary's log
+const callArgs = (c, cmd) => { const out = []; let cur = null; for (const l of c.calls().split('\n')) { const m = l.match(/^CALL \S+ (\w+)/); if (m) { cur = m[1] === cmd ? [cmd] : null; if (cur) out.push(cur) } else if (cur) { const a = l.match(/^ARG\[(.*)\]$/); if (a && a[1] !== cmd) cur.push(a[1]) } } return out }
+
+test('nav: capabilities follow the binary help; an old binary offers none of the new controls and is never asked', async t => {
+  const old = await labSetup(t, { codeGraph: true })
+  const oc = (await old.api('api/search/capabilities')).json.indexes.find(x => x.plugin === 'code-index')
+  assert.deepEqual([oc.graph, oc.kinds, oc.usages, oc.deps, oc.impact], [true, false, false, false, false])
+  for (const p of ['usages', 'deps', 'impact']) { const r = await nq(old, p); assert.equal(r.json.ok, false); assert.equal(r.json.error, `binary has no ${p} command`) }
+  assert.equal((await gq(old, { kinds: 'calls,uses' })).json.error, 'binary has no --kinds option for graph')
+  assert.ok(!/CALL code-index (usages|deps|impact)/.test(old.calls()) && !/--kinds/.test(old.calls()), 'the old binary was never asked')
+  const n = await labSetup(t, { codeNav: true })
+  const caps = (await n.api('api/search/capabilities')).json.indexes
+  const nc = caps.find(x => x.plugin === 'code-index')
+  assert.deepEqual([nc.graph, nc.kinds, nc.usages, nc.deps, nc.impact], [true, true, true, true, true])
+  const sc = caps.find(x => x.plugin === 'specs-index')
+  assert.ok(!sc.kinds && !sc.usages && !sc.deps && !sc.impact)
+})
+
+test('nav: graph --kinds is validated per level and passed through; not together with tests', async t => {
+  const c = await labSetup(t, { codeNav: true })
+  assert.equal((await gq(c, { kinds: 'calls,uses' })).json.schema, 'code-graph/1')
+  assert.deepEqual(graphArgs(c).slice(-14), ['graph', '--json', '--dir', 'both', '--depth', '2', '--cap', '25', '--level', 'symbol', '--kinds', 'calls,uses', '--', 'f'])
+  await gq(c, { kinds: 'imports,calls', level: 'file' })
+  assert.deepEqual(graphArgs(c).slice(-5, -1), ['file', '--kinds', 'imports,calls', '--'].slice(0, 4))
+  for (const o of [{ kinds: 'imports' }, { kinds: 'uses', level: 'package' }, { kinds: 'calls;x' }, { kinds: 'calls', tests: '1' }]) assert.equal((await gq(c, o)).status, 400, JSON.stringify(o))
+  const before = graphArgs(c).length
+  await gq(c, {})
+  assert.ok(!graphArgs(c).slice(before).includes('--kinds'), 'no kinds: the indexer default')
+})
+
+test('nav: usages, deps and impact: argv, verbatim JSON, the completeness line, errors', async t => {
+  const c = await labSetup(t, { codeNav: true })
+  const u = await nq(c, 'usages', { target: '--x', kind: 'call,read', via: '1' })
+  assert.equal(u.json.schema, 'code-usages/1')
+  assert.equal(u.json.completeness_line, 'complete: yes (the test says so)', 'the indexer line, verbatim')
+  assert.deepEqual(callArgs(c, 'usages')[0], ['usages', '--json', '--kind', 'call,read', '--via-implementations', '--', '--x'])
+  assert.deepEqual(callArgs(c, 'usages')[1], ['usages', '--kind', 'call,read', '--via-implementations', '--', '--x'], 'the text run that carries the line')
+  assert.equal((await nq(c, 'usages', { kind: 'bogus' })).status, 400)
+  const bad = await nq(c, 'usages', { target: 'NOSYM' })
+  assert.equal(bad.json.ok, false); assert.match(bad.json.stderr_tail, /no symbol matches/)
+  assert.equal((await nq(c, 'usages', { target: 'NOJSON' })).json.error, 'the indexer did not print JSON')
+  const d = await nq(c, 'deps', { target: 'p/a', level: 'package', dir: 'out', depth: '3', kinds: 'imports,calls', external: '1' })
+  assert.equal(d.json.schema, 'code-deps/1'); assert.equal(d.json.external[0].name, 'os')
+  assert.deepEqual(callArgs(c, 'deps')[0], ['deps', '--json', '--dir', 'out', '--depth', '3', '--cap', '25', '--level', 'package', '--kinds', 'imports,calls', '--external', '--', 'p/a'])
+  assert.equal((await nq(c, 'deps', { target: '.', cycles: '1', kinds: 'imports' })).json.cycles.length, 1)
+  assert.deepEqual(callArgs(c, 'deps')[1], ['deps', '--json', '--cycles', '--level', 'package', '--kinds', 'imports', '--', '.'])
+  assert.equal((await c.api('api/deps?plugin=code-index&index=old')).status, 200)
+  assert.equal(callArgs(c, 'deps')[2].at(-1), '.', 'the target of deps defaults to .')
+  assert.equal((await nq(c, 'deps', { level: 'symbol' })).status, 400)
+  const i = await nq(c, 'impact', { depth: '2', kinds: 'calls,imports' })
+  assert.equal(i.json.edges[0].risk.fan_in, 4)
+  assert.deepEqual(callArgs(c, 'impact')[0], ['impact', '--json', '--depth', '2', '--kinds', 'calls,imports', '--', 'f'])
+  assert.equal((await nq(c, 'impact', { kinds: 'uses' })).status, 400)
+  assert.equal((await c.api('api/usages?plugin=code-index&index=old&target=f', {})).status, 403, 'token required')
+  assert.equal((await request('POST', c.url + 'api/impact', { headers: c.J, body: '{}' })).status, 405)
+  assert.equal((await c.api('api/usages?plugin=specs-index&index=proj&target=f')).status, 400)
+  await new Promise(r => setTimeout(r, 200))
+  assert.ok(!c.stderr().includes('--x') && /usages on code-index old -> exit 0/.test(c.stderr()), 'targets are never logged')
+})
+
+test('nav: the lab bundle carries the nav scripts in order; the host offers a view only with its capability', async t => {
+  const c = await labSetup(t, { codeNav: true })
+  const r = await c.api('api/lab.js')
+  const names = r.json.files.map(f => f.name)
+  assert.ok(names.indexOf('search-nav.js') > names.indexOf('search.js') && names.indexOf('lab-nav.js') > names.indexOf('search-nav.js'))
+  assert.match(r.json.files.find(f => f.name === 'search.js').text, /r\.def\.needs/)
+  const lab = r.json.files.find(f => f.name === 'lab-nav.js').text
+  for (const id of ['usages', 'deps', 'impact']) assert.match(lab, new RegExp(`id: '${id}'[^\\n]*needs: '${id}'`))
+})
+
+// ---- the pure rules (assets/search-nav.js is a plain script for the page and a CommonJS module for these tests) ----------
+const nav = createRequire(import.meta.url)('../assets/search-nav.js')
+
+test('nav rules: kinds per level, edge kinds from a list or a count object, the drawn kind, pickKinds', () => {
+  assert.deepEqual(nav.kindsFor('symbol'), ['calls', 'implements', 'extends', 'uses'])
+  assert.deepEqual(nav.kindsFor('package'), ['calls', 'imports', 'implements', 'extends'])
+  assert.deepEqual(nav.edgeKinds({ kinds: ['calls', 'uses'] }), ['calls', 'uses'])
+  assert.deepEqual(nav.edgeKinds({ kinds: { calls: 57, implements: 4 } }), ['calls', 'implements'])
+  assert.deepEqual(nav.edgeKinds({}), [])
+  assert.equal(nav.drawKind(['calls', 'implements']), 'implements'); assert.equal(nav.drawKind(['calls', 'uses']), 'uses'); assert.equal(nav.drawKind(['imports', 'calls']), 'imports'); assert.equal(nav.drawKind(['calls']), 'calls'); assert.equal(nav.drawKind([]), 'calls')
+  assert.equal(nav.kindsText({ calls: 57, implements: 4 }), 'calls 57, implements 4')
+  assert.deepEqual(nav.pickKinds(['uses', 'calls'], 'symbol', ['calls', 'implements', 'extends']), ['calls', 'uses'], 'in the order of the level')
+  assert.equal(nav.pickKinds(['extends', 'calls', 'implements'], 'symbol', ['calls', 'implements', 'extends']), null, 'the default needs no flag')
+  assert.equal(nav.pickKinds([], 'symbol', null), null)
+})
+
+test('nav rules: usages grouped by file with the verbatim line; deps rows; cycles; impact risk tags', () => {
+  const u = nav.usagesView({ symbol: { qualified_name: 'f' }, total: 3, counts: { call: 1, type: 2 }, sites: [{ kind: 'type', path: 'b.go', line: 9, col: 1, in: 'g', in_kind: 'function' }, { kind: 'call', path: 'a.go', line: 7, col: 2 }, { kind: 'type', path: 'b.go', line: 2, col: 5 }], completeness: { complete: false, reasons: ['1 file changed'] }, completeness_line: 'complete: no (x)', notes: ['n'] })
+  assert.deepEqual(u.files.map(f => f.path), ['a.go', 'b.go']); assert.deepEqual(u.files[1].sites.map(s => s.line), [2, 9])
+  assert.equal(u.line, 'complete: no (x)'); assert.equal(u.complete, false); assert.equal(u.counts.find(k => k.kind === 'type').n, 2); assert.deepEqual(u.notes, ['n'])
+  assert.equal(nav.usagesView({ total: 0, sites: [], completeness: { complete: false, reasons: ['r1', 'r2'] } }).line, 'r1; r2', 'no line from the binary: only the reasons it sent')
+  assert.equal(nav.usagesView(null), null)
+  const d = nav.depsView({ target: { id: 'n1', qualified_name: 'a' }, level: 'package', nodes: [{ id: 'n1', qualified_name: 'a', depth: 0 }, { id: 'n2', qualified_name: 'b', depth: 1 }, { id: 'n3', qualified_name: 'c', depth: 1 }, { id: 'n4', qualified_name: 'd', depth: 2 }], edges: [{ from: 'n1', to: 'n2', kinds: { imports: 2, calls: 1 }, sites: 3 }, { from: 'n3', to: 'n1', kinds: { imports: 1 }, sites: 1 }, { from: 'n2', to: 'n4', kinds: { calls: 1 }, sites: 1 }], external: [{ name: 'os', count: 2, path: 'x.go', line: 4 }] })
+  assert.deepEqual(d.out.map(r => [r.name, r.kinds, r.direct]), [['b', 'imports 2, calls 1', true], ['d', 'calls 1', false]])
+  assert.deepEqual(d.in.map(r => r.name), ['c']); assert.equal(d.hasExternal, true); assert.equal(d.external[0].name, 'os')
+  assert.equal(nav.depsView({ target: { id: 'n1' }, nodes: [], edges: [] }).hasExternal, false, 'no external array: no external section')
+  const cy = nav.cyclesView({ scope: '.', units: 5, cycles: [{ members: ['a', 'b'], path: ['a', 'b', 'a'], edges: [{ from: 'a', to: 'b', kinds: { imports: 1 } }] }] })
+  assert.deepEqual(cy.cycles[0].path, ['a', 'b', 'a']); assert.equal(cy.cycles[0].edges[0].kinds, 'imports 1'); assert.equal(nav.cyclesView({ cycles: [] }).cycles.length, 0)
+  assert.equal(nav.riskTag({ risk: { exact: true, fan_in: 58, tested: true } }), 'risk: exact, fan-in 58, tested')
+  assert.equal(nav.riskTag({ risk: { exact: false, fan_in: 0, tested: false } }), 'risk: not exact, fan-in 0, untested')
+  assert.equal(nav.riskTag({}), '', 'a binary without risk: no tag')
+  const im = nav.impactView({ symbol: { qualified_name: 'f' }, depth: 3, edges: [{ from: 'h', to: 'f', kind: 'calls', depth: 1, risk: { exact: true, fan_in: 4, tested: false } }, { from: 'k', to: 'h', depth: 2 }] })
+  assert.equal(im.hasRisk, true); assert.equal(im.rows[0].tested, false); assert.equal(im.rows[1].risk, ''); assert.equal(nav.impactView({ edges: [{ from: 'a', to: 'b' }] }).hasRisk, false)
 })

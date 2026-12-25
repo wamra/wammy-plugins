@@ -596,13 +596,17 @@ export function createControl({ getBundle, binFor, refresh, getPort, holding = (
   const labCaps = new Map() // binary argv joined -> { explain, vectors, at }
   async function capsOf(plugin) {
     const bin = binFor(plugin)
-    if (!bin) return { explain: false, vectors: false, graph: false, available: false }
+    if (!bin) return { explain: false, vectors: false, graph: false, kinds: false, usages: false, deps: false, impact: false, available: false }
     const k = bin.join('\0')
     const hit = labCaps.get(k)
     if (hit) return hit
-    const [s, v, g] = await Promise.all([runCmd([...bin, 'search', '--help'], undefined, 15_000), runCmd([...bin, 'vectors', '--help'], undefined, 15_000), plugin === 'code-index' ? runCmd([...bin, 'graph', '--help'], undefined, 15_000) : { stdout: '', stderr: '' }])
-    const sText = s.stdout + s.stderr, vText = v.stdout + v.stderr, gText = g.stdout + g.stderr
-    const caps = { available: true, explain: /(^|\s)-{1,2}explain\b/m.test(sText), vectors: /Usage of vectors/i.test(vText) && /-limit\b/.test(vText), graph: /Usage of graph/i.test(gText) && /-level\b/.test(gText) }
+    const none = { stdout: '', stderr: '' }, code = plugin === 'code-index'
+    const [s, v, g, u, d, im] = await Promise.all([runCmd([...bin, 'search', '--help'], undefined, 15_000), runCmd([...bin, 'vectors', '--help'], undefined, 15_000), code ? runCmd([...bin, 'graph', '--help'], undefined, 15_000) : none,
+      code ? runCmd([...bin, 'usages', '--help'], undefined, 15_000) : none, code ? runCmd([...bin, 'deps', '--help'], undefined, 15_000) : none, code ? runCmd([...bin, 'impact', '--help'], undefined, 15_000) : none])
+    const sText = s.stdout + s.stderr, vText = v.stdout + v.stderr, gText = g.stdout + g.stderr, uText = u.stdout + u.stderr, dText = d.stdout + d.stderr, iText = im.stdout + im.stderr
+    // what each control needs is read from the binary's own help, never from its version number
+    const caps = { available: true, explain: /(^|\s)-{1,2}explain\b/m.test(sText), vectors: /Usage of vectors/i.test(vText) && /-limit\b/.test(vText), graph: /Usage of graph/i.test(gText) && /-level\b/.test(gText),
+      kinds: /Usage of graph/i.test(gText) && /-kinds\b/.test(gText), usages: /Usage of usages/i.test(uText) && /-kind\b/.test(uText), deps: /Usage of deps/i.test(dText) && /-cycles\b/.test(dText), impact: /Usage of impact/i.test(iText) && /-kinds\b/.test(iText) }
     // a binary that could not even start is not cached: the next call tries again
     if (!s.spawnError) labCaps.set(k, caps)
     return caps
@@ -710,6 +714,78 @@ export function createControl({ getBundle, binFor, refresh, getPort, holding = (
     try { return { status: 200, text: await p } } finally { vecFlight.delete(fk) }
   }
 
+  // ?kinds=a,b: a comma list out of the allowed ones, no repeats; empty when absent (the indexer then uses its own default)
+  const GRAPH_KINDS_SYMBOL = ['calls', 'implements', 'extends', 'uses'], GRAPH_KINDS_FILE = ['calls', 'imports', 'implements', 'extends']
+  const kindsParam = (url, allowed, name = 'kinds') => {
+    const v = url.searchParams.get(name)
+    if (v === null || v === '') return []
+    const list = [...new Set(v.split(','))]
+    for (const k of list) if (!allowed.includes(k)) throw bad(`${name} must be a comma list of ${allowed.join(', ')}`)
+    return list
+  }
+  const navTarget = (url, def = '') => {
+    const target = (url.searchParams.get('target') || def).replace(/\0/g, '').trim()
+    if (!target) throw bad('target is required')
+    if (target.length > 300 || /[\r\n]/.test(target)) throw bad('target must be one line of at most 300 characters')
+    return target
+  }
+  const navInt = (url, name, def, lo, hi) => { const v = url.searchParams.get(name); if (v === null || v === '') return def; if (!/^\d{1,3}$/.test(v) || +v < lo || +v > hi) throw bad(`${name} must be a whole number from ${lo} to ${hi}`); return +v }
+  const navFlag = (url, name) => { const v = url.searchParams.get(name); if (v === null || v === '' || v === '0') return false; if (v === '1') return true; throw bad(`${name} must be 0 or 1`) }
+  const navIndex = url => { const ix = findIndex(url.searchParams.get('plugin') || 'code-index', url.searchParams.get('index'), url.searchParams.get('path') || ''); if (ix.plugin !== 'code-index') throw bad('only code-index has this view'); return ix }
+  // one indexer call whose --json output goes back verbatim (usages, deps, impact)
+  async function navRun(name, ix, caps, flag, argv, schema, signal, text = false) {
+    if (!binFor(ix.plugin)) throw new HttpError(409, `${ix.plugin} is not available`)
+    if (!caps[flag]) return { r: { ok: false, error: `binary has no ${name} command`, stderr_tail: '' } }
+    const t0 = Date.now()
+    const r = await runLab(argv, labCwd(ix.plugin, ix), 60_000, signal)
+    log(`${name} on ${ix.plugin} ${ix.id} -> exit ${r.code} in ${Date.now() - t0} ms`)   // the target is not logged
+    if (r.aborted) return { r: { ok: false, error: 'cancelled', stderr_tail: '' } }
+    if (r.code !== 0) { const err = stderrTail(r.stderr); return { r: { ok: false, error: r.killed ? `${name} did not finish within 60 s` : (err.split('\n').pop() || `exit ${r.code}`), stderr_tail: err } } }
+    let out
+    try { out = JSON.parse(r.stdout) } catch { return { r: { ok: false, error: 'the indexer did not print JSON', stderr_tail: stderrTail(r.stderr) } } }
+    if (!isObj(out)) return { r: { ok: false, error: 'the indexer printed something other than an object', stderr_tail: '' } }
+    if (schema && out.schema !== schema) return { r: { ok: false, error: `the indexer sent something that is not ${schema}`, stderr_tail: '' } }
+    return { r: out, text: text ? r : null }
+  }
+  const USAGE_KINDS = ['call', 'read', 'write', 'type', 'other'], DEPS_KINDS = ['imports', 'calls', 'implements', 'extends'], IMPACT_KINDS = ['calls', 'implements', 'extends', 'imports']
+
+  // GET /api/usages: every site that uses a symbol (`usages --json`, schema code-usages/1), verbatim, plus the "complete:" line the
+  // indexer prints in its text answer (the JSON has the same facts as fields, but not the sentence)
+  async function doUsages(url, signal) {
+    const ix = navIndex(url)
+    const target = navTarget(url), kinds = kindsParam(url, USAGE_KINDS, 'kind'), via = navFlag(url, 'via')
+    const caps = await capsOf(ix.plugin), bin = binFor(ix.plugin)
+    const flags = [...(kinds.length ? ['--kind', kinds.join(',')] : []), ...(via ? ['--via-implementations'] : [])]
+    const { r, text } = await navRun('usages', ix, caps, 'usages', [...bin || [], 'usages', '--json', ...flags, '--', target], 'code-usages/1', signal)
+    if (r.ok === false || !bin) return r
+    const t = await runLab([...bin, 'usages', ...flags, '--', target], labCwd(ix.plugin, ix), 60_000, signal)
+    const line = t.code === 0 ? stripAnsi(t.stdout).split('\n').find(l => /^complete: /.test(l)) : ''
+    return { ...r, completeness_line: line || '' }
+  }
+
+  // GET /api/deps: what a package or file depends on and who depends on it, or its dependency cycles (`deps --json`, code-deps/1)
+  async function doDeps(url, signal) {
+    const ix = navIndex(url)
+    const target = navTarget(url, '.')
+    const level = (v => { if (v === null || v === '') return 'package'; if (!['file', 'package'].includes(v)) throw bad('level must be one of file, package'); return v })(url.searchParams.get('level'))
+    const dir = (v => { if (v === null || v === '') return 'both'; if (!GRAPH_ENUMS.dir.includes(v)) throw bad(`dir must be one of ${GRAPH_ENUMS.dir.join(', ')}`); return v })(url.searchParams.get('dir'))
+    const depth = navInt(url, 'depth', 2, 1, 5), cap = navInt(url, 'cap', 25, 1, 50)
+    const kinds = kindsParam(url, DEPS_KINDS), external = navFlag(url, 'external'), cycles = navFlag(url, 'cycles')
+    const caps = await capsOf(ix.plugin), bin = binFor(ix.plugin) || []
+    const flags = ['--level', level, ...(kinds.length ? ['--kinds', kinds.join(',')] : [])]
+    const argv = cycles ? [...bin, 'deps', '--json', '--cycles', ...flags, '--', target]
+      : [...bin, 'deps', '--json', '--dir', dir, '--depth', String(depth), '--cap', String(cap), ...flags, ...(external ? ['--external'] : []), '--', target]
+    return (await navRun('deps', ix, caps, 'deps', argv, 'code-deps/1', signal)).r
+  }
+
+  // GET /api/impact: the transitive callers of a symbol (`impact --json`); each edge carries a risk tag in a build that has it
+  async function doImpact(url, signal) {
+    const ix = navIndex(url)
+    const target = navTarget(url), depth = navInt(url, 'depth', 3, 1, 5), kinds = kindsParam(url, IMPACT_KINDS)
+    const caps = await capsOf(ix.plugin), bin = binFor(ix.plugin) || []
+    return (await navRun('impact', ix, caps, 'impact', [...bin, 'impact', '--json', '--depth', String(depth), ...(kinds.length ? ['--kinds', kinds.join(',')] : []), '--', target], null, signal)).r
+  }
+
   // GET /api/graph: the call graph around one symbol, file or package, as the code indexer prints it (`graph --json`), verbatim
   const GRAPH_ENUMS = { dir: ['in', 'out', 'both'], level: ['symbol', 'file', 'package'] }
   async function doGraph(url, signal) {
@@ -725,11 +801,14 @@ export function createControl({ getBundle, binFor, refresh, getPort, holding = (
     const depth = intParam('depth', 2, 1, 5), cap = intParam('cap', 25, 1, 50)
     const tests = flagParam('tests'), exact = flagParam('exact')
     if (tests && (level !== 'symbol' || dir === 'out')) throw bad('tests needs level symbol and a direction of in or both')
+    const kinds = kindsParam(url, level === 'symbol' ? GRAPH_KINDS_SYMBOL : GRAPH_KINDS_FILE)
+    if (kinds.length && tests) throw bad('kinds and tests cannot be combined')
     const bin = binFor(ix.plugin)
     if (!bin) throw new HttpError(409, `${ix.plugin} is not available`)
     const caps = await capsOf(ix.plugin)
     if (!caps.graph) return { ok: false, error: 'binary has no graph command', stderr_tail: '' }
-    const argv = [...bin, 'graph', '--json', '--dir', dir, '--depth', String(depth), '--cap', String(cap), '--level', level, ...(tests ? ['--tests'] : []), ...(exact ? ['--exact'] : []), '--', target]
+    if (kinds.length && !caps.kinds) return { ok: false, error: 'binary has no --kinds option for graph', stderr_tail: '' }
+    const argv = [...bin, 'graph', '--json', '--dir', dir, '--depth', String(depth), '--cap', String(cap), '--level', level, ...(kinds.length ? ['--kinds', kinds.join(',')] : []), ...(tests ? ['--tests'] : []), ...(exact ? ['--exact'] : []), '--', target]
     const t0 = Date.now()
     const r = await runLab(argv, labCwd(ix.plugin, ix), 60_000, signal)
     log(`graph on ${ix.plugin} ${ix.id}: ${level} ${dir} depth ${depth} -> exit ${r.code} in ${Date.now() - t0} ms`)   // the target is not logged
@@ -747,7 +826,7 @@ export function createControl({ getBundle, binFor, refresh, getPort, holding = (
     const list = []
     for (const ix of indexesNow().filter(i => ACTIONS[i.plugin])) {
       const caps = await capsOf(ix.plugin)
-      list.push({ plugin: ix.plugin, index: ix.id, path: ix.path || '', kind: ix.kind, key: keyOf(ix), available: caps.available !== false, explain: !!caps.explain, vectors: !!caps.vectors, graph: !!caps.graph, modes: LAB_MODES[ix.plugin], filters: Object.entries(LAB_FILTERS[ix.plugin] || {}).map(([name, r]) => ({ name, hint: r.hint })) })
+      list.push({ plugin: ix.plugin, index: ix.id, path: ix.path || '', kind: ix.kind, key: keyOf(ix), available: caps.available !== false, explain: !!caps.explain, vectors: !!caps.vectors, graph: !!caps.graph, kinds: !!caps.kinds, usages: !!caps.usages, deps: !!caps.deps, impact: !!caps.impact, modes: LAB_MODES[ix.plugin], filters: Object.entries(LAB_FILTERS[ix.plugin] || {}).map(([name, r]) => ({ name, hint: r.hint })) })
     }
     return { schema: 'index-status-search-capabilities/1', indexes: list }
   }
@@ -823,6 +902,12 @@ export function createControl({ getBundle, binFor, refresh, getPort, holding = (
         const ac = new AbortController()
         res.on('close', () => { if (!res.writableEnded) ac.abort() })
         return json(res, 200, await doGraph(url, ac.signal))
+      }
+      if (p === '/api/usages' || p === '/api/deps' || p === '/api/impact') {
+        only('GET')
+        const ac = new AbortController()
+        res.on('close', () => { if (!res.writableEnded) ac.abort() })
+        return json(res, 200, await (p === '/api/usages' ? doUsages : p === '/api/deps' ? doDeps : doImpact)(url, ac.signal))
       }
       if (p === '/api/vectors') {
         only('GET')

@@ -7,12 +7,15 @@ const L = window.IXLab
 if (!L) throw new Error('lab-graph.js needs search.js')
 const { h, api, store } = window.IXShell
 const { clip } = L.util
+const N = () => window.IXNav || {}
 const NS = 'http://www.w3.org/2000/svg'
 const sv = (tag, attrs = {}, ...kids) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v); for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e }
 
 const NH = 40, MAXROWS = 9, GAPY = 10, GAPX = 58, COLGAP = 14, PAD = 12
 const OPT_KEY = 'ixs-graph-opts'
-const DEFAULTS = { dir: 'both', depth: 1, level: 'symbol', cap: 25, tests: false, exact: false }
+const DEFAULTS = { dir: 'both', depth: 1, level: 'symbol', cap: 25, tests: false, exact: false, kinds: null }
+// what the indexer follows when --kinds is not given: only used to pre-tick the boxes before the first answer says it
+const KDEF = { symbol: ['calls', 'implements', 'extends'], file: ['calls'], package: ['calls'] }
 const ENUMS = { dir: ['both', 'in', 'out'], level: ['symbol', 'file', 'package'], depth: [1, 2, 3, 4, 5], cap: [10, 25, 50] }
 const DIR_LABEL = { both: 'Callers and callees', in: 'Callers only', out: 'Callees only' }
 const loadOpts = () => {
@@ -20,7 +23,7 @@ const loadOpts = () => {
   try { s = JSON.parse(store.get(OPT_KEY) || '{}') } catch { /* defaults */ }
   const o = { ...DEFAULTS }
   for (const k of ['dir', 'level', 'depth', 'cap']) if (ENUMS[k].includes(s[k])) o[k] = s[k]
-  o.tests = s.tests === true; o.exact = s.exact === true
+  o.tests = s.tests === true; o.exact = s.exact === true   // the edge kinds are not remembered: each level starts on the indexer's default
   return o
 }
 
@@ -75,6 +78,16 @@ const css = `
 .gr .gr-go:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 @media(max-width:640px){.gr .gr-sec li{grid-template-columns:minmax(0,1fr) auto}.gr .gr-ct{grid-column:1;text-align:left}.gr .gr-go{grid-column:2;grid-row:1/3}}
 .gr svg .gr-e{fill:none;stroke:var(--mut);stroke-opacity:.6;transition:stroke-opacity .12s}
+.gr svg .gr-k-implements{stroke:var(--teal);stroke-opacity:.85}
+.gr svg .gr-k-extends{stroke:var(--amber);stroke-opacity:.9}
+.gr svg .gr-k-uses{stroke:var(--ink);stroke-opacity:.7;stroke-dasharray:1.5 4;stroke-linecap:round}
+.gr svg .gr-k-imports{stroke:var(--ink);stroke-opacity:.6;stroke-dasharray:9 3 2 3}
+.gr .gr-kinds{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;border:0;margin:0;padding:0;font-size:12px;color:var(--mut)}
+.gr .gr-kinds legend{padding:0;margin:0 0 1px;float:left;margin-right:10px;line-height:32px}
+.gr .gr-form label.gr-kc{display:inline-flex;flex-direction:row;align-items:center;gap:5px;min-height:32px;font-size:13px;color:var(--ink)}
+.gr .gr-kc svg{display:block;width:24px;height:8px;overflow:visible}
+.gr .gr-kc input{accent-color:var(--teal);width:16px;height:16px}
+.gr .gr-kinds[disabled] .gr-kc{opacity:.45}
 .gr svg.gr-hv .gr-e{stroke-opacity:.12}
 .gr svg.gr-hv .gr-e.gr-on{stroke-opacity:.95;stroke:var(--teal)}
 .gr svg g.gr-n{cursor:pointer}
@@ -127,7 +140,8 @@ L.register({
       h('p', {}, 'The framed box is the target. Callers sit to its left, callees to its right.'),
       h('p', {}, 'Line width follows the number of call sites. A dashed line is a link the indexer inferred, not resolved exactly.'),
       h('p', {}, '"+N more" is the number of neighbours left out by the per-node limit or the depth.'),
-      h('p', {}, 'Click a box to centre the graph on it. Hover or focus a box to follow its links.'))
+      h('p', {}, 'Click a box to centre the graph on it. Hover or focus a box to follow its links.'),
+      h('p', { id: 'gr-kinds-tip', hidden: true }, 'Edge kinds: the line next to each kind shows how it is drawn. A link that carries several kinds is drawn in the most specific one (implements, extends, uses, imports, calls) and lists all of them on hover.'))
     let pinned = false
     const info = h('button', { type: 'button', class: 'gr-i', 'aria-label': 'What the drawing shows', 'aria-expanded': 'false', 'aria-describedby': 'gr-legend' }, 'i')
     const showTip = on => { legend.hidden = !on; info.setAttribute('aria-expanded', String(on)) }
@@ -146,7 +160,7 @@ L.register({
     tin.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go() } })
     const sel = (key, vals, text) => {
       const s = h('select', { 'data-fid': 'gr-' + key, id: 'gr-' + key }, ...vals.map(v => h('option', { value: String(v), selected: String(o[key]) === String(v) ? true : null }, text ? text(v) : String(v))))
-      s.addEventListener('change', () => { o[key] = typeof vals[0] === 'number' ? Number(s.value) : s.value; saveOpts(); rerun() })
+      s.addEventListener('change', () => { o[key] = typeof vals[0] === 'number' ? Number(s.value) : s.value; if (key === 'level') o.kinds = null; saveOpts(); rerun() })   // the kinds of one level are not those of another
       return s
     }
     const chk = (key, label) => {
@@ -156,12 +170,33 @@ L.register({
     }
     const dirSel = sel('dir', ENUMS.dir, v => DIR_LABEL[v]), depthSel = sel('depth', ENUMS.depth), levelSel = sel('level', ENUMS.level), capSel = sel('cap', ENUMS.cap)
     const testsBox = chk('tests', 'Tests'), exactBox = chk('exact', 'Exact only')
+    // edge kinds: one box per kind the level offers; each carries a sample of its line, which is also the legend of the drawing
+    const kindsBox = h('fieldset', { class: 'gr-kinds', hidden: true, 'data-fid': 'gr-kinds' }, h('legend', {}, 'Edge kinds'))
+    const kindsOn = () => o.kinds || (result && result.level === o.level && Array.isArray(result.kinds) && result.kinds.length ? result.kinds : KDEF[o.level] || KDEF.symbol)
+    function buildKinds() {
+      const c = caps(), all = N().kindsFor ? N().kindsFor(o.level) : []
+      kindsBox.hidden = !(c && c.kinds && all.length)
+      const kt = legend.querySelector('#gr-kinds-tip'); if (kt) kt.hidden = kindsBox.hidden   // the sentence is only there while the boxes are
+      if (kindsBox.hidden) return
+      kindsBox.disabled = o.tests
+      const on = kindsOn()
+      kindsBox.replaceChildren(h('legend', {}, 'Edge kinds'), ...all.map(k => {
+        const box = h('input', { type: 'checkbox', id: 'gr-k-' + k, 'data-fid': 'gr-k-' + k, checked: on.includes(k) ? true : null })
+        box.addEventListener('change', () => {
+          const picked = all.filter(x => (x === k ? box.checked : kindsBox.querySelector('#gr-k-' + x)?.checked))
+          if (!picked.length) { box.checked = true; return }
+          o.kinds = N().pickKinds(picked, o.level, KDEF[o.level]); rerun()
+        })
+        const sw = sv('svg', { width: 24, height: 8, 'aria-hidden': 'true' }, sv('line', { x1: 1, y1: 4, x2: 23, y2: 4, 'stroke-width': 2, class: 'gr-e gr-k-' + k }))
+        return h('label', { class: 'gr-kc', for: 'gr-k-' + k }, box, sw, k)
+      }))
+    }
     const showBtn = h('button', { type: 'button', class: 'pb', 'data-fid': 'gr-show', onclick: () => go() }, 'Show')
     const backBtn = h('button', { type: 'button', class: 'tb ink', 'data-fid': 'gr-back', 'aria-disabled': 'true', onclick: () => back() }, 'Back')
     const form = h('div', { class: 'gr-form' },
       h('label', { class: 'gr-t', for: 'gr-target' }, 'Target', tin),
       h('label', { for: 'gr-dir' }, 'Direction', dirSel), h('label', { for: 'gr-depth' }, 'Depth', depthSel), h('label', { for: 'gr-level' }, 'Level', levelSel), h('label', { for: 'gr-cap' }, 'Per node', capSel),
-      testsBox, exactBox, showBtn, backBtn)
+      testsBox, exactBox, showBtn, backBtn, kindsBox)
     const trailEl = h('div', { class: 'gr-trail', 'aria-label': 'Where you came from' })
     const read = h('p', { class: 'read', role: 'status' })
     const staleEl = h('p', { class: 'gr-stale', hidden: true })
@@ -177,6 +212,8 @@ L.register({
       // the indexer refuses a tests-only graph at file or package level and for callees only: say so by disabling, not by failing
       const noTests = o.level !== 'symbol' || o.dir === 'out'
       const tb = testsBox.querySelector('input'); tb.disabled = noTests; if (noTests && o.tests) { o.tests = false; tb.checked = false }
+      if (o.tests) o.kinds = null   // the indexer refuses --kinds together with --tests
+      buildKinds()
       backBtn.setAttribute('aria-disabled', String(!trail.length))
     }
 
@@ -194,6 +231,7 @@ L.register({
       syncForm()
       busy = true; error = ''; draw()
       const q = new URLSearchParams({ plugin: 'code-index', index: ix.index, path: ix.path || '', target: t, dir: o.dir, depth: String(o.depth), cap: String(o.cap), level: o.level, tests: o.tests ? '1' : '0', exact: o.exact ? '1' : '0' })
+      if (o.kinds && caps()?.kinds) q.set('kinds', o.kinds.join(','))
       const r = await api('/api/graph?' + q.toString(), 'GET', undefined, ctl.signal)
       if (my !== seq) return
       ctl = null; busy = false
@@ -249,7 +287,8 @@ L.register({
         if (e.from === e.to || !dims.has(e.from) || !dims.has(e.to)) continue
         const k = e.from + '\0' + e.to
         const prev = sites.get(k)
-        sites.set(k, prev ? { ...prev, sites: prev.sites + (Number(e.sites) || 1), exact: prev.exact && e.provenance === 'exact' } : { a: e.from, b: e.to, sites: Number(e.sites) || 1, exact: e.provenance === 'exact', path: e.path, line: e.line })
+        const ek = N().edgeKinds ? N().edgeKinds(e) : []
+        sites.set(k, prev ? { ...prev, sites: prev.sites + (Number(e.sites) || 1), exact: prev.exact && e.provenance === 'exact', kinds: [...new Set([...prev.kinds, ...ek])] } : { a: e.from, b: e.to, sites: Number(e.sites) || 1, exact: e.provenance === 'exact', path: e.path, line: e.line, kinds: ek })
         dg.setEdge(e.from, e.to)
       }
       dagre.layout(dg)
@@ -299,7 +338,8 @@ L.register({
       const byId = new Map(nodes.map(n => [n.id, n]))
       const edgeEls = [], nodeEls = new Map(), nb = new Map(nodes.map(n => [n.id, new Set()]))
       for (const s of sites.values()) {
-        const p = sv('path', { class: 'gr-e', d: route(s.a, s.b), 'stroke-width': Math.max(1, Math.min(6, 1 + Math.sqrt(s.sites - 1) * 0.9)).toFixed(2), 'stroke-dasharray': s.exact ? null : '5 3', 'marker-end': 'url(#gr-arr)' }, sv('title', {}, `${nodeLabel(byId.get(s.a), level)} → ${nodeLabel(byId.get(s.b), level)}\n${s.sites} call site${s.sites === 1 ? '' : 's'}${s.exact ? '' : ' · inferred'}${s.path ? `\n${s.path}${s.line ? ':' + s.line : ''}` : ''}`))
+        const dk = N().drawKind ? N().drawKind(s.kinds) : 'calls', many = s.kinds.length > 1 || (s.kinds.length === 1 && s.kinds[0] !== 'calls')
+        const p = sv('path', { class: 'gr-e' + (s.kinds.length ? ' gr-k-' + dk : ''), d: route(s.a, s.b), 'stroke-width': Math.max(1, Math.min(6, 1 + Math.sqrt(s.sites - 1) * 0.9)).toFixed(2), 'stroke-dasharray': s.exact || dk === 'uses' || dk === 'imports' ? null : '5 3', 'marker-end': 'url(#gr-arr)' }, sv('title', {}, `${nodeLabel(byId.get(s.a), level)} → ${nodeLabel(byId.get(s.b), level)}\n${s.sites} ${many ? 'site' : 'call site'}${s.sites === 1 ? '' : 's'}${many ? ' · ' + s.kinds.join(', ') : ''}${s.exact ? '' : ' · inferred'}${s.path ? `\n${s.path}${s.line ? ':' + s.line : ''}` : ''}`))
         edgeEls.push({ s, p }); vg.append(p)
         nb.get(s.a)?.add(s.b); nb.get(s.b)?.add(s.a)
       }
@@ -369,6 +409,7 @@ L.register({
       const out = new Map(), inn = new Map()
       for (const s of sites.values()) { (out.get(s.a) || out.set(s.a, []).get(s.a)).push(s.b); (inn.get(s.b) || inn.set(s.b, []).get(s.b)).push(s.a) }
       const callers = walk(tg.id, a => inn.get(a) || []), callees = walk(tg.id, a => out.get(a) || [])
+      const kindsOf = (n, fromTarget) => { const s = sites.get(fromTarget ? tg.id + '\0' + n.id : n.id + '\0' + tg.id); return s && s.kinds.length && !(s.kinds.length === 1 && s.kinds[0] === 'calls') ? s.kinds.join(', ') : '' }
       const direct = (id, fromTarget) => { const s = sites.get(fromTarget ? tg.id + '\0' + id : id + '\0' + tg.id); return s ? s.sites : 0 }
       const section = (title, ids, fromTarget) => {
         const rows = [...ids].map(id => byId.get(id)).filter(Boolean).sort((a, b) => (a.depth - b.depth) || (direct(b.id, fromTarget) - direct(a.id, fromTarget)) || String(a.qualified_name).localeCompare(String(b.qualified_name)))
@@ -378,7 +419,7 @@ L.register({
             const where = level === 'symbol' ? `${n.kind} · ${n.path || ''}${n.line > 0 ? ':' + n.line : ''}` : n.kind
             const t = nodeTarget(n, level)
             return h('li', {}, h('div', { class: 'gr-ln' }, h('span', { class: 'gr-nm', title: n.qualified_name }, nodeLabel(n, level)), h('span', { class: 'gr-wh' }, where, g.tests_only ? ' · test' : '')),
-              h('span', { class: 'gr-ct' }, n_s ? `${n_s} call site${n_s === 1 ? '' : 's'}` : `depth ${n.depth}`, more ? h('span', { class: 'gr-mo2' }, ` · +${more} more`) : ''),
+              h('span', { class: 'gr-ct' }, n_s ? `${n_s} ${kindsOf(n, fromTarget) ? 'site' : 'call site'}${n_s === 1 ? '' : 's'}${kindsOf(n, fromTarget) ? ' · ' + kindsOf(n, fromTarget) : ''}` : `depth ${n.depth}`, more ? h('span', { class: 'gr-mo2' }, ` · +${more} more`) : ''),
               h('button', { type: 'button', class: 'gr-go', 'aria-label': `Centre the graph on ${n.qualified_name}`, onclick: () => { if (!busy && t) load(t, true) } }, 'Centre'))
           })) : h('p', { class: 'lab-empty' }, 'None.'))
       }
@@ -391,6 +432,7 @@ L.register({
 
     // a hit chosen in Results: the box fills with it and the graph opens
     function adopt(t) {
+      if (o.level !== t.level) o.kinds = null
       o.level = t.level; saveOpts(); syncForm()
       tin.value = t.target; trail = []; cur = null
       load(t.target, false)
