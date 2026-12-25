@@ -505,7 +505,7 @@ const gib = b => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(2)} GiB` : `${(b /
 const stage = (ix, id) => (ix.stages || []).find(s => s.id === id)
 const pad = (s, n) => String(s).padEnd(n)
 const lp = (s, n) => String(s).padStart(n)
-const stageLine = (s, w) => `${pad(s.label, w)} ${bar(s.total ? s.done / s.total : 0)} ${lp(p1(pct(s.done, s.total)), 5)}%  ${fmt(s.done)} of ${fmt(s.total)}${s.pending ? `, ${fmt(s.pending)} waiting` : ''}${s.failed ? `, ${fmt(s.failed)} failed` : ''}`
+const stageLine = (s, w) => `${pad(s.label, w)} ${bar(s.total ? s.done / s.total : 0)} ${lp(p1(pct(s.done, s.total)), 5)}%  ${fmt(s.done)} of ${fmt(s.total)}${s.pending ? `, ${fmt(s.pending)} waiting` : ''}${s.failed ? `, ${fmt(s.failed)} failed` : ''}${s.skipped ? `, ${fmt(s.skipped)} skipped` : ''}`
 
 // ---- capacity: the preset, the embed backlog with its rate and ETA, the summarize backlog -------------------------
 
@@ -663,7 +663,7 @@ function toPage(b) {
     D.s = {
       version: sess.version || b.plugins.find(p => p.name === 'session-index')?.version || '',
       counts: c, embedded: c.chunks_embedded || 0, db_bytes: sess.size_bytes || 0, free_bytes: c.free_bytes || 0,
-      sums: { done: c.summaries_done || 0, failed: c.summaries_failed || 0, pending: c.summaries_pending || 0 },
+      sums: { done: c.summaries_done || 0, failed: c.summaries_failed || 0, skipped: c.summaries_skipped || 0, pending: c.summaries_pending || 0 },
       checks: sess.checks || [], preset: presetOf(sess), backlog: backlogLines(sess), last_ingest: sess.last_run?.finished || '', last_run: sess.last_run || null,
       by_kind: d.sessions_by_kind || [], by_profile: d.sessions_by_profile || [], chunk_kinds: d.chunks_by_kind || [],
       projects: top.map(p => [names[p[0]], p[1], p[2], p[3], p[4]]),

@@ -65,6 +65,22 @@ test('console summary lists the index and its attention item, exit 0 without fai
   assert.match(r.stdout, /session-index embed/)
 })
 
+test('summarized line shows skipped items only when there are some', t => {
+  const withSkipped = structuredClone(sessions)
+  withSkipped.indexes[0].stages.push({ ...stage('summarized', 'Summarized', 39534, 39294, 167, 73), skipped: 76 })
+  withSkipped.indexes[0].counts.summaries_skipped = 76
+  const a = setup(t, [['session-index', withSkipped]])
+  const r = run([...a.args, '--only', 'session-index'], a.dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /Summarized .*39,294 of 39,534, 167 waiting, 73 failed, 76 skipped/)
+  const without = structuredClone(sessions)
+  without.indexes[0].stages.push(stage('summarized', 'Summarized', 39534, 39294, 167, 73))
+  const b = setup(t, [['session-index', without]])
+  const r2 = run([...b.args, '--only', 'session-index'], b.dir)
+  assert.match(r2.stdout, /39,294 of 39,534, 167 waiting, 73 failed\n/)
+  assert.ok(!/skipped/.test(r2.stdout))
+})
+
 test('runs when started through a symlinked plugin folder (synced or relocated ~/.claude)', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ixs-link-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))

@@ -360,7 +360,7 @@ const tip=$('tip');
 function showTip(e,html){tip.innerHTML=html;tip.style.opacity=1;const r=tip.getBoundingClientRect();let x=e.clientX+14,y=e.clientY+14;if(x+r.width>innerWidth-8)x=e.clientX-r.width-14;if(y+r.height>innerHeight-8)y=e.clientY-r.height-14;tip.style.left=x+'px';tip.style.top=y+'px'}
 function hideTip(){tip.style.opacity=0}
 
-const EMPTY_S={version:'',counts:{},embedded:0,db_bytes:0,free_bytes:0,sums:{done:0,failed:0,pending:0},checks:[],last_ingest:'',by_kind:[],by_profile:[],chunk_kinds:[],projects:[],days:[],hours:[],pdays:{}};
+const EMPTY_S={version:'',counts:{},embedded:0,db_bytes:0,free_bytes:0,sums:{done:0,failed:0,skipped:0,pending:0},checks:[],last_ingest:'',by_kind:[],by_profile:[],chunk_kinds:[],projects:[],days:[],hours:[],pdays:{}};
 const S=D.s||EMPTY_S,C=D.c||{repos:[],maps:{}};
 const sumT=S.sums.done+S.sums.failed+S.sums.pending;
 const sumP=S.sums.pending;
@@ -419,7 +419,7 @@ function gauge(v,label,note,bad){const a0=-Math.PI*0.8,a1=Math.PI*0.8,r=46,cx=60
  ${v>0?`<path d="${arc(a0,a)}" fill="none" stroke="var(--teal)" stroke-width="9"/>`:''}${tk}
  <line x1="${cx}" y1="${cy}" x2="${cx+(r-14)*Math.sin(a)}" y2="${cy-(r-14)*Math.cos(a)}" stroke="${bad?'var(--red)':'var(--ink)'}" stroke-width="2.2" stroke-linecap="round"/>
  <circle cx="${cx}" cy="${cy}" r="3.5" fill="${bad?'var(--red)':'var(--ink)'}"/></svg><div><div class="gv num">${p1(v)}%</div><div class="gl"><b style="color:var(--ink);font-weight:500">${label}</b><br>${note}</div></div></div>`}
-$('gauges').innerHTML=(D.have.sessions?gauge(pct(S.embedded,S.counts.chunks),'Sessions embedded',`${fmt(S.embedded)} of ${fmt(S.counts.chunks)} chunks`)+gauge(pct(S.sums.done,sumT),'Sessions summarized',`${fmt(sumP)} queued, ${S.sums.failed} failed`):'')+(D.have.code?gauge(pct(cEmb,cChunks),'Code embedded',`${fmt(cEmb)} of ${fmt(cChunks)} chunks in ${R.length} ${R.length===1?'repo':'repos'}`,cChunks>0&&cEmb===0):'')||'<p class="mut sm">No embedding data yet.</p>';
+$('gauges').innerHTML=(D.have.sessions?gauge(pct(S.embedded,S.counts.chunks),'Sessions embedded',`${fmt(S.embedded)} of ${fmt(S.counts.chunks)} chunks`)+gauge(pct(S.sums.done,sumT),'Sessions summarized',`${fmt(sumP)} queued, ${S.sums.failed} failed${S.sums.skipped?`, ${fmt(S.sums.skipped)} skipped`:''}`):'')+(D.have.code?gauge(pct(cEmb,cChunks),'Code embedded',`${fmt(cEmb)} of ${fmt(cChunks)} chunks in ${R.length} ${R.length===1?'repo':'repos'}`,cChunks>0&&cEmb===0):'')||'<p class="mut sm">No embedding data yet.</p>';
 
 /* attention */
 $('attn').innerHTML=D.attention.length?D.attention.map(a=>`<li class="${a.severity==='high'?'hi':''}"><p>${esc(a.text)}<br>${a.command?`<code>${esc(a.command)}</code>`:''}</p></li>`).join(''):'<li><p>Nothing needs attention.</p></li>';
