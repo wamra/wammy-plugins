@@ -27,12 +27,12 @@ async function start($: any, on: any, stdout: string | Error) {
 }
 
 test('a start runs upgrade from the plugin folder and toasts what it replaced', async ($, on) => {
-  const { argvs, toasts } = await start($, on, 'index-status: replaced the 1.1.0 server on port 1 with 1.8.0\n')
+  const { argvs, toasts } = await start($, on, 'index-status: replaced the 1.1.0 server on port 1 with 1.9.0\n')
   expect(argvs.length).toBe(1)
   expect(argvs[0]?.[0]).toBe('node')
   expect(argvs[0]?.[1]).toMatch(/\/scripts\/index-status\.mjs$/)
   expect(argvs[0]?.[2]).toBe('upgrade')
-  expect(toasts).toEqual(['index-status: replaced the 1.1.0 server on port 1 with 1.8.0'])
+  expect(toasts).toEqual(['index-status: replaced the 1.1.0 server on port 1 with 1.9.0'])
 })
 
 test('a start with nothing older says nothing', async ($, on) => {
@@ -53,5 +53,5 @@ test('unload retires the servers; other session ends do not', async ($, on) => {
 })
 
 test('the module carries the plugin version', async () => {
-  expect(VERSION).toBe('1.8.0')
+  expect(VERSION).toBe('1.9.0')
 })

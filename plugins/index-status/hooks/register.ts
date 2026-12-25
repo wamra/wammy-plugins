@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 // The version this module shipped with. It also makes the module differ from one release to the next.
-export const VERSION = '1.8.0'
+export const VERSION = '1.9.0'
 // Both commands work in a detached process of their own, so giving up on one never leaves a server half replaced.
 const UPGRADE_TIMEOUT_MS = 90_000
 const RETIRE_TIMEOUT_MS = 1_000 // session.end has about 1.5 s for everything
