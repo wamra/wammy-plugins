@@ -67,7 +67,7 @@ Look things up instead of re-reading them.
 | Plugin | Version | What you get |
 |---|---|---|
 | [`session-index`](https://github.com/wamra/session-index) | 4.0.0 | A lossless, searchable archive of your Claude Code sessions, with usage and cost reports. |
-| [`code-index`](https://github.com/wamra/code-index) | 4.9.0 | Code search, callers, callees, impact of a change, call paths and a one-screen architecture map. |
+| [`code-index`](https://github.com/wamra/code-index) | 4.10.0 | Code search, callers, callees, usages, implementations, import dependencies, impact of a change, call paths and a one-screen architecture map. |
 | [`specs-index`](https://github.com/wamra/specs-index) | 2.8.0 | Requirement, design and Gherkin search; trace a requirement to its designs and scenarios; list coverage gaps. |
 
 ## Dashboard
@@ -76,7 +76,7 @@ One page for the three indexes.
 
 | Plugin | Version | What you get |
 |---|---|---|
-| [`index-status`](plugins/index-status) | 1.9.0 | A console summary and a live local dashboard: what is indexed, waiting or failed, buttons to run the index commands, a search lab that explains a query, and a **Savings** tab. |
+| [`index-status`](plugins/index-status) | 1.10.0 | A console summary and a live local dashboard: what is indexed, waiting or failed, buttons to run the index commands, a search lab that explains a query, and a **Savings** tab. |
 
 ```
 /index-status:index-status serve
