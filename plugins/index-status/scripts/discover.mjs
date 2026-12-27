@@ -5,12 +5,17 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 export const DEFAULT_DB = { 'code-index': '{root}/.index/code.db', 'specs-index': '{root}/.index/specs.db' }
 export const WALK_DEPTH = 5
 export const WALK_DEADLINE_MS = 30_000
+export const WALK_STALL_MS = 5_000
 const WALK_PARALLEL = 32
 const SKIP = new Set(['node_modules', 'Library', 'vendor', 'target'])
+// macOS guards these home folders with a privacy prompt: opening one from a background process can block for good.
+const MAC_PROTECTED = new Set(['Desktop', 'Documents', 'Downloads', 'Movies', 'Music', 'Pictures'])
 export const SOURCES = [['registry', 'tool registry'], ['walk', 'home walk'], ['claude', 'Claude Code projects'], ['root', '--root'], ['scan', '--scan'], ['cwd', 'start folder']]
 
 export const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
@@ -40,7 +45,7 @@ function inRepo(template) {
 
 // One walk for all tools. Hidden folders, dependency folders and symlinks are not entered; the database itself may
 // sit in a hidden folder, which is found by name among the entries of its repository.
-export async function walkHome(templates, { home = os.homedir(), depth = WALK_DEPTH, deadlineMs = WALK_DEADLINE_MS } = {}) {
+export async function walkHome(templates, { home = os.homedir(), depth = WALK_DEPTH, deadlineMs = WALK_DEADLINE_MS, platform = process.platform, onFound, onProgress } = {}) {
   const wanted = Object.entries(templates).map(([tool, t]) => [tool, inRepo(t)]).filter(([, rel]) => rel)
   const found = Object.fromEntries(Object.keys(templates).map(t => [t, []]))
   const queue = [[home, 0]]
@@ -51,10 +56,14 @@ export async function walkHome(templates, { home = os.homedir(), depth = WALK_DE
     const names = new Set(entries.map(e => e.name))
     for (const [tool, rel] of wanted) {
       if (!names.has(rel.split(/[\\/]/)[0])) continue
-      try { if ((await fs.promises.stat(path.join(dir, rel))).isFile()) found[tool].push(dir) } catch { /* no database */ }
+      try { if ((await fs.promises.stat(path.join(dir, rel))).isFile()) { found[tool].push(dir); onFound?.(tool, dir) } } catch { /* no database */ }
     }
     if (at >= depth) return
-    for (const e of entries) if (e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name)) queue.push([path.join(dir, e.name), at + 1])
+    const guarded = at === 0 && platform === 'darwin'
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith('.') || SKIP.has(e.name) || (guarded && MAC_PROTECTED.has(e.name))) continue
+      queue.push([path.join(dir, e.name), at + 1])
+    }
   }
   let timer
   const all = new Promise(resolve => {
@@ -62,7 +71,7 @@ export async function walkHome(templates, { home = os.homedir(), depth = WALK_DE
     const pump = () => {
       while (!stopped && queue.length && active < WALK_PARALLEL) {
         active++
-        visit(queue.pop()).finally(() => { active--; pump() })
+        visit(queue.pop()).finally(() => { active--; onProgress?.(); pump() })
       }
       if (!active && !queue.length) resolve(true)
     }
@@ -73,6 +82,62 @@ export async function walkHome(templates, { home = os.homedir(), depth = WALK_DE
   stopped = true
   clearTimeout(timer)
   return { found, complete }
+}
+
+// walkHome in a child process. A readdir blocked in the kernel holds one of Node's few file threads for good, and no
+// timer in the same process can free it; a child can be killed. It reports each repository as it finds it, so a
+// stuck or slow walk still returns what it saw. It is killed when it goes quiet for stallMs or runs past the deadline.
+export function walkIsolated(templates, { home = os.homedir(), depth = WALK_DEPTH, deadlineMs = WALK_DEADLINE_MS, stallMs = WALK_STALL_MS, script = fileURLToPath(import.meta.url) } = {}) {
+  const found = Object.fromEntries(Object.keys(templates).map(t => [t, []]))
+  return new Promise(resolve => {
+    let child, stall, hard, buffer = '', settled = false
+    const finish = complete => {
+      if (settled) return
+      settled = true
+      clearTimeout(stall)
+      clearTimeout(hard)
+      // Not waited for: a process blocked in the kernel may take a while to die.
+      child?.kill('SIGKILL')
+      child?.stdout?.destroy()
+      child?.unref()
+      resolve({ found, complete })
+    }
+    const alive = () => { clearTimeout(stall); stall = setTimeout(finish, stallMs, false) }
+    const read = line => {
+      let m
+      try { m = JSON.parse(line) } catch { return }
+      if (m.tool && found[m.tool]) found[m.tool].push(m.dir)
+      else if (typeof m.done === 'boolean') finish(m.done)
+    }
+    try {
+      child = spawn(process.execPath, [script, 'walk', JSON.stringify({ templates, home, depth, deadlineMs })], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+    } catch { return finish(false) }
+    child.on('error', () => finish(false))
+    child.on('close', () => finish(false))
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', chunk => {
+      alive()
+      const lines = (buffer + chunk).split('\n')
+      buffer = lines.pop()
+      lines.forEach(read)
+    })
+    hard = setTimeout(finish, deadlineMs + stallMs, false)
+    alive()
+  })
+}
+
+async function walkChild({ templates, home, depth, deadlineMs }) {
+  const say = m => process.stdout.write(JSON.stringify(m) + '\n')
+  // Ends itself when the parent is gone and so cannot kill it.
+  setTimeout(() => process.kill(process.pid, 'SIGKILL'), deadlineMs * 2).unref()
+  let ticked = 0
+  const { complete } = await walkHome(templates, {
+    home, depth, deadlineMs,
+    onFound: (tool, dir) => say({ tool, dir }),
+    onProgress: () => { if (Date.now() - ticked >= 200) { ticked = Date.now(); say({}) } }
+  })
+  // exit() would wait for a blocked file thread.
+  process.stdout.write(JSON.stringify({ done: complete }) + '\n', () => process.kill(process.pid, 'SIGKILL'))
 }
 
 // The last walk is kept on disk, so a walk cut short (a cold disk) does not lose repositories found before.
@@ -158,3 +223,5 @@ export function mergeRepos(tools, { walked, roots = [], scans = [], cwd = '' }) 
   }
   return out
 }
+
+if (process.argv[2] === 'walk' && process.argv[1] && realOr(process.argv[1]) === realOr(fileURLToPath(import.meta.url))) walkChild(JSON.parse(process.argv[3]))

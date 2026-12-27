@@ -11,7 +11,7 @@ import { savingsOf, savingsLines, plural, foundNothing, PARAMS, CALLER_ENV } fro
 import { savingsFixture, plainFixture, historyFixture } from './savings.fixture.mjs'
 
 import { assignProjects, parseOrigin } from './projects.mjs'
-import { cacheFile, rememberWalk } from './discover.mjs'
+import { cacheFile, rememberWalk, walkHome, walkIsolated } from './discover.mjs'
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'index-status.mjs')
 
@@ -2506,4 +2506,34 @@ test('nav rules: usages grouped by file with the verbatim line; deps rows; cycle
   assert.equal(nav.riskTag({}), '', 'a binary without risk: no tag')
   const im = nav.impactView({ symbol: { qualified_name: 'f' }, depth: 3, edges: [{ from: 'h', to: 'f', kind: 'calls', depth: 1, risk: { exact: true, fan_in: 4, tested: false } }, { from: 'k', to: 'h', depth: 2 }] })
   assert.equal(im.hasRisk, true); assert.equal(im.rows[0].tested, false); assert.equal(im.rows[1].risk, ''); assert.equal(nav.impactView({ edges: [{ from: 'a', to: 'b' }] }).hasRisk, false)
+})
+
+test('discovery: on macOS the walk stays out of the privacy-guarded home folders', async t => {
+  const w = world(t)
+  const kept = w.make('home/dev/Music', 'code.db')
+  const guarded = ['Desktop', 'Documents', 'Downloads', 'Movies', 'Music', 'Pictures'].map(d => w.make(`home/${d}/repo`, 'code.db'))
+  const templates = { 'code-index': '{root}/.index/code.db' }
+  assert.deepEqual((await walkHome(templates, { home: w.home, platform: 'darwin' })).found['code-index'], [kept])
+  assert.deepEqual((await walkHome(templates, { home: w.home, platform: 'linux' })).found['code-index'].sort(), [kept, ...guarded].sort())
+})
+
+test('discovery: the walk in a child process returns what walkHome finds', async t => {
+  const w = world(t)
+  const repo = w.make('home/dev/one', 'code.db')
+  const walked = await walkIsolated({ 'code-index': '{root}/.index/code.db' }, { home: w.home })
+  assert.deepEqual(walked, { found: { 'code-index': [repo] }, complete: true })
+})
+
+test('discovery: a walk that goes quiet is killed and keeps what it had found', async t => {
+  const w = world(t)
+  const script = path.join(w.dir, 'stuck.mjs')
+  // Stands in for a stuck walk: one repository, then silence, and it never exits.
+  fs.writeFileSync(script, `import fs from 'node:fs'
+process.stdout.write(JSON.stringify({ tool: 'code-index', dir: '/found' }) + '\\n')
+setInterval(() => {}, 1000)
+`)
+  const t0 = Date.now()
+  const walked = await walkIsolated({ 'code-index': '{root}/.index/code.db' }, { home: w.home, script, stallMs: 1000 })
+  assert.deepEqual(walked, { found: { 'code-index': ['/found'] }, complete: false })
+  assert.ok(Date.now() - t0 < 10_000)
 })

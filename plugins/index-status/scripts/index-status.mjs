@@ -26,7 +26,7 @@ import { assignProjects } from './projects.mjs'
 import { cmpVersion, installOf, newerInstalled } from './update.mjs'
 import { candidatePorts, processes, successor } from './replace.mjs'
 import { CALLER_ENV, savingsOf, savingsLines } from './savings.mjs'
-import { DEFAULT_DB, SOURCES, WALK_DEPTH, claudeDir, claudeJsonPath, mergeRepos, realOr, rememberWalk, walkHome } from './discover.mjs'
+import { DEFAULT_DB, SOURCES, WALK_DEPTH, claudeDir, claudeJsonPath, mergeRepos, realOr, rememberWalk, walkIsolated } from './discover.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PLUGINS = ['session-index', 'code-index', 'specs-index']
@@ -299,7 +299,7 @@ async function askTool(name, args) {
 let walkCache = null // one walk of the home folder, kept for this process and renewed on a read once it is old
 async function cachedWalk(templates) {
   const key = JSON.stringify([os.homedir(), templates])
-  if (!walkCache || walkCache.key !== key || Date.now() - walkCache.at >= DISCOVERY_TTL_MS) walkCache = { key, at: Date.now(), result: rememberWalk(templates, await walkHome(templates)) }
+  if (!walkCache || walkCache.key !== key || Date.now() - walkCache.at >= DISCOVERY_TTL_MS) walkCache = { key, at: Date.now(), result: rememberWalk(templates, await walkIsolated(templates)) }
   return walkCache.result
 }
 
