@@ -21,20 +21,20 @@ The console summary and the static `html` page read only the `status --json` out
 
 ## Savings
 
-**Net saved = baseline - index output - follow-up reads**, in bytes, divided by 4 for tokens.
+**Net saved = baseline - index output**, in bytes, divided by 4 for tokens. This is the figure before follow-up reads; the tab shows the figure after them in its own tile.
 
 | Part | What it is | Kind |
 |---|---|---|
 | Index output | Bytes the index printed for the call | measured |
 | Baseline | One grep (2,298 B) plus one file read (the file's size, at most 3,513 B); more for calls that follow several hops. A session search uses the matching transcript lines, at most 30,000 B | estimated |
-| Follow-up reads | Average size of the file reads that came after an index call, times the number of lookups. Needs session-index | estimated |
+| Follow-up reads | Average size of the file reads that came after an index call, times the number of lookups. Not taken off the net figure. Needs session-index | estimated |
 | Dollars | Net tokens at the input price of the models that made the calls. Needs session-index | estimated |
 
 - The grep and read sizes are averages from one archive of about 20,000 greps and 25,000 file reads. The tab compares them with your own archive and says `calibrated` or `differ`. The 4 bytes per token and the 30,000 B limit are assumptions.
 - **Past calls.** With session-index 2.8.0 or later, index calls made before the statistics existed come from the session archive, in rows tagged `from archive`. They use a fixed baseline of 5,811 B per lookup, because the file sizes at that time are not known. Runs of test builds are left out.
 - Only calls made by an agent count. Calls by people and other programs are listed apart, and the dashboard's own searches are never counted.
 - A net cost is shown as a cost. An installed index without calls has a zero row.
-- Without session-index the figure is labelled `before follow-up reads`, and there are no dollars.
+- Without session-index there are no follow-up reads and no dollars.
 - Time saved is not reported, because it is not measured.
 - Needs session-index 2.7.0, code-index 4.8.0 or specs-index 2.7.0. The tab is hidden until there is a call to show.
 

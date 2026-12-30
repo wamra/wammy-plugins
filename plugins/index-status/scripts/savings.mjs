@@ -68,14 +68,13 @@ function figures(a, arch) {
     f.followup_tokens = f.followup_bytes / PARAMS.bytes_per_token
     f.tokens_after_followup = f.saved_tokens - f.followup_tokens
   }
-  // the lead figure: the baseline already holds one file read per lookup, so the reads that follow an index call are deducted
-  f.net_basis = f.tokens_after_followup != null ? 'after_reads' : 'before_reads'
-  f.net_tokens = f.tokens_after_followup != null ? f.tokens_after_followup : f.saved_tokens
+  // the lead figure is baseline - output, before follow-up reads; the figure after them is shown beside it
+  f.net_tokens = f.saved_tokens
   f.net_bytes = f.net_tokens * PARAMS.bytes_per_token
   if (arch.price_in != null) {
     f.usd = (f.saved_tokens * arch.price_in) / 1e6
     if (f.followup_tokens != null) { f.followup_usd = (f.followup_tokens * arch.price_in) / 1e6; f.usd_after_followup = f.usd - f.followup_usd }
-    f.net_usd = f.usd_after_followup != null ? f.usd_after_followup : f.usd
+    f.net_usd = f.usd
   }
   return f
 }
@@ -104,13 +103,10 @@ function calibrationOf(tu, params) {
 function readingOf(period, rule, total, byIndex, anyAgent) {
   const when = period.id === 'all' ? 'Over all time' : `In the ${period.label}`
   if (!anyAgent) return `${when} (rule ${rule}) no agent called an index, so nothing was saved or spent.`
-  const net = total.net_tokens, before = total.net_basis === 'before_reads'
+  const net = total.net_tokens
   const lead = net >= 0 ? byIndex.reduce((m, x) => (x.net_tokens > m.net_tokens ? x : m), byIndex[0]) : byIndex.reduce((m, x) => (x.net_tokens < m.net_tokens ? x : m), byIndex[0])
   const who = byIndex.length > 1 && lead ? ` The largest ${net >= 0 ? 'saving' : 'cost'} was ${lead.label} (${signTok(lead.net_tokens)}).` : ''
-  const verb = net >= 0 ? 'saved' : 'cost', amount = fmtTok(Math.abs(net))
-  return before
-    ? `${when} (rule ${rule}) the indexes ${verb} a net ${amount} tokens before follow-up reads, against grep and file reads (estimated).${who}`
-    : `${when} (rule ${rule}) the indexes ${verb} a net ${amount} tokens against grep and file reads (estimated).${who}`
+  return `${when} (rule ${rule}) the indexes ${net >= 0 ? 'saved' : 'cost'} a net ${fmtTok(Math.abs(net))} tokens against grep and file reads (estimated).${who}`
 }
 
 export function savingsOf(indexes) {
@@ -188,7 +184,7 @@ export function savingsOf(indexes) {
       }
       const by_index = [...byIx.values()].map(({ e, a }) => ({ kind: e.kind, id: e.id, plugin: e.plugin, label: e.label, ...(e.tag ? { tag: e.tag } : {}), ...figures(a, arch), ...(e.kind === 'history' ? { zero: null } : {}), other: a.other }))
         .sort((x, y) => y.net_tokens - x.net_tokens || (x.label < y.label ? -1 : 1))
-      const dayRows = [...byDay.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([day, a]) => ({ day, calls: a.calls, out_b: a.out_b, base_b: a.base_b, saved_bytes: a.base_b - a.out_b, saved_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token, net_tokens: (a.base_b - a.out_b - (arch.read_b_after != null ? arch.read_b_after * a.fu : 0)) / PARAMS.bytes_per_token }))
+      const dayRows = [...byDay.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([day, a]) => ({ day, calls: a.calls, out_b: a.out_b, base_b: a.base_b, saved_bytes: a.base_b - a.out_b, saved_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token, net_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token }))
       const t = figures(total, arch)
       const anyAgent = total.calls > 0
       return { rule, total: t, by_index, days: dayRows, other: total.other, reading: readingOf(p, rule, t, by_index, anyAgent) }
@@ -227,8 +223,8 @@ export function savingsLines(sv) {
   const p = sv.periods.find(x => x.id === '30d'), r = p && p.rules[0]
   if (!r) return []
   const t = r.total, L = []
-  L.push(`${t.net_tokens < 0 ? 'cost' : 'saved'} ${fmtTok(Math.abs(t.net_tokens))} tokens net${t.net_basis === 'before_reads' ? ' before follow-up reads' : ''} in the ${p.label} (estimated, rule ${r.rule}) · ${plural(t.calls, 'agent call')}${foundNothing(t) ? ' · ' + foundNothing(t) : ''}`)
-  L.push(`output measured ${fmtTok(t.out_b / PARAMS.bytes_per_token)} tokens · grep and reads would have been ${fmtTok(t.base_b / PARAMS.bytes_per_token)}${t.followup_tokens != null ? ` · follow-up reads ${fmtTok(t.followup_tokens)}` : ''} (estimated)`)
+  L.push(`${t.net_tokens < 0 ? 'cost' : 'saved'} ${fmtTok(Math.abs(t.net_tokens))} tokens net in the ${p.label} (estimated, rule ${r.rule}) · ${plural(t.calls, 'agent call')}${foundNothing(t) ? ' · ' + foundNothing(t) : ''}`)
+  L.push(`output measured ${fmtTok(t.out_b / PARAMS.bytes_per_token)} tokens · grep and reads would have been ${fmtTok(t.base_b / PARAMS.bytes_per_token)}${t.followup_tokens != null ? ` · follow-up reads ${fmtTok(t.followup_tokens)} · after them ${fmtTok(t.tokens_after_followup)}` : ''} (estimated)`)
   if (r.by_index.length > 1) L.push(r.by_index.slice(0, 3).map(x => `${x.label} ${signTok(x.net_tokens)}`).join(' · '))
   if (t.net_usd != null) L.push(`about $${t.net_usd < 0 ? "-" : ""}${Math.abs(t.net_usd).toFixed(2)} of input at the archive price (estimate, from the session archive)`)
   const o = r.other.human + r.other.lab + r.other.other
