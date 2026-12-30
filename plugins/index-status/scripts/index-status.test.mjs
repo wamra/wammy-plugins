@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { savingsOf, savingsLines, plural, foundNothing, PARAMS, CALLER_ENV } from './savings.mjs'
+import { savingsOf, savingsLines, plural, foundNothing, PARAMS, CALLER_ENV, HUNT_BYTES, HUNT_CALLS } from './savings.mjs'
 import { savingsFixture, plainFixture, historyFixture } from './savings.fixture.mjs'
 
 import { assignProjects, parseOrigin } from './projects.mjs'
@@ -1710,10 +1710,10 @@ test('savings: indexes without a savings block give no view', () => {
 test('savings: only agent rows count; people, the dashboard and others are counted apart', () => {
   const sv = savingsOf(ixsOf(savingsFixture()))
   const r = ruleOf(sv, 'all', 2)
-  assert.deepEqual([r.total.calls, r.total.zero, r.total.out_b, r.total.base_b, r.total.base_c], [192, 13, 605000, 2920000, 282])
-  assert.equal(r.total.saved_bytes, 2315000)
-  assert.equal(r.total.saved_tokens, 2315000 / PARAMS.bytes_per_token)
-  assert.equal(r.total.saved_calls, 282 - 192)
+  assert.deepEqual([r.total.calls, r.total.zero, r.total.out_b, r.total.base_b, r.total.base_c], [192, 13, 605000, 3886436, 1211])
+  assert.equal(r.total.saved_bytes, 3281436)
+  assert.equal(r.total.saved_tokens, 3281436 / PARAMS.bytes_per_token)
+  assert.equal(r.total.saved_calls, 1211 - 192)
   assert.deepEqual(r.other, { human: 4, lab: 12, other: 2 })
   assert.deepEqual(r.by_index.map(x => x.label), ['session-index', 'code-index · api', 'code-index · web', 'specs-index'].sort((a, b) => r.by_index.findIndex(x => x.label === a) - r.by_index.findIndex(x => x.label === b)))
   assert.equal(r.by_index.reduce((a, x) => a + x.calls, 0), r.total.calls)
@@ -1724,7 +1724,7 @@ test('savings: rows of different rules are never summed', () => {
   assert.deepEqual(sv.rules, [2, 1])
   const all = periodOf(sv, 'all')
   assert.deepEqual(all.rules.map(r => r.rule), [2, 1])
-  assert.deepEqual([ruleOf(sv, 'all', 1).total.calls, ruleOf(sv, 'all', 1).total.saved_bytes, ruleOf(sv, 'all', 1).other.human], [189, 1301000, 5])
+  assert.deepEqual([ruleOf(sv, 'all', 1).total.calls, ruleOf(sv, 'all', 1).total.saved_bytes, ruleOf(sv, 'all', 1).other.human], [189, 2286400, 5])
   assert.equal(ruleOf(sv, 'all', 2).total.calls, 192)
   assert.ok(!('total' in all), 'no figure spans two rules')
   // every day belongs to exactly one rule
@@ -1735,10 +1735,10 @@ test('savings: rows of different rules are never summed', () => {
 test('savings: a day that costs more than it saves is negative and is not clamped', () => {
   const sv = savingsOf(ixsOf(savingsFixture()))
   const r1 = ruleOf(sv, '7d', 1)
-  assert.equal(r1.total.saved_bytes, 20000 - 509000)
-  assert.equal(r1.total.saved_tokens, (20000 - 509000) / 4)
+  assert.equal(r1.total.saved_bytes, 63108 - 509000)
+  assert.equal(r1.total.saved_tokens, (63108 - 509000) / 4)
   assert.ok(r1.total.saved_tokens < 0)
-  assert.deepEqual(r1.days.map(d => [d.day, d.saved_tokens]), [['2026-12-15', -122250]])
+  assert.deepEqual(r1.days.map(d => [d.day, d.saved_tokens]), [['2026-12-15', -111473]])
   assert.ok(ruleOf(sv, 'all', 1).days.some(d => d.saved_bytes < 0))
 })
 
@@ -1767,12 +1767,12 @@ test('savings: dollars and follow-up reads need archive prices, and there is no 
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`)
   const priced = savingsOf(ixsOf(savingsFixture({ archive: 'priced' })))
   const t = ruleOf(priced, 'all', 2).total
-  near(t.usd, 578750 * 5 / 1e6)
+  near(t.usd, 820359 * 5 / 1e6)
   assert.ok(!/carry/.test(JSON.stringify(priced)), 'the context carry is not computed')
   near(t.followup_bytes, 2353 * 186)
   near(t.followup_usd, (2353 * 186 / 4) * 5 / 1e6)
   near(t.usd_after_followup, t.usd - t.followup_usd)
-  assert.equal(t.saved_tokens, 578750, 'the ledger figure is not touched by the archive')
+  assert.equal(t.saved_tokens, 820359, 'the ledger figure is not touched by the archive')
   assert.equal(priced.archive.state, 'priced')
   const unpriced = savingsOf(ixsOf(savingsFixture({ archive: 'unpriced' })))
   assert.equal(unpriced.archive.state, 'unpriced')
@@ -1781,7 +1781,7 @@ test('savings: dollars and follow-up reads need archive prices, and there is no 
   const none = savingsOf(ixsOf(savingsFixture({ archive: 'none' })))
   assert.equal(none.archive.state, 'none')
   assert.ok(!/usd|followup/.test(JSON.stringify(none)))
-  assert.equal(ruleOf(none, 'all', 2).total.saved_tokens, 578750)
+  assert.equal(ruleOf(none, 'all', 2).total.saved_tokens, 820359)
 })
 
 test('savings: the indexers\' parameters are calibrated when within 5 % of the archive\'s means', () => {
@@ -1802,10 +1802,22 @@ test('savings: the indexers\' parameters are calibrated when within 5 % of the a
   assert.equal(savingsOf(ixsOf(savingsFixture({ archive: 'none' }))).calibration.state, 'none')
 })
 
+test('savings: a lookup that found something counts at least one grep hunt; opens and larger baselines stay', () => {
+  assert.deepEqual([HUNT_BYTES, HUNT_CALLS, PARAMS.version], [21036, 7, 2])
+  const total = (calls, zero, base_b, base_c) => {
+    const r = ruleOf(savingsOf([{ plugin: 'code-index', kind: 'code', id: 'x', savings: { rule: 1, params: {}, rows: [{ day: '2026-12-21', rule: 1, by: 'agent', kind: 'search', op: 'search', calls, zero, out_b: 100, base_b, base_c }] } }]), 'all', 1)
+    return [r.total.base_b, r.total.base_c]
+  }
+  assert.deepEqual(total(10, 3, 40000, 14), [7 * 21036, 49])
+  assert.deepEqual(total(1, 0, 90000, 12), [90000, 12])
+  assert.deepEqual(total(2, 2, 5000, 4), [5000, 4])
+  assert.deepEqual(total(5, 0, 0, 0), [0, 0])
+})
+
 test('savings: the build cost of the models stands beside the figure, never inside it', () => {
   const sv = savingsOf(ixsOf(savingsFixture()))
   assert.deepEqual([sv.build.wall_ms, sv.build.tokens, sv.build.models], [140000, 110000, 2])
-  assert.equal(ruleOf(sv, 'all', 2).total.saved_bytes, 2315000)
+  assert.equal(ruleOf(sv, 'all', 2).total.saved_bytes, 3281436)
 })
 
 // ---- savings: the lead figure is the net before follow-up reads ---------------------------------------------------
@@ -1822,8 +1834,8 @@ test('savings net: the lead figure is baseline - output, with or without the arc
     if (t.usd != null) near(t.net_usd, t.usd)
   }
   const t = ruleOf(savingsOf(ixsOf(savingsFixture())), 'all', 2).total
-  near(t.net_tokens, 578750)
-  near(t.tokens_after_followup, 578750 - (2353 * 186) / 4)
+  near(t.net_tokens, 820359)
+  near(t.tokens_after_followup, 820359 - (2353 * 186) / 4)
   // opens, show and chunks add no follow-up reads
   const only = [{ plugin: 'code-index', kind: 'code', id: 'x', savings: { rule: 1, params: {}, rows: [{ day: '2026-12-21', rule: 1, by: 'agent', kind: 'open', op: 'open', calls: 5, zero: 0, out_b: 100, base_b: 0, base_c: 0 }] }, tool_use: { index_calls: { calls: 1, read_b_after_mean: 400 } } }]
   near(ruleOf(savingsOf(only), 'all', 1).total.tokens_after_followup, -25)
@@ -1837,7 +1849,7 @@ test('savings net: the console lines carry the net dollar figure and the figure 
 })
 
 test('savings net: follow-up reads do not turn the net negative; the figure after them is', () => {
-  const rows = [{ day: '2026-12-21', rule: 1, by: 'agent', kind: 'search', op: 'search', calls: 10, zero: 0, out_b: 50000, base_b: 60000, base_c: 20 }]
+  const rows = [{ day: '2026-12-21', rule: 1, by: 'agent', kind: 'search', op: 'search', calls: 10, zero: 10, out_b: 50000, base_b: 60000, base_c: 20 }]
   const ixs = [{ plugin: 'code-index', kind: 'code', id: 'x', savings: { rule: 1, params: {}, rows }, tool_use: { index_calls: { calls: 10, read_b_after_mean: 4000 } } }]
   const r = ruleOf(savingsOf(ixs), '30d', 1)
   near(r.total.net_tokens, 2500)
@@ -1846,7 +1858,7 @@ test('savings net: follow-up reads do not turn the net negative; the figure afte
 })
 
 test('savings: % saved is (baseline - output) / baseline, negative on a loss, none without a baseline', () => {
-  const mk = (out_b, base_b) => savingsOf([{ plugin: 'code-index', kind: 'code', id: 'x', savings: { rule: 1, params: {}, rows: [{ day: '2026-12-21', rule: 1, by: 'agent', kind: 'search', op: 'search', calls: 1, zero: 0, out_b, base_b, base_c: 2 }] }, tool_use: { index_calls: { calls: 1, read_b_after_mean: 400 } } }])
+  const mk = (out_b, base_b) => savingsOf([{ plugin: 'code-index', kind: 'code', id: 'x', savings: { rule: 1, params: {}, rows: [{ day: '2026-12-21', rule: 1, by: 'agent', kind: 'search', op: 'search', calls: 1, zero: 1, out_b, base_b, base_c: 2 }] }, tool_use: { index_calls: { calls: 1, read_b_after_mean: 400 } } }])
   for (const [out_b, base_b, want] of [[300, 1000, 70], [1500, 1000, -50], [100, 0, null]]) {
     const r = ruleOf(mk(out_b, base_b), '7d', 1)
     assert.equal(r.total.saved_pct, want)
@@ -1879,7 +1891,7 @@ test('savings: the tab and the headline exist only when an index reports a savin
   assert.deepEqual(D.sv.rules, [2, 1])
   assert.ok(D.indexes.every(ix => !('savings' in ix) && !('tool_use' in ix)), 'the raw rows do not ship in the page')
   const text = run(c.args, c.dir).stdout
-  assert.match(text, /SAVINGS\n {4}saved 579k tokens net in the last 30 days \(estimated, rule 2\) · 192 agent calls · 13 found nothing/)
+  assert.match(text, /SAVINGS\n {4}saved 820k tokens net in the last 30 days \(estimated, rule 2\) · 192 agent calls · 13 found nothing/)
   assert.match(text, /18 calls by people or the dashboard are not counted/)
   const html = fs.readFileSync(out, 'utf8')
   assert.match(html, /id="t-savings"[^>]*>Savings/)
@@ -1898,16 +1910,16 @@ test('savings history: rows before a plugin\'s cutoff hour are added, later ones
   const a = ruleOf(sv, 'all', 2), b = ruleOf(base, 'all', 2)
   const h = histOf(a)
   assert.deepEqual(h.map(x => [x.label, x.calls, x.out_b, x.base_b, x.base_c, x.tag]), [
-    ['session-index · history', 14, 38000, 84000, 28, 'from archive'], // the 2026-12-02 row is not counted
-    ['code-index · history', 16, 35000, 78000, 26, 'from archive'],
+    ['session-index · history', 14, 38000, 294504, 98, 'from archive'], // the 2026-12-02 row is not counted
+    ['code-index · history', 16, 35000, 273468, 91, 'from archive'],
   ])
   assert.equal(a.total.calls, b.total.calls + 30)
   assert.deepEqual([a.total.zero, a.total.live_calls], [b.total.zero, b.total.calls], 'found nothing counts live rows only')
   assert.deepEqual(h.map(x => x.zero), [null, null])
   assert.equal(a.total.out_b, b.total.out_b + 73000)
-  assert.equal(a.total.base_b, b.total.base_b + 162000)
-  assert.equal(a.total.base_c, b.total.base_c + 54)
-  assert.equal(a.total.saved_bytes, b.total.saved_bytes + 89000)
+  assert.equal(a.total.base_b, b.total.base_b + 567972)
+  assert.equal(a.total.base_c, b.total.base_c + 189)
+  assert.equal(a.total.saved_bytes, b.total.saved_bytes + 494972)
   assert.equal(a.days.find(d => d.day === '2026-11-22').calls, 10)
   assert.equal(a.days.find(d => d.day === '2026-11-24').calls, 20)
   assert.equal(sv.first, '2026-11-22')
@@ -1922,7 +1934,7 @@ test('savings history: a plugin with no ledger gets all of its history rows', ()
   // the session index has no ledger: the cutoff does not exist, the 2026-12-02 row counts too
   const sv = savingsOf(ixs)
   const h = histOf(ruleOf(sv, 'all', 2)).find(x => x.label === 'session-index · history')
-  assert.deepEqual([h.calls, h.out_b, h.base_b], [21, 59000, 126000])
+  assert.deepEqual([h.calls, h.out_b, h.base_b], [21, 59000, 441756])
   // a ledger that only has `since` and no rows is still a ledger: the cutoff is its start
   const empty = withHist().map(ix => (ix.plugin === 'session-index' ? { ...ix, savings: { ...ix.savings, rows: [] } } : ix))
   const h2 = histOf(ruleOf(savingsOf(empty), 'all', 2)).find(x => x.label === 'session-index · history')
@@ -1936,7 +1948,7 @@ test('savings history: the cutoff is the hour of the earliest `since` over the p
   code[1].savings = { ...code[1].savings, since: '2026-11-24T18:00:00Z' }
   // earliest is 16:30, so the cutoff is hour 16: hour 15 is in, hours 16 and 22 are out
   const h = histOf(ruleOf(savingsOf(ixs), 'all', 2)).find(x => x.label === 'code-index · history')
-  assert.deepEqual([h.calls, h.base_c], [8, 16])
+  assert.deepEqual([h.calls, h.base_c], [8, 56])
   code[0].savings = { ...code[0].savings, since: '2026-11-24T17:00:00Z' }
   assert.equal(histOf(ruleOf(savingsOf(ixs), 'all', 2)).find(x => x.label === 'code-index · history').calls, 11, 'now hour 16 is before the cutoff')
 })

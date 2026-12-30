@@ -82,7 +82,7 @@ One page for the three indexes.
 /index-status:index-status serve
 ```
 
-The **Savings** tab compares each index call with a baseline of one grep plus one file read. The file reads that followed the index call are shown beside the figure, not taken off it. It counts past calls from the session archive too. Every figure is marked measured or estimated, and a net cost is shown as a cost. [How it is calculated](plugins/index-status#savings).
+The **Savings** tab compares each index call with a baseline of one grep hunt (the grep and file reads it takes without an index). The file reads that followed the index call are shown beside the figure, not taken off it. It counts past calls from the session archive too. Every figure is marked measured or estimated, and a net cost is shown as a cost. [How it is calculated](plugins/index-status#savings).
 
 ## Language servers
 

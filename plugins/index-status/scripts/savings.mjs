@@ -6,7 +6,12 @@
 // not from today, so the same input always gives the same output.
 
 // Dashboard constants. Bumping `version` changes how the ledger bytes are turned into tokens.
-export const PARAMS = { version: 1, bytes_per_token: 4, calibration_tolerance: 0.05 }
+// The least a lookup that found something saves against: one grep hunt, the run of grep, read and find calls it takes
+// without an index. Measured 2026-12-30 over 7,071 hunts in one session archive: 21,036 bytes, 6.9 tool calls.
+export const HUNT_BYTES = 21036
+export const HUNT_CALLS = 7
+
+export const PARAMS = { version: 2, bytes_per_token: 4, calibration_tolerance: 0.05 }
 
 // Every indexer command the dashboard runs is tagged as run from the dashboard, so its calls are counted apart
 // from the calls an agent makes.
@@ -42,7 +47,9 @@ function add(a, r) {
   if (r.by !== 'agent') { a.other[r.by === 'human' || r.by === 'lab' ? r.by : 'other'] += num(r.calls); return }
   a.calls += num(r.calls)
   if (!r.hist) { a.live += num(r.calls); a.zero += num(r.zero) } // a past call's hit count is not known
-  a.out_b += num(r.out_b); a.base_b += num(r.base_b); a.base_c += num(r.base_c)
+  // a lookup with a recorded baseline counts at least one hunt per call that found something; opens have none
+  const hunts = num(r.base_b) > 0 ? Math.max(0, num(r.calls) - num(r.zero)) : 0
+  a.out_b += num(r.out_b); a.base_b += Math.max(num(r.base_b), hunts * HUNT_BYTES); a.base_c += Math.max(num(r.base_c), hunts * HUNT_CALLS)
   if (r.kind === 'search' || r.kind === 'call') a.fu += num(r.calls) // the calls after which a plain file read may follow
 }
 
@@ -196,6 +203,7 @@ export function savingsOf(indexes) {
   const calibration = calibrationOf(tu, cur && cur.params)
   return {
     params: PARAMS,
+    hunt: { bytes: HUNT_BYTES, calls: HUNT_CALLS },
     newest, first,
     rules: rulesAll,
     indexer_params: Object.fromEntries(Object.entries(paramsByRule).map(([k, v]) => [k, { ...v.params, ...(v.conflict ? { conflict: true } : {}) }])),
