@@ -62,7 +62,7 @@ function archiveOf(tu) {
 // saved = baseline - what the index produced, signed and never clamped. Dollars exist only with archive prices.
 function figures(a, arch) {
   const saved_bytes = a.base_b - a.out_b
-  const f = { calls: a.calls, live_calls: a.live, zero: a.zero, out_b: a.out_b, base_b: a.base_b, base_c: a.base_c, saved_bytes, saved_tokens: saved_bytes / PARAMS.bytes_per_token, saved_calls: a.base_c - a.calls }
+  const f = { calls: a.calls, live_calls: a.live, zero: a.zero, out_b: a.out_b, base_b: a.base_b, base_c: a.base_c, saved_bytes, saved_pct: a.base_b ? (saved_bytes / a.base_b) * 100 : null, saved_tokens: saved_bytes / PARAMS.bytes_per_token, saved_calls: a.base_c - a.calls }
   if (arch.read_b_after != null) {
     f.followup_bytes = arch.read_b_after * a.fu
     f.followup_tokens = f.followup_bytes / PARAMS.bytes_per_token
@@ -98,15 +98,6 @@ function calibrationOf(tu, params) {
   ]
   const state = items.some(i => i.indexer == null || i.archive == null) ? 'none' : items.every(i => i.ok) ? 'calibrated' : 'differs'
   return { state, items, tolerance: PARAMS.calibration_tolerance }
-}
-
-function readingOf(period, rule, total, byIndex, anyAgent) {
-  const when = period.id === 'all' ? 'Over all time' : `In the ${period.label}`
-  if (!anyAgent) return `${when} (rule ${rule}) no agent called an index, so nothing was saved or spent.`
-  const net = total.net_tokens
-  const lead = net >= 0 ? byIndex.reduce((m, x) => (x.net_tokens > m.net_tokens ? x : m), byIndex[0]) : byIndex.reduce((m, x) => (x.net_tokens < m.net_tokens ? x : m), byIndex[0])
-  const who = byIndex.length > 1 && lead ? ` The largest ${net >= 0 ? 'saving' : 'cost'} was ${lead.label} (${signTok(lead.net_tokens)}).` : ''
-  return `${when} (rule ${rule}) the indexes ${net >= 0 ? 'saved' : 'cost'} a net ${fmtTok(Math.abs(net))} tokens against grep and file reads (estimated).${who}`
 }
 
 export function savingsOf(indexes) {
@@ -186,8 +177,7 @@ export function savingsOf(indexes) {
         .sort((x, y) => y.net_tokens - x.net_tokens || (x.label < y.label ? -1 : 1))
       const dayRows = [...byDay.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([day, a]) => ({ day, calls: a.calls, out_b: a.out_b, base_b: a.base_b, saved_bytes: a.base_b - a.out_b, saved_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token, net_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token }))
       const t = figures(total, arch)
-      const anyAgent = total.calls > 0
-      return { rule, total: t, by_index, days: dayRows, other: total.other, reading: readingOf(p, rule, t, by_index, anyAgent) }
+      return { rule, total: t, by_index, days: dayRows, other: total.other }
     })
     return { id: p.id, label: p.label, from, to: newest, rules }
   })

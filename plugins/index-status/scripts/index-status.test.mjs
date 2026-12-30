@@ -1739,7 +1739,6 @@ test('savings: a day that costs more than it saves is negative and is not clampe
   assert.equal(r1.total.saved_tokens, (20000 - 509000) / 4)
   assert.ok(r1.total.saved_tokens < 0)
   assert.deepEqual(r1.days.map(d => [d.day, d.saved_tokens]), [['2026-12-15', -122250]])
-  assert.match(r1.reading, /cost a net 122k tokens against grep and file reads/)
   assert.ok(ruleOf(sv, 'all', 1).days.some(d => d.saved_bytes < 0))
 })
 
@@ -1843,15 +1842,17 @@ test('savings net: follow-up reads do not turn the net negative; the figure afte
   const r = ruleOf(savingsOf(ixs), '30d', 1)
   near(r.total.net_tokens, 2500)
   near(r.total.tokens_after_followup, -7500)
-  assert.equal(r.reading, 'In the last 30 days (rule 1) the indexes saved a net 2.5k tokens against grep and file reads (estimated).')
   assert.match(savingsLines(savingsOf(ixs))[0], /^saved 2\.5k tokens net in the last 30 days/)
 })
 
-test('savings: the sentence names the net figure and the largest contributor', () => {
-  const sv = savingsOf(ixsOf(savingsFixture()))
-  const r = ruleOf(sv, '30d', 2)
-  assert.match(r.reading, /^In the last 30 days \(rule 2\) the indexes saved a net 579k tokens against grep and file reads \(estimated\)\. The largest saving was code-index · api \(\+/)
-  assert.ok(!/time saved|minutes|hours/i.test(JSON.stringify(sv)), 'no time-saved figure')
+test('savings: % saved is (baseline - output) / baseline, negative on a loss, none without a baseline', () => {
+  const mk = (out_b, base_b) => savingsOf([{ plugin: 'code-index', kind: 'code', id: 'x', savings: { rule: 1, params: {}, rows: [{ day: '2026-12-21', rule: 1, by: 'agent', kind: 'search', op: 'search', calls: 1, zero: 0, out_b, base_b, base_c: 2 }] }, tool_use: { index_calls: { calls: 1, read_b_after_mean: 400 } } }])
+  for (const [out_b, base_b, want] of [[300, 1000, 70], [1500, 1000, -50], [100, 0, null]]) {
+    const r = ruleOf(mk(out_b, base_b), '7d', 1)
+    assert.equal(r.total.saved_pct, want)
+    assert.equal(r.by_index[0].saved_pct, want)
+  }
+  assert.ok(!/time saved|minutes|hours/i.test(JSON.stringify(savingsOf(ixsOf(savingsFixture())))), 'no time-saved figure')
 })
 
 const savingsRun = (t, f, extra = []) => {
@@ -1882,6 +1883,8 @@ test('savings: the tab and the headline exist only when an index reports a savin
   assert.match(text, /18 calls by people or the dashboard are not counted/)
   const html = fs.readFileSync(out, 'utf8')
   assert.match(html, /id="t-savings"[^>]*>Savings/)
+  assert.match(html, /<h1 id="sv-head">Savings<\/h1>/)
+  assert.ok(html.indexOf("fig('% saved'") > 0 && html.indexOf("fig('% saved'") < html.indexOf("fig('Net saved'"), '% saved is the first tile')
   assert.ok(html.indexOf('id="t-models"') < html.indexOf('id="t-savings"') && html.indexOf('id="t-savings"') < html.indexOf('id="t-console"'))
 })
 

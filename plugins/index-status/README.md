@@ -23,6 +23,8 @@ The console summary and the static `html` page read only the `status --json` out
 
 **Net saved = baseline - index output**, in bytes, divided by 4 for tokens. This is the figure before follow-up reads; the tab shows the figure after them in its own tile.
 
+**% saved = (baseline - index output) / baseline**, the first tile and a column of the By index table. It is negative when the output is larger than the baseline, and `–` when there is no baseline.
+
 | Part | What it is | Kind |
 |---|---|---|
 | Index output | Bytes the index printed for the call | measured |
