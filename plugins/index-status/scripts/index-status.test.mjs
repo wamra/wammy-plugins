@@ -1715,7 +1715,7 @@ test('savings: only agent rows count; people, the dashboard and others are count
   assert.equal(r.total.saved_tokens, 3281436 / PARAMS.bytes_per_token)
   assert.equal(r.total.saved_calls, 1211 - 192)
   assert.deepEqual(r.other, { human: 4, lab: 12, other: 2 })
-  assert.deepEqual(r.by_index.map(x => x.label), ['session-index', 'code-index · api', 'code-index · web', 'specs-index'].sort((a, b) => r.by_index.findIndex(x => x.label === a) - r.by_index.findIndex(x => x.label === b)))
+  assert.deepEqual(r.by_index.map(x => x.label), ['session-index', 'code-index', 'specs-index'].sort((a, b) => r.by_index.findIndex(x => x.label === a) - r.by_index.findIndex(x => x.label === b)))
   assert.equal(r.by_index.reduce((a, x) => a + x.calls, 0), r.total.calls)
 })
 
@@ -1904,19 +1904,25 @@ test('savings: the tab and the headline exist only when an index reports a savin
 // ---- savings: history from the session archive ------------------------------------------------------------------
 
 const withHist = (opts = {}, h = historyFixture()) => ixsOf(savingsFixture({ ...opts, history: h }))
-const histOf = r => r.by_index.filter(x => x.label.endsWith(' · history'))
+const rowOf = (r, p) => r.by_index.find(x => x.plugin === p)
+const archived = r => r.by_index.filter(x => x.archive_calls)
 
 test('savings history: rows before a plugin\'s cutoff hour are added, later ones are not (no double counting)', () => {
   const base = savingsOf(ixsOf(savingsFixture())), sv = savingsOf(withHist())
   const a = ruleOf(sv, 'all', 2), b = ruleOf(base, 'all', 2)
-  const h = histOf(a)
-  assert.deepEqual(h.map(x => [x.label, x.calls, x.out_b, x.base_b, x.base_c, x.tag]), [
-    ['session-index · history', 14, 38000, 294504, 98, 'from archive'], // the 2026-12-02 row is not counted
-    ['code-index · history', 16, 35000, 273468, 91, 'from archive'],
-  ])
+  // one row per plugin: its live rows and repositories plus the archive's calls
+  assert.deepEqual(a.by_index.map(x => x.label).sort(), ['code-index', 'session-index', 'specs-index'])
+  for (const [p, calls, out_b, base_b, base_c] of [['session-index', 14, 38000, 294504, 98], ['code-index', 16, 35000, 273468, 91]]) { // the 2026-12-02 row is not counted
+    const x = rowOf(a, p), y = rowOf(b, p)
+    assert.deepEqual([x.archive_calls, x.calls - y.calls, x.out_b - y.out_b, x.base_b - y.base_b, x.base_c - y.base_c], [calls, calls, out_b, base_b, base_c], p)
+    assert.deepEqual([x.live_calls, x.zero], [y.calls, y.zero], 'found nothing counts live calls only')
+    assert.ok(!('tag' in x))
+  }
+  assert.deepEqual(rowOf(a, 'code-index').repos, [['api', 66], ['web', 25]])
+  assert.deepEqual(rowOf(a, 'session-index').repos, [], 'the session archive index has no repositories')
+  assert.equal(rowOf(a, 'specs-index').archive_calls, undefined)
   assert.equal(a.total.calls, b.total.calls + 30)
   assert.deepEqual([a.total.zero, a.total.live_calls], [b.total.zero, b.total.calls], 'found nothing counts live rows only')
-  assert.deepEqual(h.map(x => x.zero), [null, null])
   assert.equal(a.total.out_b, b.total.out_b + 73000)
   assert.equal(a.total.base_b, b.total.base_b + 567972)
   assert.equal(a.total.base_c, b.total.base_c + 189)
@@ -1926,20 +1932,19 @@ test('savings history: rows before a plugin\'s cutoff hour are added, later ones
   assert.equal(sv.first, '2026-11-22')
   assert.equal(a.days.find(d => d.day === '2026-12-02'), undefined, 'the row after the cutoff is not in the day series')
   // the 30 day window starts on 2026-11-22, so it holds all of it; 7 days hold none of it
-  assert.equal(histOf(ruleOf(sv, '30d', 2)).length, 2)
-  assert.equal(ruleOf(sv, '7d', 2).by_index.some(x => x.label.endsWith(' · history')), false)
+  assert.equal(archived(ruleOf(sv, '30d', 2)).length, 2)
+  assert.equal(archived(ruleOf(sv, '7d', 2)).length, 0)
 })
 
 test('savings history: a plugin with no ledger gets all of its history rows', () => {
   const ixs = withHist().map(ix => (ix.plugin === 'session-index' ? { ...ix, savings: undefined } : ix))
   // the session index has no ledger: the cutoff does not exist, the 2026-12-02 row counts too
   const sv = savingsOf(ixs)
-  const h = histOf(ruleOf(sv, 'all', 2)).find(x => x.label === 'session-index · history')
-  assert.deepEqual([h.calls, h.out_b, h.base_b], [21, 59000, 441756])
+  const h = rowOf(ruleOf(sv, 'all', 2), 'session-index')
+  assert.deepEqual([h.calls, h.archive_calls, h.live_calls, h.zero, h.out_b, h.base_b], [21, 21, 0, null, 59000, 441756])
   // a ledger that only has `since` and no rows is still a ledger: the cutoff is its start
   const empty = withHist().map(ix => (ix.plugin === 'session-index' ? { ...ix, savings: { ...ix.savings, rows: [] } } : ix))
-  const h2 = histOf(ruleOf(savingsOf(empty), 'all', 2)).find(x => x.label === 'session-index · history')
-  assert.equal(h2.calls, 14)
+  assert.equal(rowOf(ruleOf(savingsOf(empty), 'all', 2), 'session-index').archive_calls, 14)
 })
 
 test('savings history: the cutoff is the hour of the earliest `since` over the plugin\'s indexes', () => {
@@ -1948,20 +1953,22 @@ test('savings history: the cutoff is the hour of the earliest `since` over the p
   code[0].savings = { ...code[0].savings, since: '2026-11-24T16:30:00Z' }
   code[1].savings = { ...code[1].savings, since: '2026-11-24T18:00:00Z' }
   // earliest is 16:30, so the cutoff is hour 16: hour 15 is in, hours 16 and 22 are out
-  const h = histOf(ruleOf(savingsOf(ixs), 'all', 2)).find(x => x.label === 'code-index · history')
-  assert.deepEqual([h.calls, h.base_c], [8, 56])
+  const h = () => rowOf(ruleOf(savingsOf(ixs), 'all', 2), 'code-index')
+  const live = h().live_calls
+  assert.equal(h().archive_calls, 8)
+  assert.equal(h().calls, live + 8)
   code[0].savings = { ...code[0].savings, since: '2026-11-24T17:00:00Z' }
-  assert.equal(histOf(ruleOf(savingsOf(ixs), 'all', 2)).find(x => x.label === 'code-index · history').calls, 11, 'now hour 16 is before the cutoff')
+  assert.equal(h().archive_calls, 11, 'now hour 16 is before the cutoff')
 })
 
 test('savings history: history of another rule is never summed into the rule shown', () => {
   const base = savingsOf(ixsOf(savingsFixture()))
   const sv = savingsOf(withHist({}, historyFixture(1)))
   assert.equal(JSON.stringify(ruleOf(sv, 'all', 2).total), JSON.stringify(ruleOf(base, 'all', 2).total))
-  assert.equal(histOf(ruleOf(sv, 'all', 2)).length, 0)
+  assert.equal(archived(ruleOf(sv, 'all', 2)).length, 0)
   const r1 = ruleOf(sv, 'all', 1), b1 = ruleOf(base, 'all', 1)
   assert.equal(r1.total.calls, b1.total.calls + 30)
-  assert.equal(histOf(r1).length, 2)
+  assert.equal(archived(r1).length, 2)
   assert.ok(sv.indexer_params['1'] && sv.indexer_params['2'])
 })
 
@@ -1970,17 +1977,17 @@ test('savings history: a plugin installed but never called has a zero row; histo
   const r = ruleOf(savingsOf(ixs), 'all', 2)
   const z = r.by_index.filter(x => x.label === 'specs-index')
   assert.equal(z.length, 1)
-  assert.deepEqual([z[0].calls, z[0].zero, z[0].out_b, z[0].base_b, z[0].saved_bytes, z[0].saved_tokens, z[0].saved_calls], [0, 0, 0, 0, 0, 0, 0])
-  // a plugin whose only calls are history gets no extra zero row
+  assert.deepEqual([z[0].calls, z[0].zero, z[0].out_b, z[0].base_b, z[0].saved_bytes, z[0].saved_tokens, z[0].saved_calls], [0, null, 0, 0, 0, 0, 0])
+  // a plugin whose only calls are history has one row, not an extra zero row
   const noLedger = withHist().map(ix => (ix.plugin === 'code-index' ? { ...ix, savings: { ...ix.savings, rows: [] } } : ix))
-  const r2 = ruleOf(savingsOf(noLedger), 'all', 2)
-  assert.ok(r2.by_index.some(x => x.label === 'code-index · history'))
-  assert.ok(!r2.by_index.some(x => x.plugin === 'code-index' && x.calls === 0 && !x.label.endsWith('history')))
-  // two indexes of one plugin: one zero row only when neither has a row
+  const r2 = ruleOf(savingsOf(noLedger), 'all', 2).by_index.filter(x => x.plugin === 'code-index')
+  assert.equal(r2.length, 1)
+  assert.deepEqual([r2[0].calls > 0, r2[0].calls === r2[0].archive_calls, r2[0].zero, r2[0].repos], [true, true, null, []])
+  // two indexes of one plugin without a row: one zero row
   const web = ixsOf(savingsFixture()).map(ix => (ix.plugin === 'code-index' ? { ...ix, savings: { ...ix.savings, rows: [] } } : ix)).map(ix => (ix.plugin === 'code-index' ? { ...ix, id: ix.id + '2' } : ix))
-  const rows = ruleOf(savingsOf(web), 'all', 2).by_index.filter(x => x.plugin === 'code-index' && !x.label.endsWith('history'))
+  const rows = ruleOf(savingsOf(web), 'all', 2).by_index.filter(x => x.plugin === 'code-index')
   assert.equal(rows.length, 1)
-  assert.equal(rows[0].label, 'code-index')
+  assert.deepEqual([rows[0].label, rows[0].calls, rows[0].zero], ['code-index', 0, null])
 })
 
 test('savings history: history alone is enough for the view', () => {
@@ -1988,7 +1995,7 @@ test('savings history: history alone is enough for the view', () => {
   const sv = savingsOf(ixs)
   assert.ok(sv)
   const r = ruleOf(sv, 'all', 2)
-  assert.deepEqual(r.by_index.map(x => x.label).sort(), ['code-index · history', 'session-index · history', 'specs-index'])
+  assert.deepEqual(r.by_index.map(x => x.label).sort(), ['code-index', 'session-index', 'specs-index'])
   assert.equal(r.total.calls, 37) // no ledger anywhere: every history row counts
   assert.equal(sv.newest, '2026-12-02')
   assert.equal(savingsOf(ixs.map(({ tool_use, ...rest }) => rest)), null)
@@ -2038,10 +2045,12 @@ test('savings history: the page data and the console carry the history rows', t 
   assert.equal(r.status, 0, r.stderr)
   const D = pageData(out)
   assert.ok(D.indexes.every(ix => !('tool_use' in ix)))
-  assert.ok(ruleOf(D.sv, 'all', 2).by_index.some(x => x.label === 'session-index · history'))
+  assert.ok(ruleOf(D.sv, 'all', 2).by_index.some(x => x.label === 'session-index' && x.archive_calls > 0))
   assert.equal(D.sv.history.skipped_test_builds, 40)
   const html = fs.readFileSync(out, 'utf8')
-  assert.match(html, /from archive/)
+  assert.match(html, /from the session archive, \$\{fmt\(x\.live_calls\)\} logged live/)
+  assert.ok(!html.includes('from archive</') && !html.includes('· history'))
+  assert.ok(!run(c.args, c.dir).stdout.includes('· history'))
 })
 
 test('savings history: the tab and the console lines show with history and no ledger', t => {

@@ -114,17 +114,12 @@ export function savingsOf(indexes) {
   if (!src.length && !hist) return null
   const pluginOf = ix => ix.plugin || PLUGIN[ix.kind] || ix.kind
 
-  const ixList = [], rows = []
+  const rows = []
   for (const ix of src) {
     const kind = ix.kind
-    const e = { key: `${kind}|${ix.id}`, kind, id: String(ix.id ?? ''), plugin: pluginOf(ix) }
-    ixList.push(e)
+    const e = { kind, id: String(ix.id ?? ''), plugin: pluginOf(ix) }
     for (const r of Array.isArray(ix.savings.rows) ? ix.savings.rows : []) if (r && isDay(r.day) && finite(Number(r.rule))) rows.push({ e, ...r, rule: Number(r.rule) })
   }
-  const multi = {}
-  for (const e of ixList) multi[e.kind] = (multi[e.kind] || 0) + 1
-  for (const e of ixList) e.label = multi[e.kind] > 1 ? `${e.plugin} · ${e.id}` : e.plugin
-
   // History is added for the time before a plugin's own ledger starts: the hour of the earliest `since` of its indexes.
   // A plugin with no ledger takes all of it.
   const cutoff = {}
@@ -134,12 +129,10 @@ export function savingsOf(indexes) {
     const from = typeof b.since === 'string' && b.since.length >= 13 ? b.since.slice(0, 13) : own ? own + 'T00' : ''
     if (from && (!cutoff[pl] || from < cutoff[pl])) cutoff[pl] = from
   }
-  const histE = {}
   if (hist) {
     for (const r of hist.rows) {
       if (cutoff[r.plugin] && !(r.hour < cutoff[r.plugin])) continue
-      const e = histE[r.plugin] ||= { key: `history|${r.plugin}`, kind: 'history', id: r.plugin, plugin: r.plugin, label: `${r.plugin} · history`, tag: 'from archive' }
-      rows.push({ e, day: r.hour.slice(0, 10), rule: hist.rule, by: 'agent', hist: true, kind: opKind(r.op), op: r.op, calls: num(r.calls), zero: num(r.zero), out_b: num(r.out_b), base_b: num(r.base_b), base_c: num(r.base_c) })
+      rows.push({ e: { plugin: r.plugin }, day: r.hour.slice(0, 10), rule: hist.rule, by: 'agent', hist: true, kind: opKind(r.op), op: r.op, calls: num(r.calls), zero: num(r.zero), out_b: num(r.out_b), base_b: num(r.base_b), base_c: num(r.base_c) })
     }
   }
 
@@ -166,21 +159,22 @@ export function savingsOf(indexes) {
     const inP = rows.filter(r => r.day >= from)
     const rules = [...new Set(inP.map(r => r.rule))].sort((a, b) => b - a).map(rule => {
       const rs = inP.filter(r => r.rule === rule)
-      const total = acc(), byIx = new Map(), byDay = new Map()
+      // one row per plugin: every repository it indexes and its calls from the session archive
+      const total = acc(), byPlugin = new Map(), byDay = new Map()
       for (const r of rs) {
         add(total, r)
-        if (!byIx.has(r.e.key)) byIx.set(r.e.key, { e: r.e, a: acc() })
-        add(byIx.get(r.e.key).a, r)
+        if (!byPlugin.has(r.e.plugin)) byPlugin.set(r.e.plugin, { a: acc(), repos: new Map() })
+        const x = byPlugin.get(r.e.plugin)
+        add(x.a, r)
+        // the archive does not say which repository a call was in
+        if (!r.hist && r.by === 'agent' && (r.e.kind === 'code' || r.e.kind === 'specs')) x.repos.set(r.e.id, (x.repos.get(r.e.id) || 0) + num(r.calls))
         if (!byDay.has(r.day)) byDay.set(r.day, acc())
         add(byDay.get(r.day), r)
       }
       // every installed index plugin is visible: one without a single call in the period gets a zero row
-      for (const pl of installed) {
-        if ([...byIx.values()].some(x => x.e.plugin === pl)) continue
-        const ix = (indexes || []).find(i => i && pluginOf(i) === pl)
-        byIx.set(`zero|${pl}`, { e: { kind: ix.kind, id: '', plugin: pl, label: pl }, a: acc() })
-      }
-      const by_index = [...byIx.values()].map(({ e, a }) => ({ kind: e.kind, id: e.id, plugin: e.plugin, label: e.label, ...(e.tag ? { tag: e.tag } : {}), ...figures(a, arch), ...(e.kind === 'history' ? { zero: null } : {}), other: a.other }))
+      for (const pl of installed) if (!byPlugin.has(pl)) byPlugin.set(pl, { a: acc(), repos: new Map() })
+      // "found nothing" is known for live calls only
+      const by_index = [...byPlugin].map(([plugin, { a, repos }]) => ({ plugin, label: plugin, ...figures(a, arch), ...(a.calls > a.live ? { archive_calls: a.calls - a.live, repos: [...repos].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)) } : {}), ...(a.live ? {} : { zero: null }), other: a.other }))
         .sort((x, y) => y.net_tokens - x.net_tokens || (x.label < y.label ? -1 : 1))
       const dayRows = [...byDay.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([day, a]) => ({ day, calls: a.calls, out_b: a.out_b, base_b: a.base_b, saved_bytes: a.base_b - a.out_b, saved_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token, net_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token }))
       const t = figures(total, arch)
@@ -209,7 +203,7 @@ export function savingsOf(indexes) {
     indexer_params: Object.fromEntries(Object.entries(paramsByRule).map(([k, v]) => [k, { ...v.params, ...(v.conflict ? { conflict: true } : {}) }])),
     archive: { state: arch.state, index_calls: arch.index_calls, ...(arch.price_in != null ? { price_in_usd_per_mtok: arch.price_in } : {}) },
     calibration,
-    history: hist ? { rule: hist.rule, params: hist.params, skipped_test_builds: hist.skipped, calls: rows.filter(r => r.e.kind === 'history').reduce((n, r) => n + r.calls, 0) } : null,
+    history: hist ? { rule: hist.rule, params: hist.params, skipped_test_builds: hist.skipped, calls: rows.filter(r => r.hist).reduce((n, r) => n + r.calls, 0) } : null,
     periods,
     build: build.models ? build : null,
   }
