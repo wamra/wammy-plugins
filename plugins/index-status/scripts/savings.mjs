@@ -1,17 +1,19 @@
-// Savings view: what the indexes saved against a fixed "grep plus file reads" baseline.
+// Savings view: what the indexes saved against looking the same things up with grep and file reads.
 //
-// savingsOf() is a pure function of the status documents it is given: no clock, no file, no network. Every
-// index reports a `savings` block (rows per day, rule version, caller, kind) and the session index may add a
-// `tool_use` block from the session archive. Periods are counted back from the newest day present in the rows,
-// not from today, so the same input always gives the same output.
+//   saved bytes = lookups that found something x cost of one hunt - bytes the index returned
+//
+// savingsOf() is a pure function of the status documents and options it is given: no clock, no file, no network.
+// The calls come from the session archive (tool_use.history of session-index); without it, from the ledgers the
+// indexes keep themselves (the `savings` block of status). Periods are counted back from the newest day present
+// in the rows, not from today, so the same input always gives the same output.
 
-// Dashboard constants. Bumping `version` changes how the ledger bytes are turned into tokens.
-// The least a lookup that found something saves against: one grep hunt, the run of grep, read and find calls it takes
-// without an index. Measured 2026-12-30 over 7,071 hunts in one session archive: 21,036 bytes, 6.9 tool calls.
+// A hunt is the run of grep, read and find calls it takes to look something up without an index. These are the
+// cost used until this machine has measured its own, and the least a measured cost counts.
 export const HUNT_BYTES = 21036
 export const HUNT_CALLS = 7
+export const HUNT_MIN_N = 30 // a mean over fewer hunts is not used
 
-export const PARAMS = { version: 2, bytes_per_token: 4, calibration_tolerance: 0.05 }
+export const PARAMS = { version: 3, bytes_per_token: 4 }
 
 // Every indexer command the dashboard runs is tagged as run from the dashboard, so its calls are counted apart
 // from the calls an agent makes.
@@ -21,69 +23,58 @@ export const PERIODS = [{ id: '7d', days: 7, label: 'last 7 days' }, { id: '30d'
 
 const DAY = 864e5
 const isDay = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s)
+const isHour = s => typeof s === 'string' && /^\d{4}-\d\d-\d\dT\d\d$/.test(s)
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10)
 const num = x => (Number.isFinite(Number(x)) ? Number(x) : 0)
 const finite = x => typeof x === 'number' && Number.isFinite(x)
 const PLUGIN = { sessions: 'session-index', code: 'code-index', specs: 'specs-index' }
 
-// "N found nothing" counts live rows only; past calls have no known hit count, so it says so when they are in the total
-export const foundNothing = t => (t.live_calls === 0 ? '' : t.live_calls < t.calls ? `${t.zero.toLocaleString('en-US')} of ${plural(t.live_calls, 'live call')} found nothing` : `${t.zero.toLocaleString('en-US')} found nothing`)
 export const plural = (n, word) => `${Number(n).toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
+// "found nothing" is known only for the calls an index logged itself
+export const foundNothing = t => (t.live_calls ? `${t.zero.toLocaleString('en-US')} of ${plural(t.live_calls, 'live call')} found nothing` : '')
 
-// Past index calls from the session archive (tool_use.history), one row per (hour, plugin, op).
-const isHour = s => typeof s === 'string' && /^\d{4}-\d\d-\d\dT\d\d$/.test(s)
-const opKind = op => (op === 'search' ? 'search' : op === 'show' || op === 'chunks' ? 'open' : 'call')
+// Past index calls from the session archive, one row per (hour, plugin, op); null when it has none.
 function historyOf(tu) {
-  const h = tu && typeof tu.history === 'object' && tu.history ? tu.history : null
-  if (!h || !finite(Number(h.rule)) || !Array.isArray(h.rows)) return null
-  const rows = h.rows.filter(r => r && isHour(r.hour) && typeof r.plugin === 'string' && typeof r.op === 'string')
-  if (!rows.length) return null
-  return { rule: Number(h.rule), params: h.params && typeof h.params === 'object' ? h.params : null, skipped: num(h.skipped_test_builds), rows }
+  const rows = tu?.history?.rows
+  if (!Array.isArray(rows)) return null
+  const ok = rows.filter(r => r && isHour(r.hour) && typeof r.plugin === 'string')
+  return ok.length ? ok : null
 }
 
-const acc = () => ({ calls: 0, live: 0, zero: 0, out_b: 0, base_b: 0, base_c: 0, fu: 0, other: { human: 0, lab: 0, other: 0 } })
-
-function add(a, r) {
-  if (r.by !== 'agent') { a.other[r.by === 'human' || r.by === 'lab' ? r.by : 'other'] += num(r.calls); return }
-  a.calls += num(r.calls)
-  if (!r.hist) { a.live += num(r.calls); a.zero += num(r.zero) } // a past call's hit count is not known
-  // a lookup with a recorded baseline counts at least one hunt per call that found something; opens have none
-  const hunts = num(r.base_b) > 0 ? Math.max(0, num(r.calls) - num(r.zero)) : 0
-  a.out_b += num(r.out_b); a.base_b += Math.max(num(r.base_b), hunts * HUNT_BYTES); a.base_c += Math.max(num(r.base_c), hunts * HUNT_CALLS)
-  if (r.kind === 'search' || r.kind === 'call') a.fu += num(r.calls) // the calls after which a plain file read may follow
-}
-
-// What the session archive says about the calls to an index (all absent without `tool_use`).
-function archiveOf(tu) {
-  const ic = tu && typeof tu.index_calls === 'object' && tu.index_calls ? tu.index_calls : null
-  if (!ic) return { state: 'none', read_b_after: null, price_in: null, index_calls: null }
-  const priced = finite(ic.price_in_usd_per_mtok)
+// The cost of one lookup without an index: the override, else this machine's mean hunt (never below the built-in
+// one), else the built-in one, which is then "uncalibrated".
+function huntOf(tu, override) {
+  const h = tu?.hunt, n = num(h?.n)
+  const mean_bytes = finite(h?.mean_bytes) ? h.mean_bytes : null, mean_calls = finite(h?.mean_calls) ? h.mean_calls : null
+  const measured = n >= HUNT_MIN_N && mean_bytes != null
+  const set = finite(override) && override > 0
   return {
-    state: priced ? 'priced' : 'unpriced',
-    read_b_after: finite(ic.read_b_after_mean) ? ic.read_b_after_mean : null,
-    price_in: priced ? ic.price_in_usd_per_mtok : null,
-    index_calls: { calls: num(ic.calls), result_b_mean: num(ic.result_b_mean), reads_after_mean: num(ic.reads_after_mean), read_b_after_mean: num(ic.read_b_after_mean) },
+    bytes: set ? override : measured ? Math.max(mean_bytes, HUNT_BYTES) : HUNT_BYTES,
+    calls: measured && mean_calls != null ? Math.max(mean_calls, HUNT_CALLS) : HUNT_CALLS,
+    source: set ? 'override' : measured ? 'measured' : 'uncalibrated',
+    n, mean_bytes, mean_calls,
   }
 }
 
-// saved = baseline - what the index produced, signed and never clamped. Dollars exist only with archive prices.
-function figures(a, arch) {
-  const saved_bytes = a.base_b - a.out_b
-  const f = { calls: a.calls, live_calls: a.live, zero: a.zero, out_b: a.out_b, base_b: a.base_b, base_c: a.base_c, saved_bytes, saved_pct: a.base_b ? (saved_bytes / a.base_b) * 100 : null, saved_tokens: saved_bytes / PARAMS.bytes_per_token, saved_calls: a.base_c - a.calls }
-  if (arch.read_b_after != null) {
-    f.followup_bytes = arch.read_b_after * a.fu
-    f.followup_tokens = f.followup_bytes / PARAMS.bytes_per_token
-    f.tokens_after_followup = f.saved_tokens - f.followup_tokens
+const acc = () => ({ calls: 0, hits: 0, out_b: 0, live: 0, zero: 0, other: { human: 0, lab: 0, other: 0 } })
+
+// A row counts in up to two ways: `source` rows give calls, lookups and returned bytes; ledger rows of an agent
+// give the live found-nothing count. Ledger rows of anyone else are only counted apart.
+function add(a, r) {
+  if (r.other) { a.other[r.other] += r.calls; return }
+  if (r.source) { a.calls += r.calls; a.hits += r.hits; a.out_b += r.out_b }
+  if (r.live) { a.live += r.calls; a.zero += r.zero }
+}
+
+// saved = baseline - what the index returned, signed and never clamped. Dollars exist only with archive prices.
+function figures(a, hunt, price) {
+  const base_b = a.hits * hunt.bytes, base_c = a.hits * hunt.calls
+  const saved_bytes = base_b - a.out_b, saved_tokens = saved_bytes / PARAMS.bytes_per_token
+  return {
+    calls: a.calls, live_calls: a.live, zero: a.zero, lookups_found: a.hits, out_b: a.out_b, base_b, base_c,
+    saved_bytes, saved_pct: base_b ? (saved_bytes / base_b) * 100 : null, saved_tokens, saved_calls: base_c - a.calls,
+    ...(price != null ? { usd: (saved_tokens * price) / 1e6 } : {}),
   }
-  // the lead figure is baseline - output, before follow-up reads; the figure after them is shown beside it
-  f.net_tokens = f.saved_tokens
-  f.net_bytes = f.net_tokens * PARAMS.bytes_per_token
-  if (arch.price_in != null) {
-    f.usd = (f.saved_tokens * arch.price_in) / 1e6
-    if (f.followup_tokens != null) { f.followup_usd = (f.followup_tokens * arch.price_in) / 1e6; f.usd_after_followup = f.usd - f.followup_usd }
-    f.net_usd = f.usd
-  }
-  return f
 }
 
 export const fmtTok = n => {
@@ -92,95 +83,65 @@ export const fmtTok = n => {
 }
 const signTok = n => (n > 0 ? '+' : '') + fmtTok(n)
 
-// The rule the indexers measured with (their `params`) against what the session archive measured.
-function calibrationOf(tu, params) {
-  const cal = tu && typeof tu.calibration === 'object' ? tu.calibration : null
-  if (!cal || !params) return { state: 'none', items: [], tolerance: PARAMS.calibration_tolerance }
-  const pair = (label, unit, indexer, archive, round) => ({ label, unit, indexer: finite(indexer) ? indexer : null, archive: finite(archive) ? archive : null, ok: finite(indexer) && finite(archive) && (round ? Math.round(archive) === indexer : indexer !== 0 ? Math.abs(archive - indexer) / indexer <= PARAMS.calibration_tolerance + 1e-9 : archive === 0) })
-  // means are compared within the tolerance; the number of reads per grep is a whole number in the rule, so the mean is rounded to it
-  const items = [
-    pair('grep result', ' B', params.grep_bytes, cal.grep_b_mean, false),
-    pair('file read', ' B', params.read_cap, cal.read_b_mean, false),
-    pair('reads after a grep', '', params.read_files, cal.reads_after_grep_mean, true),
-  ]
-  const state = items.some(i => i.indexer == null || i.archive == null) ? 'none' : items.every(i => i.ok) ? 'calibrated' : 'differs'
-  return { state, items, tolerance: PARAMS.calibration_tolerance }
-}
-
-export function savingsOf(indexes) {
+export function savingsOf(indexes, { huntBytes } = {}) {
   const src = (indexes || []).filter(ix => ix && ix.savings && typeof ix.savings === 'object')
   const tu = ((indexes || []).find(ix => ix && ix.tool_use && typeof ix.tool_use === 'object') || {}).tool_use || null
   const hist = historyOf(tu)
   if (!src.length && !hist) return null
   const pluginOf = ix => ix.plugin || PLUGIN[ix.kind] || ix.kind
 
+  const ledger = []
+  for (const ix of src) for (const r of Array.isArray(ix.savings.rows) ? ix.savings.rows : []) if (r && isDay(r.day)) ledger.push({ plugin: pluginOf(ix), r })
+
+  // how often a plugin's calls found nothing, from its own agent rows: the archive has no hit count
+  const seen = {}
+  for (const { plugin, r } of ledger) {
+    if (r.by !== 'agent') continue
+    const x = (seen[plugin] ||= { calls: 0, zero: 0 })
+    x.calls += num(r.calls); x.zero += num(r.zero)
+  }
+  const foundRate = pl => (seen[pl]?.calls ? Math.max(0, 1 - seen[pl].zero / seen[pl].calls) : 1)
+
+  // A lookup is a call of an op that has a baseline (searches and the like; not opens). The baseline's size is
+  // not used.
   const rows = []
-  for (const ix of src) {
-    const kind = ix.kind
-    const e = { kind, id: String(ix.id ?? ''), plugin: pluginOf(ix) }
-    for (const r of Array.isArray(ix.savings.rows) ? ix.savings.rows : []) if (r && isDay(r.day) && finite(Number(r.rule))) rows.push({ e, ...r, rule: Number(r.rule) })
+  for (const { plugin, r } of ledger) {
+    const calls = num(r.calls), zero = num(r.zero)
+    if (r.by !== 'agent') { rows.push({ plugin, day: r.day, calls, other: r.by === 'human' || r.by === 'lab' ? r.by : 'other' }); continue }
+    rows.push({ plugin, day: r.day, calls, zero, out_b: num(r.out_b), hits: num(r.base_b) > 0 ? Math.max(0, calls - zero) : 0, source: !hist, live: true })
   }
-  // History is added for the time before a plugin's own ledger starts: the hour of the earliest `since` of its indexes.
-  // A plugin with no ledger takes all of it.
-  const cutoff = {}
-  for (const ix of src) {
-    const pl = pluginOf(ix), b = ix.savings
-    const own = (Array.isArray(b.rows) ? b.rows : []).map(r => r && r.day).filter(isDay).sort()[0]
-    const from = typeof b.since === 'string' && b.since.length >= 13 ? b.since.slice(0, 13) : own ? own + 'T00' : ''
-    if (from && (!cutoff[pl] || from < cutoff[pl])) cutoff[pl] = from
-  }
-  if (hist) {
-    for (const r of hist.rows) {
-      if (cutoff[r.plugin] && !(r.hour < cutoff[r.plugin])) continue
-      rows.push({ e: { plugin: r.plugin }, day: r.hour.slice(0, 10), rule: hist.rule, by: 'agent', hist: true, kind: opKind(r.op), op: r.op, calls: num(r.calls), zero: num(r.zero), out_b: num(r.out_b), base_b: num(r.base_b), base_c: num(r.base_c) })
-    }
+  for (const r of hist || []) {
+    const calls = num(r.calls)
+    rows.push({ plugin: r.plugin, day: r.hour.slice(0, 10), calls, out_b: num(r.out_b), hits: num(r.base_b) > 0 ? calls * foundRate(r.plugin) : 0, source: true })
   }
 
   const days = rows.map(r => r.day).sort()
   const newest = days.length ? days[days.length - 1] : '', first = days.length ? days[0] : ''
-  const arch = archiveOf(tu)
-
-  // the indexers' own constants, per rule: a block states the parameters of its current rule only
-  const paramsByRule = {}
-  for (const ix of src) {
-    const b = ix.savings
-    if (b.params && typeof b.params === 'object' && finite(Number(b.rule))) {
-      const k = String(Number(b.rule)), j = JSON.stringify(b.params)
-      if (!paramsByRule[k]) paramsByRule[k] = { params: b.params, conflict: false, json: j }
-      else if (paramsByRule[k].json !== j) paramsByRule[k].conflict = true
-    }
-  }
-  if (hist && hist.params && !paramsByRule[String(hist.rule)]) paramsByRule[String(hist.rule)] = { params: hist.params, conflict: false, json: JSON.stringify(hist.params) }
-  const installed = [...new Set(src.map(pluginOf).concat((indexes || []).filter(ix => ix && typeof ix === 'object').map(pluginOf)))]
-  const rulesAll = [...new Set(rows.map(r => r.rule))].sort((a, b) => b - a)
+  const hunt = huntOf(tu, huntBytes)
+  const price = finite(tu?.index_calls?.price_in_usd_per_mtok) ? tu.index_calls.price_in_usd_per_mtok : null
+  const installed = [...new Set((indexes || []).filter(ix => ix && typeof ix === 'object').map(pluginOf))]
 
   const periods = PERIODS.map(p => {
     const from = !newest ? '' : p.id === 'all' ? first : addDays(newest, -(p.days - 1))
     const inP = rows.filter(r => r.day >= from)
-    const rules = [...new Set(inP.map(r => r.rule))].sort((a, b) => b - a).map(rule => {
-      const rs = inP.filter(r => r.rule === rule)
-      // one row per plugin: every repository it indexes and its calls from the session archive
-      const total = acc(), byPlugin = new Map(), byDay = new Map()
-      for (const r of rs) {
-        add(total, r)
-        if (!byPlugin.has(r.e.plugin)) byPlugin.set(r.e.plugin, { a: acc(), repos: new Map() })
-        const x = byPlugin.get(r.e.plugin)
-        add(x.a, r)
-        // the archive does not say which repository a call was in
-        if (!r.hist && r.by === 'agent' && (r.e.kind === 'code' || r.e.kind === 'specs')) x.repos.set(r.e.id, (x.repos.get(r.e.id) || 0) + num(r.calls))
-        if (!byDay.has(r.day)) byDay.set(r.day, acc())
-        add(byDay.get(r.day), r)
-      }
-      // every installed index plugin is visible: one without a single call in the period gets a zero row
-      for (const pl of installed) if (!byPlugin.has(pl)) byPlugin.set(pl, { a: acc(), repos: new Map() })
-      // "found nothing" is known for live calls only
-      const by_index = [...byPlugin].map(([plugin, { a, repos }]) => ({ plugin, label: plugin, ...figures(a, arch), ...(a.calls > a.live ? { archive_calls: a.calls - a.live, repos: [...repos].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)) } : {}), ...(a.live ? {} : { zero: null }), other: a.other }))
-        .sort((x, y) => y.net_tokens - x.net_tokens || (x.label < y.label ? -1 : 1))
-      const dayRows = [...byDay.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([day, a]) => ({ day, calls: a.calls, out_b: a.out_b, base_b: a.base_b, saved_bytes: a.base_b - a.out_b, saved_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token, net_tokens: (a.base_b - a.out_b) / PARAMS.bytes_per_token }))
-      const t = figures(total, arch)
-      return { rule, total: t, by_index, days: dayRows, other: total.other }
+    // one row per plugin, summed over its repositories
+    const total = acc(), byPlugin = new Map(), byDay = new Map()
+    for (const r of inP) {
+      add(total, r)
+      if (!byPlugin.has(r.plugin)) byPlugin.set(r.plugin, acc())
+      add(byPlugin.get(r.plugin), r)
+      if (!byDay.has(r.day)) byDay.set(r.day, acc())
+      add(byDay.get(r.day), r)
+    }
+    // every installed index plugin is visible: one without a single call in the period gets a zero row
+    for (const pl of installed) if (!byPlugin.has(pl)) byPlugin.set(pl, acc())
+    const by_index = [...byPlugin].map(([plugin, a]) => ({ plugin, label: plugin, ...figures(a, hunt, price), ...(a.live ? {} : { zero: null }), other: a.other }))
+      .sort((x, y) => y.saved_tokens - x.saved_tokens || (x.label < y.label ? -1 : 1))
+    const dayRows = [...byDay].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([day, a]) => {
+      const { calls, out_b, base_b, saved_bytes, saved_tokens } = figures(a, hunt, null)
+      return { day, calls, out_b, base_b, saved_bytes, saved_tokens }
     })
-    return { id: p.id, label: p.label, from, to: newest, rules }
+    return { id: p.id, label: p.label, from, to: newest, total: inP.length ? figures(total, hunt, price) : null, by_index, days: dayRows, other: total.other }
   })
 
   // what building the indexes cost: the measured speed of every model, all time (the daily series carries no tokens)
@@ -192,34 +153,29 @@ export function savingsOf(indexes) {
     if (s.since && (!build.since || s.since < build.since)) build.since = s.since
   }
 
-  const newestRule = rulesAll[0]
-  const cur = paramsByRule[String(newestRule)] || null
-  const calibration = calibrationOf(tu, cur && cur.params)
   return {
     params: PARAMS,
-    hunt: { bytes: HUNT_BYTES, calls: HUNT_CALLS },
+    hunt,
+    source: hist ? 'archive' : 'ledger',
     newest, first,
-    rules: rulesAll,
-    indexer_params: Object.fromEntries(Object.entries(paramsByRule).map(([k, v]) => [k, { ...v.params, ...(v.conflict ? { conflict: true } : {}) }])),
-    archive: { state: arch.state, index_calls: arch.index_calls, ...(arch.price_in != null ? { price_in_usd_per_mtok: arch.price_in } : {}) },
-    calibration,
-    history: hist ? { rule: hist.rule, params: hist.params, skipped_test_builds: hist.skipped, calls: rows.filter(r => r.hist).reduce((n, r) => n + r.calls, 0) } : null,
+    ...(price != null ? { price_in_usd_per_mtok: price } : {}),
     periods,
     build: build.models ? build : null,
   }
 }
 
-// A few console lines for the 30-day figure of the newest rule (nothing when there is no data in that period).
+const HUNT_WORDS = { measured: 'measured', uncalibrated: 'uncalibrated', override: 'set by INDEX_STATUS_HUNT_BYTES' }
+
+// A few console lines for the 30-day figure (nothing when there is no data in that period).
 export function savingsLines(sv) {
-  if (!sv) return []
-  const p = sv.periods.find(x => x.id === '30d'), r = p && p.rules[0]
-  if (!r) return []
-  const t = r.total, L = []
-  L.push(`${t.net_tokens < 0 ? 'cost' : 'saved'} ${fmtTok(Math.abs(t.net_tokens))} tokens net in the ${p.label} (estimated, rule ${r.rule}) · ${plural(t.calls, 'agent call')}${foundNothing(t) ? ' · ' + foundNothing(t) : ''}`)
-  L.push(`output measured ${fmtTok(t.out_b / PARAMS.bytes_per_token)} tokens · grep and reads would have been ${fmtTok(t.base_b / PARAMS.bytes_per_token)}${t.followup_tokens != null ? ` · follow-up reads ${fmtTok(t.followup_tokens)} · after them ${fmtTok(t.tokens_after_followup)}` : ''} (estimated)`)
-  if (r.by_index.length > 1) L.push(r.by_index.slice(0, 3).map(x => `${x.label} ${signTok(x.net_tokens)}`).join(' · '))
-  if (t.net_usd != null) L.push(`about $${t.net_usd < 0 ? "-" : ""}${Math.abs(t.net_usd).toFixed(2)} of input at the archive price (estimate, from the session archive)`)
-  const o = r.other.human + r.other.lab + r.other.other
+  const p = sv?.periods.find(x => x.id === '30d'), t = p?.total
+  if (!t) return []
+  const L = []
+  L.push(`${t.saved_tokens < 0 ? 'cost' : 'saved'} ${fmtTok(Math.abs(t.saved_tokens))} tokens net in the ${p.label} (estimated) · ${plural(t.calls, 'agent call')}${foundNothing(t) ? ' · ' + foundNothing(t) : ''}`)
+  L.push(`output measured ${fmtTok(t.out_b / PARAMS.bytes_per_token)} tokens · grep and reads would have been ${fmtTok(t.base_b / PARAMS.bytes_per_token)} (estimated) · ${Math.round(sv.hunt.bytes).toLocaleString('en-US')} B a lookup, ${HUNT_WORDS[sv.hunt.source]}`)
+  if (p.by_index.length > 1) L.push(p.by_index.slice(0, 3).map(x => `${x.label} ${signTok(x.saved_tokens)}`).join(' · '))
+  if (t.usd != null) L.push(`about $${t.usd < 0 ? '-' : ''}${Math.abs(t.usd).toFixed(2)} of input at the archive price (estimate, from the session archive)`)
+  const o = p.other.human + p.other.lab + p.other.other
   if (o) L.push(`${plural(o, 'call')} by people or the dashboard ${o === 1 ? 'is' : 'are'} not counted`)
   return L
 }

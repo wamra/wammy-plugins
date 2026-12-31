@@ -76,7 +76,7 @@ One page for the three indexes.
 
 | Plugin | Version | What you get |
 |---|---|---|
-| [`index-status`](plugins/index-status) | 1.13.0 | A console summary and a live local dashboard: what is indexed, waiting or failed, buttons to run the index commands, a search lab that explains a query, and a **Savings** tab. |
+| [`index-status`](plugins/index-status) | 2.0.0 | A console summary and a live local dashboard: what is indexed, waiting or failed, buttons to run the index commands, a search lab that explains a query, and a **Savings** tab. |
 
 ```
 /index-status:index-status serve

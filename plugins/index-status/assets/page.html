@@ -195,9 +195,8 @@ td .sb{display:inline-block;height:9px;background:var(--teal);vertical-align:mid
 .svfig{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 28px;border-top:2px solid var(--ink);margin-top:14px}
 .svf{padding:12px 0 14px;border-bottom:1px solid var(--rule)}
 .svf .l{font-size:12.5px;color:var(--mut)}
-.svf .v{font-size:28px;font-weight:500;letter-spacing:-.02em;line-height:1.15;margin:3px 0 2px;white-space:nowrap}
+.svf .v{font-size:28px;font-weight:500;letter-spacing:-.02em;line-height:1.15;margin:3px 0 0;white-space:nowrap}
 .svf .v small{font-size:13px;color:var(--mut);font-weight:400;letter-spacing:0}
-.svf .n{font-size:12.5px;color:var(--mut);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .svf.cost .v,.svc{color:var(--amber)}
 .svt{display:inline-block;font-size:11px;border:1px solid var(--rule2);border-radius:3px;padding:0 5px;margin-left:6px;color:var(--mut);vertical-align:1px;white-space:nowrap;font-weight:400;letter-spacing:0}
 .svt.m{border-color:var(--teal);color:var(--teal)}
@@ -205,6 +204,7 @@ td .sb{display:inline-block;height:9px;background:var(--teal);vertical-align:mid
 .svd{margin-top:30px;border-top:2px solid var(--ink);padding-top:12px}
 .svd svg{display:block;overflow:visible}
 .svx{margin-top:10px;font-size:13px}
+.svtab th .ib{min-height:0}
 @media(max-width:1000px){.svfig{grid-template-columns:repeat(2,minmax(0,1fr))}.svtab .svh{display:none}}
 @media(max-width:640px){.svfig{gap:0 16px}.svf .v{font-size:24px}.svtab .svh2,.svtab .svh3,.svtab .sb{display:none}.svtab th .svt{display:block;margin:2px 0 0;width:max-content}.svtab th,.svtab td{padding-left:4px;padding-right:4px}.svtab th:first-child,.svtab td:first-child{padding-left:0}.svtab th .svt{margin-left:auto}.svtab td:first-child .svt{display:block;margin:2px 0 0;width:max-content}}
 #savings{padding-top:14px}
@@ -703,8 +703,8 @@ let drawModels=()=>{};
 }
 
 /* ---------- savings ---------- */
-/* What index calls saved against a fixed baseline (grep plus file reads). Every figure comes from the server's
-   pure function of the ledgers (D.sv); this block only draws. A rule change is a separate series, never a sum. */
+/* What index calls saved against grep plus file reads. Every figure comes from the server's pure function of the
+   status documents (D.sv); this block only draws. */
 let drawSavings=()=>{};
 const SV=D.sv;
 {if(SV){
@@ -718,23 +718,24 @@ const SV=D.sv;
  const pc=v=>{if(v==null)return '\u2013';const n=Math.round(v);return (n<0?MI:'')+Math.abs(n)+'%'};
  const M='<span class="svt m">measured</span>',E='<span class="svt">estimated</span>';
  const DAY=864e5,ut=d=>Date.parse(d+'T00:00:00Z');
- let per='30d',rl=null;try{per=sessionStorage.getItem('ixs-sper')||'30d'}catch(e){}
+ let per='30d';try{per=sessionStorage.getItem('ixs-sper')||'30d'}catch(e){}
  if(!SV.periods.some(p=>p.id===per))per='30d';
- const cur=()=>{const p=SV.periods.find(x=>x.id===per),r=p.rules.find(x=>x.rule===rl)||p.rules[0]||null;return {p,r}};
+ const cur=()=>SV.periods.find(x=>x.id===per);
  let infos=[];
- const fig=(label,value,tag,note,info,cost)=>`<div class="svf${cost?' cost':''}"><div class="l">${label}${tag} <button type="button" class="ib" data-info="${infos.push(`<b>${label}</b><br>${info}`)-1}" aria-label="About ${label}">i</button></div><div class="v num">${value}</div><div class="n">${note||'&nbsp;'}</div></div>`;
- const params=rule=>{const q=SV.indexer_params[String(rule)];return q?`grep result ${fmt(q.grep_bytes)} B, file read cap ${fmt(q.read_cap)} B, ${fmt(q.read_files)} file read per grep, tool output cap ${fmt(q.tool_output_cap)} B${q.conflict?' (the indexers disagree)':''}`:'not reported for this rule (a ledger states the parameters of its current rule only)'};
- const hparams=()=>{const q=SV.history.params;return q?`one grep result of ${fmt(q.grep_bytes)} B plus ${pl(q.read_files,'file read')} of up to ${fmt(q.read_cap)} B`:'the indexers\' rule'};
- const tipHtml=r=>`<b>How this is counted</b><br>Rule version ${r?r.rule:SV.rules[0]}. Indexer parameters: ${esc(params(r?r.rule:SV.rules[0]))}.<br>Dashboard: PARAMS version ${SV.params.version}, ${SV.params.bytes_per_token} bytes per token, calibration tolerance ${Math.round(SV.params.calibration_tolerance*100)}% (the indexer parameters count as calibrated when each is within it of the archive's mean).<br><br>Baseline: what grep plus reading the matched files would have put in the context (estimated). A lookup with a recorded baseline counts at least ${fmt(SV.hunt.bytes)} B and ${SV.hunt.calls} tool calls for each call that found something: one grep hunt (consecutive grep, read and find calls), measured 2026-12-30 over 7,071 hunts in one session archive at ${fmt(SV.hunt.bytes)} B and 6.9 calls on average. A larger recorded baseline is kept. Output: bytes the index wrote at the command line (measured at the CLI; the plugin tools reformat it).<br><br>Net saved tokens = (baseline &minus; output) &divide; ${SV.params.bytes_per_token} over search, open and call rows, before follow-up reads, never clamped, so a loss shows as negative. Saved calls = baseline calls &minus; calls.<br><br>% saved = (baseline &minus; output) &divide; baseline, before follow-up reads; &ndash; when there is no baseline.<br><br>Amber is a cost: more output than baseline.<br><br>Only agent calls count. Calls by people, the dashboard and others are listed apart.<br><br>Follow-up reads = mean bytes read after an index call &times; lookups (searches and calls, live and from the archive; not opens, show or chunks). They are not taken off the net figure; the tile After follow-up reads shows it with them taken off. Dollars need prices from the session archive: dollars = net saved tokens &times; input price. Without prices there is no dollar figure.<br><br>Days count back from the newest day in the ledgers.${SV.history?`<br><br><b>From archive</b><br>Each row also counts the index calls from before a plugin's own ledger started, read from the session archive (the (i) on a row gives the split). Their recorded baseline is fixed per call (${esc(hparams())}), with the same grep hunt minimum. Show and chunks calls have no baseline. Builds of the tool under test are left out (${pl(SV.history.skipped_test_builds,'call')}). Shown only for rule ${SV.history.rule}.`:''}`;
+ const about=(name,html)=>`<button type="button" class="ib" data-info="${infos.push(`<b>${name}</b><br>${html}`)-1}" aria-label="About ${name}">i</button>`;
+ const fig=(label,value,tag,info,cost)=>`<div class="svf${cost?' cost':''}"><div class="l">${label}${tag} ${about(label,info)}</div><div class="v num">${value}</div></div>`;
+ const HU=SV.hunt,cost=fmt(Math.round(HU.bytes))+' B';
+ const how={measured:`measured on this machine (${fmt(HU.n)} grep hunts, never counted below 21,036 B)`,uncalibrated:'uncalibrated (the built-in figure; this machine has no measurement yet)',override:'your own figure from INDEX_STATUS_HUNT_BYTES'}[HU.source];
+ const tipHtml=()=>`<b>How this is counted</b><br>Saved tokens = (lookups that found something &times; ${cost} &minus; bytes the index returned) &divide; ${SV.params.bytes_per_token}. The ${cost} a lookup is ${how}.`;
  function explain(b,html,width){const open=()=>{const r=b.getBoundingClientRect(),w=Math.min(width,innerWidth-24);tip.style.maxWidth=w+'px';showTip({clientX:Math.max(0,Math.min(r.left,innerWidth-w-22)),clientY:r.bottom},html());for(let f=12.5;tip.offsetHeight>innerHeight-16&&f>9;)tip.style.fontSize=(f-=.5)+'px';tip.style.top=Math.max(8,Math.min(parseFloat(tip.style.top),innerHeight-tip.offsetHeight-8))+'px'},close=()=>{hideTip();tip.style.maxWidth=tip.style.fontSize=''};
   b.onmouseenter=b.onfocus=b.onclick=open;b.onmouseleave=b.onblur=close;b.onkeydown=e=>{if(e.key==='Escape')close()}}
  {const b=document.createElement('button');b.type='button';b.className='ib';b.textContent='i';b.setAttribute('aria-label','How the savings are counted');
-  explain(b,()=>tipHtml(cur().r),680);$('sv-when').append(b)}
+  explain(b,tipHtml,360);$('sv-when').append(b)}
 
- function chart(host,p,r){const W=host.clientWidth||600,H=150,top=16,bot=18;
+ function chart(host,p){const W=host.clientWidth||600,H=150,top=16,bot=18;
   const from=ut(p.from),to=ut(p.to),n0=Math.round((to-from)/DAY)+1,n=Math.min(n0,400),x0=to-(n-1)*DAY,bw=W/n;
-  const by=Object.fromEntries(r.days.map(d=>[d.day,d])),key=t=>new Date(t).toISOString().slice(0,10);
-  const vals=Array.from({length:n},(_,i)=>{const k=key(x0+i*DAY);return {k,v:by[k]?by[k].net_tokens:0,d:by[k]||null}});
+  const by=Object.fromEntries(p.days.map(d=>[d.day,d])),key=t=>new Date(t).toISOString().slice(0,10);
+  const vals=Array.from({length:n},(_,i)=>{const k=key(x0+i*DAY);return {k,v:by[k]?by[k].saved_tokens:0,d:by[k]||null}});
   const mp=Math.max(0,...vals.map(d=>d.v)),mn=Math.max(0,...vals.map(d=>-d.v)),span=Math.max(1,mp+mn),ph=H-top-bot;
   const base=top+(mn>0?ph*mp/span:ph),sc=ph/span;
   const rects=vals.map((d,i)=>d.v?`<rect data-i="${i}" x="${(i*bw+(bw>3?.5:0)).toFixed(2)}" y="${(d.v>0?base-d.v*sc:base).toFixed(2)}" width="${Math.max(1,bw-(bw>3?1:0)).toFixed(2)}" height="${Math.max(1.5,Math.abs(d.v)*sc).toFixed(2)}" fill="${d.v>0?'var(--teal)':'var(--amber)'}"/>`:'').join('');
@@ -747,39 +748,32 @@ const SV=D.sv;
    ${ticks.map(i=>`<text x="${(i*bw+bw/2).toFixed(1)}" y="${H-3}" text-anchor="${i===0?'start':'middle'}">${dfmt(day(vals[i].k))}</text>`).join('')}</svg>`;
   host.querySelectorAll('rect[data-i]').forEach(el=>{const d=vals[+el.dataset.i];el.onmousemove=e=>showTip(e,`<b>${dfmt(day(d.k),{weekday:'short'})}</b><br>Net <b>${stok(d.v)}</b> tokens (estimated)<br>${pl(d.d.calls,'agent call')}<br>Output ${byt(d.d.out_b)} (measured)<br>Baseline ${byt(d.d.base_b)} (estimated)`);el.onmouseleave=hideTip})}
 
- drawSavings=()=>{const {p,r}=cur(),body=$('sv-body');
+ drawSavings=()=>{const p=cur(),body=$('sv-body');
   $('sv-sub').textContent=p.from?`${dfmt(day(p.from))} \u2013 ${dfmt(day(p.to),{year:'numeric'})}`:'No calls yet';
-  const seg=(attr,items,sel)=>`<div class="seg" role="group" aria-label="${attr==='per'?'Period':'Rule version'}">${items.map(([k,l])=>`<button data-${attr}="${k}" aria-pressed="${String(k)===String(sel)}">${l}</button>`).join('')}</div>`;
-  $('sv-ctl').innerHTML=`${p.rules.length>1?seg('rule',p.rules.map(x=>[x.rule,'Rule '+x.rule]),r.rule):''}${seg('per',SV.periods.map(x=>[x.id,{'7d':'7 days','30d':'30 days',all:'All time'}[x.id]]),per)}`;
-  let h='';
-  if(!r){body.innerHTML=h+`<div class="wait"><b>No agent call in this period.</b></div>`;wire();return}
-  const t=r.total,neg=t.net_tokens<0,o=r.other,oth=o.human+o.lab+o.other,ar=SV.archive;
+  $('sv-ctl').innerHTML=`<div class="seg" role="group" aria-label="Period">${SV.periods.map(x=>`<button data-per="${x.id}" aria-pressed="${x.id===per}">${{'7d':'7 days','30d':'30 days',all:'All time'}[x.id]}</button>`).join('')}</div>`;
+  const t=p.total;
+  if(!t){body.innerHTML=`<div class="wait"><b>No agent call in this period.</b></div>`;wire();return}
+  const neg=t.saved_tokens<0,o=p.other,oth=o.human+o.lab+o.other;
   infos=[];
-  const nothing=t.live_calls===0?'':`<br><br>${fmt(t.zero)} of ${t.live_calls<t.calls?pl(t.live_calls,'live call'):pl(t.calls,'call')} found nothing.`;
-  const f=[fig('% saved',pc(t.saved_pct),E,t.base_b?`${byt(t.net_bytes)} of ${byt(t.base_b)}`:'','(baseline &minus; output) &divide; baseline, before follow-up reads. &ndash; without a baseline.',neg),
-   fig('Net saved',`${stok(t.net_tokens)}<small> tokens</small>`,E,`${byt(t.net_bytes)} · ${stok(t.saved_calls)} ${Math.abs(t.saved_calls)===1?'call':'calls'}`,`(baseline &minus; output) &divide; ${SV.params.bytes_per_token} bytes per token, before follow-up reads. Saved calls = baseline calls &minus; calls.`,neg),
-   fig('Index output',byt(t.out_b),M,pl(t.calls,'agent call'),`Bytes the index printed at the command line.${nothing}`),
-   fig('Grep and reads',byt(t.base_b),E,pl(t.base_c,'tool call'),`What the same lookups would have cost without an index. Each one that found something counts at least one grep hunt: ${fmt(SV.hunt.bytes)} B, ${SV.hunt.calls} tool calls (measured 2026-12-30 over 7,071 hunts: ${fmt(SV.hunt.bytes)} B, 6.9 calls).`)];
-  if(t.tokens_after_followup!=null)f.push(fig('After follow-up reads',`${stok(t.tokens_after_followup)}<small> tokens</small>`,E,`${tok(t.followup_tokens)} tokens of reads`,'Net saved minus the file reads that came after searches and calls (mean bytes read &times; lookups).',t.tokens_after_followup<0));
-  if(t.net_usd!=null)f.push(fig('Input price saved',usd(t.net_usd),E,'','Net saved tokens &times; the input price from the session archive.',t.net_usd<0));
-  if(SV.build)f.push(fig('Models building the indexes',dur(SV.build.wall_ms/1000),M,`${tok(SV.build.tokens)} tokens`,`Model time and tokens spent building the indexes since ${dfmt(new Date(SV.build.since))}: all time, whatever the period. Not part of the savings.`));
-  const cal=SV.calibration;
-  f.push(fig('Parameters vs the archive',cal.state==='calibrated'?'calibrated':cal.state==='differs'?'differ':'not checked',cal.state==='none'?'':M,'',cal.state==='none'?'Needs the session archive.':`Indexer value vs archive mean, calibrated within ${Math.round(cal.tolerance*100)}%.<br>${cal.items.map(i=>`${i.label}: ${i.indexer==null?'–':fmt(i.indexer)}${i.unit} vs ${i.archive==null?'–':fmt(i.archive)}${i.unit}`).join('<br>')}`));
-  h+=`<div class="svfig">${f.join('')}</div>`;
-  const mx=Math.max(1,...r.by_index.map(x=>Math.abs(x.net_tokens)));
-  const split=x=>x.archive_calls?` <button type="button" class="ib" data-info="${infos.push(`<b>${esc(x.label)}</b><br>${pl(x.archive_calls,'call')} from the session archive, ${fmt(x.live_calls)} logged live.${x.repos.map(([id,n])=>`<br>${esc(id)}: ${pl(n,'call')}`).join('')}`)-1}" aria-label="About ${esc(x.label)}">i</button>`:'';
-  const row=x=>`<tr><td>${esc(x.label)}${split(x)}</td><td>${fmt(x.calls)}</td><td class="svh">${x.zero==null?'<span title="no live calls">–</span>':fmt(x.zero)}</td><td class="svh3">${byt(x.out_b)}</td><td class="svh2">${byt(x.base_b)}</td><td class="num${x.saved_pct<0?' svc':''}">${pc(x.saved_pct)}</td><td><i class="sb${x.net_tokens<0?' svc':''}" style="width:${Math.max(1,Math.round(Math.abs(x.net_tokens)/mx*60))}px"></i><span class="num${x.net_tokens<0?' svc':''}">${stok(x.net_tokens)}</span></td><td class="svh">${stok(x.saved_calls)}</td></tr>`;
-  h+=`<div class="blk"><div class="secthead"><h2>By index</h2></div><div class="scroll"><table class="mt svtab"><thead><tr><th>Index</th><th>Calls ${M}</th><th class="svh">Found nothing ${M}</th><th class="svh3">Output ${M}</th><th class="svh2">Grep and reads ${E}</th><th>% saved ${E}</th><th>Net saved tokens ${E}</th><th class="svh">Saved calls ${E}</th></tr></thead><tbody>${r.by_index.map(row).join('')}</tbody></table></div>
+  const f=[fig('% saved',pc(t.saved_pct),E,'Net saved as a share of what grep and reads would have returned; &ndash; when no lookup found anything.',neg),
+   fig('Net saved',`${stok(t.saved_tokens)}<small> tokens</small>`,E,`${byt(t.saved_bytes)} and ${stok(Math.round(t.saved_calls))} tool calls.`,neg),
+   fig('Index output',byt(t.out_b),M,`Bytes the index returned over ${pl(t.calls,'agent call')}, ${SV.source==='archive'?'read from the session archive':'as logged by the indexes'}.`),
+   fig('Grep and reads',byt(t.base_b),E,`Lookups that found something &times; ${cost}, about ${pl(Math.round(t.base_c),'tool call')}.`)];
+  if(t.usd!=null)f.push(fig('Input price saved',usd(t.usd),E,'Net saved tokens &times; the input price from the session archive.',t.usd<0));
+  if(SV.build)f.push(fig('Models building the indexes',dur(SV.build.wall_ms/1000),M,`Model time and ${tok(SV.build.tokens)} tokens spent building the indexes since ${dfmt(new Date(SV.build.since))}, whatever the period; not part of the savings.`));
+  let h=`<div class="svfig">${f.join('')}</div>`;
+  const mx=Math.max(1,...p.by_index.map(x=>Math.abs(x.saved_tokens)));
+  const row=x=>`<tr><td>${esc(x.label)}</td><td>${fmt(x.calls)}</td><td class="svh">${x.zero==null?'<span title="no live calls">–</span>':fmt(x.zero)}</td><td class="svh3">${byt(x.out_b)}</td><td class="svh2">${byt(x.base_b)}</td><td class="num${x.saved_pct<0?' svc':''}">${pc(x.saved_pct)}</td><td><i class="sb${x.saved_tokens<0?' svc':''}" style="width:${Math.max(1,Math.round(Math.abs(x.saved_tokens)/mx*60))}px"></i><span class="num${x.saved_tokens<0?' svc':''}">${stok(x.saved_tokens)}</span></td><td class="svh">${stok(Math.round(x.saved_calls))}</td></tr>`;
+  h+=`<div class="blk"><div class="secthead"><h2>By index</h2></div><div class="scroll"><table class="mt svtab"><thead><tr><th>Index</th><th>Calls ${M}</th><th class="svh">Found nothing ${M} ${about('Found nothing','Calls that returned no hit, among those the index logged itself.')}</th><th class="svh3">Output ${M}</th><th class="svh2">Grep and reads ${E}</th><th>% saved ${E}</th><th>Net saved tokens ${E}</th><th class="svh">Saved calls ${E}</th></tr></thead><tbody>${p.by_index.map(row).join('')}</tbody></table></div>
    ${oth?`<p class="sm mut svx">Not counted: ${[[o.human,'by people'],[o.lab,'by the dashboard'],[o.other,'by other callers']].filter(x=>x[0]).map(x=>`${fmt(x[0])} ${x[1]}`).join(', ')} ${M}</p>`:''}</div>`;
   h+=`<div class="svd"><div class="secthead"><h2>Net saving per day</h2><span class="mut">tokens${E}</span></div><div id="sv-chart"></div>
-   <details class="tv"><summary>Table</summary><div class="scroll"><table class="mt"><thead><tr><th>Day</th><th>Output ${M}</th><th>Grep and reads ${E}</th><th>Net saved tokens ${E}</th></tr></thead><tbody>${r.days.slice().reverse().map(d=>`<tr><td>${dfmt(day(d.day),{year:'numeric'})}</td><td>${byt(d.out_b)}</td><td>${byt(d.base_b)}</td><td class="${d.net_tokens<0?'svc':''}">${stok(d.net_tokens)}</td></tr>`).join('')}</tbody></table></div></details></div>`;
-  body.innerHTML=h;chart($('sv-chart'),p,r);wire()};
+   <details class="tv"><summary>Table</summary><div class="scroll"><table class="mt"><thead><tr><th>Day</th><th>Output ${M}</th><th>Grep and reads ${E}</th><th>Net saved tokens ${E}</th></tr></thead><tbody>${p.days.slice().reverse().map(d=>`<tr><td>${dfmt(day(d.day),{year:'numeric'})}</td><td>${byt(d.out_b)}</td><td>${byt(d.base_b)}</td><td class="${d.saved_tokens<0?'svc':''}">${stok(d.saved_tokens)}</td></tr>`).join('')}</tbody></table></div></details></div>`;
+  body.innerHTML=h;chart($('sv-chart'),p);wire()};
  function wire(){$('sv-body').querySelectorAll('[data-info]').forEach(b=>explain(b,()=>infos[+b.dataset.info],360));
-  $('sv-ctl').querySelectorAll('[data-per]').forEach(b=>b.onclick=()=>{per=b.dataset.per;try{sessionStorage.setItem('ixs-sper',per)}catch(e){}drawSavings()});
-  $('sv-ctl').querySelectorAll('[data-rule]').forEach(b=>b.onclick=()=>{rl=+b.dataset.rule;drawSavings()})}
- /* the Overview headline: net tokens, 30 days, newest rule */
- {const p=SV.periods.find(x=>x.id==='30d'),r=p.rules[0];
-  if(r){const neg=r.total.net_tokens<0;$('gauges').insertAdjacentHTML('beforeend',`<div class="g sv1" role="link" tabindex="0" data-go="savings"><div><div class="gv num${neg?' svc':''}">${stok(r.total.net_tokens)}</div><div class="gl"><b style="color:var(--ink);font-weight:500">Tokens saved, 30 days</b>${E}<br>${neg?'cost':'against grep and file reads'}, rule ${r.rule}</div></div></div>`);
+  $('sv-ctl').querySelectorAll('[data-per]').forEach(b=>b.onclick=()=>{per=b.dataset.per;try{sessionStorage.setItem('ixs-sper',per)}catch(e){}drawSavings()})}
+ /* the Overview headline: net tokens, 30 days */
+ {const t=SV.periods.find(x=>x.id==='30d').total;
+  if(t){const neg=t.saved_tokens<0;$('gauges').insertAdjacentHTML('beforeend',`<div class="g sv1" role="link" tabindex="0" data-go="savings"><div><div class="gv num${neg?' svc':''}">${stok(t.saved_tokens)}</div><div class="gl"><b style="color:var(--ink);font-weight:500">Tokens saved, 30 days</b>${E}<br>${neg?'cost':'against grep and file reads'}</div></div></div>`);
    const g=$('gauges').querySelector('.sv1');g.onclick=()=>go('savings');g.onkeydown=e=>{if(e.key==='Enter')go('savings')}}}
 }}
 

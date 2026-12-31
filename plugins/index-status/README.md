@@ -21,26 +21,26 @@ The console summary and the static `html` page read only the `status --json` out
 
 ## Savings
 
-**Net saved = baseline - index output**, in bytes, divided by 4 for tokens. This is the figure before follow-up reads; the tab shows the figure after them in its own tile.
+**Saved bytes = lookups that found something × cost of one lookup − bytes the index returned**, divided by 4 for tokens. **Saved calls** = the same lookups × tool calls per lookup − index calls made. **% saved** is saved bytes over lookups × cost, and `–` when no lookup found anything. Nothing is clamped: a loss shows as a loss.
 
-**% saved = (baseline - index output) / baseline**, the first tile and a column of the By index table. It is negative when the output is larger than the baseline, and `–` when there is no baseline.
+**The cost of one lookup** is one grep hunt: the run of grep, read and find calls it takes without an index.
 
-| Part | What it is | Kind |
+| Cost in use | When | Shown as |
 |---|---|---|
-| Index output | Bytes the index printed for the call | measured |
-| Baseline | The larger of what the indexer recorded (one grep plus file reads; a session search uses the matching transcript lines, at most 30,000 B) and one grep hunt, 21,036 B and 7 tool calls, for each call that found something. Opens and `show` have none | estimated |
-| Follow-up reads | Average size of the file reads that came after an index call, times the number of lookups. Not taken off the net figure. Needs session-index | estimated |
-| Dollars | Net tokens at the input price of the models that made the calls. Needs session-index | estimated |
+| `INDEX_STATUS_HUNT_BYTES` | the environment variable is a positive number (bytes) | your own figure |
+| this machine's mean hunt, never below 21,036 B | session-index reports `tool_use.hunt` over at least 30 hunts | measured |
+| 21,036 B | otherwise: no session-index, an older one, or too few hunts | uncalibrated |
 
-- The grep hunt is measured: consecutive grep, read and find calls averaged 6.9 tool calls and 21,036 B over 7,071 hunts in one session archive (2026-12-30).
-- The recorded grep and read sizes are averages from one archive of about 20,000 greps and 25,000 file reads. The tab compares them with your own archive and says `calibrated` or `differ`. The 4 bytes per token and the 30,000 B limit are assumptions.
-- **Past calls.** With session-index 2.8.0 or later, index calls made before the statistics existed come from the session archive. They are added to the plugin's row, and the row's (i) button gives the split: calls from the archive, calls logged live and calls per repository. Their recorded baseline is fixed at 5,811 B per lookup, because the file sizes at that time are not known; the grep hunt minimum applies to them too. Runs of test builds are left out.
-- The By index table has one row per plugin, summed over its repositories. Found nothing counts live calls only and is `–` when there are none.
+Tool calls per lookup are the measured mean under the same 30-hunt rule, never below 7; otherwise 7. Set `INDEX_STATUS_HUNT_BYTES` in the environment of the command or of the session that starts the server.
+
+- **Calls and returned bytes** come from the session archive (all of its history). Only without any do they come from the ledgers the indexes keep, agent calls only.
+- **A lookup** is a search-like call. Opens (`show`, `chunks`) are not lookups, but the bytes they returned are still taken off.
+- **Found nothing.** The archive has no hit count, so each plugin's share of calls that found nothing, taken from its own ledger, is applied to its archive lookups. The column counts the calls logged live, and is `–` when there are none.
 - Only calls made by an agent count. Calls by people and other programs are listed apart, and the dashboard's own searches are never counted.
-- A net cost is shown as a cost. An installed index without calls has a zero row.
-- Without session-index there are no follow-up reads and no dollars.
+- The By index table has one row per plugin, summed over its repositories. An installed index without calls has a zero row.
+- Dollars are net saved tokens at the input price of the models that made the calls, and need session-index.
 - Time saved is not reported, because it is not measured.
-- Needs session-index 2.7.0, code-index 4.8.0 or specs-index 2.7.0. The tab is hidden until there is a call to show.
+- Needs session-index 2.7.0, code-index 4.8.0 or specs-index 2.7.0; the measured cost needs a session-index that reports `tool_use.hunt` (4.1.0). The tab is hidden until there is a call to show.
 
 ## Command line
 

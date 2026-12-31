@@ -73,6 +73,9 @@ code-index and specs-index repositories are discovered the same way from any fol
   --bin NAME=PATH   run this executable instead of the plugin's own (repeatable; for testing a build)
   --timeout SEC     per command (default 60)
   --all             console: list every attention item, not the first ten
+
+Savings: INDEX_STATUS_HUNT_BYTES=N counts N bytes for one lookup without an index, in place of the measured or
+built-in figure.
 `
 
 function parseArgs(argv) {
@@ -119,6 +122,9 @@ const print = text => new Promise(resolve => {
   process.stdout.once('error', () => resolve()) // the reader went away
   process.stdout.write(text, () => resolve())
 })
+
+// The user's own cost of a lookup without an index; anything but a positive number is ignored.
+const savingsOptions = () => ({ huntBytes: Number(process.env.INDEX_STATUS_HUNT_BYTES) })
 
 function fail(msg) { process.stderr.write(`index-status: ${msg}\n`); process.exit(2) }
 
@@ -603,7 +609,7 @@ function renderText(b, opts = {}) {
     }
     L.push('')
   }
-  const sv = savingsLines(savingsOf(b.indexes))
+  const sv = savingsLines(savingsOf(b.indexes, savingsOptions()))
   if (sv.length) {
     L.push('SAVINGS')
     for (const l of sv) L.push(`    ${l}`)
@@ -696,7 +702,7 @@ function toPage(b) {
   D.discovery = { ...b.discovery, sources: SOURCES, checked: checkedNames(b.discovery), names: shortNames(b.discovery) }
   D.m = modelsOf(b)
   D.have.models = D.m.some(g => g.models.length || g.search)
-  D.sv = savingsOf(b.indexes)
+  D.sv = savingsOf(b.indexes, savingsOptions())
   D.have.savings = !!D.sv
   D.versions = b.plugins.filter(p => p.state === 'ok').map(p => `${p.name} ${p.version}`)
   D.console = renderText(b, { all: true })
